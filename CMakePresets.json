@@ -1,0 +1,56 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+            }
+        },
+        {
+            "name": "default",
+            "displayName": "Release with debug information",
+            "inherits": "base",
+            "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}
+        },
+        {
+            "name": "debug",
+            "displayName": "Debug",
+            "inherits": "base",
+            "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug"}
+        },
+        {
+            "name": "sanitize",
+            "displayName": "Debug with AddressSanitizer and UndefinedBehaviorSanitizer",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_OBJC_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+            }
+        },
+        {
+            "name": "windowsCross",
+            "displayName": "Windows x64, cross-compiled with Clang and MinGW-w64",
+            "inherits": "base",
+            "toolchainFile": "${sourceDir}/cmake/windowsCross.cmake",
+            "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}
+        }
+    ],
+    "buildPresets": [
+        {"name": "default", "configurePreset": "default"},
+        {"name": "debug", "configurePreset": "debug"},
+        {"name": "sanitize", "configurePreset": "sanitize"},
+        {"name": "windowsCross", "configurePreset": "windowsCross"}
+    ],
+    "testPresets": [
+        {"name": "default", "configurePreset": "default", "output": {"outputOnFailure": true}},
+        {"name": "debug", "configurePreset": "debug", "output": {"outputOnFailure": true}},
+        {"name": "sanitize", "configurePreset": "sanitize", "output": {"outputOnFailure": true}}
+    ]
+}

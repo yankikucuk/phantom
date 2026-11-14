@@ -1,0 +1,40 @@
+---
+# Static analysis for Phantom's own C code. The header filter limits the
+# reports to src/ and tests/, so the vendored libraries are never checked.
+#
+# A few checks are switched off on purpose. The project uses #pragma once
+# instead of include guards. Shifting by an enum constant such as
+# HANDLE_INDEX_BITS is well defined, although the constant is signed.
+# Functions with several parameters of the same type are normal in C, and
+# the insecure-API check only asks for the optional Annex K functions,
+# which most C libraries do not provide.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  performance-*,
+  portability-*,
+  -portability-avoid-pragma-once,
+  readability-braces-around-statements,
+  readability-identifier-naming,
+  readability-misleading-indentation,
+  readability-redundant-declaration
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(src|tests)/.*'
+CheckOptions:
+  # Functions, variables and members are camelCase, and types are PascalCase.
+  readability-identifier-naming.FunctionCase: camelBack
+  readability-identifier-naming.VariableCase: camelBack
+  readability-identifier-naming.ParameterCase: camelBack
+  readability-identifier-naming.MemberCase: camelBack
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  # Compile-time constants and macros are UPPER_SNAKE, as C idiom expects.
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+...

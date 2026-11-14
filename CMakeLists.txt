@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(Phantom VERSION 0.1.0 LANGUAGES C)
+
+# The vendored libraries are configured first, so that the language
+# settings below apply only to Phantom's own code.
+include(cmake/vendor.cmake)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Every target of our own links this interface library, which carries the
+# warning policy. Warnings are errors, so a warning can never be ignored.
+add_library(phantomWarnings INTERFACE)
+if(MSVC)
+    target_compile_options(phantomWarnings INTERFACE /W4 /WX)
+else()
+    target_compile_options(phantomWarnings INTERFACE -Wall -Wextra -Werror)
+endif()
+
+add_subdirectory(src)
+
+enable_testing()
+add_subdirectory(tests)

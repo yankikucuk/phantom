@@ -1,0 +1,5 @@
+---
+# The vendored libraries keep their upstream formatting.
+DisableFormat: true
+SortIncludes: Never
+...
