@@ -5,6 +5,7 @@
 add_library(phantomCore STATIC
     core/angle.c
     core/arena.c
+    core/byteStream.c
     core/fixedPoint.c
     core/handle.c
     core/pool.c
