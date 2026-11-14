@@ -1,0 +1,193 @@
+/*
+ * Tests the economy on an open field: a harvester drives to the nearest
+ * field, gathers until it is full, returns to its owner's refinery and
+ * unloads, which credits the owner, and it goes on until the field is
+ * empty. It also takes the nearest of several fields, follows the harvest
+ * ability to another field, stops when it is moved, and goes to the
+ * nearest refinery of its own player only.
+ */
+
+#include "check.h"
+#include "economyDefinitions.h"
+#include "simulation/world.h"
+
+enum {
+    FIELD_EDGE = 32,
+};
+
+static uint8_t resourceTypes[FIELD_EDGE * FIELD_EDGE];
+static uint16_t resourceAmounts[FIELD_EDGE * FIELD_EDGE];
+
+static void createField(World* world, uint32_t playerCount) {
+    static uint8_t terrain[FIELD_EDGE * FIELD_EDGE];
+    GameDefinitions definitions = testEconomyDefinitions();
+    CHECK(worldCreate(world, &definitions, FIELD_EDGE, FIELD_EDGE, terrain, playerCount, 5));
+}
+
+/* Places ore in the given cells of the field; every other cell holds none. */
+static void placeOre(World* world, const int32_t (*cells)[2], uint32_t count, uint16_t amount) {
+    for (uint32_t cell = 0; cell < FIELD_EDGE * FIELD_EDGE; cell++) {
+        resourceAmounts[cell] = 0;
+    }
+    for (uint32_t number = 0; number < count; number++) {
+        resourceAmounts[cells[number][1] * FIELD_EDGE + cells[number][0]] = amount;
+    }
+    CHECK(worldSetResources(world, resourceTypes, resourceAmounts));
+}
+
+static const Harvester* harvesterOf(const World* world, Handle entity) {
+    CHECK(worldEntity(world, entity) != NULL);
+    return &world->harvesters[handleIndex(entity)];
+}
+
+static void tickUntil(World* world, uint32_t tick) {
+    while (world->tick < tick) {
+        worldTick(world, NULL, 0);
+    }
+}
+
+/* Runs ticks until the harvester reaches the state, and returns the tick, or fails after a limit.
+ */
+static uint32_t tickUntilState(World* world, Handle harvester, HarvesterState state) {
+    for (uint32_t step = 0; step < 3000; step++) {
+        if (harvesterOf(world, harvester)->state == state) {
+            return world->tick;
+        }
+        worldTick(world, NULL, 0);
+    }
+    CHECK(false);
+    return 0;
+}
+
+/*
+ * One field of 250 ore lies twelve cells from the refinery. Each trip
+ * brings 100 ore, so after three trips the owner has 250 more ore, the
+ * field is empty and the harvester waits with nothing left to do.
+ */
+static void testHarvestCycle(void) {
+    World world;
+    createField(&world, 1);
+    const int32_t cells[][2] = {{20, 10}};
+    placeOre(&world, cells, 1, 250);
+    worldSpawn(&world, TEST_REFINERY, 0, testPosition(6, 10), 0);
+    Handle harvester = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(8, 10), 0);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_SEEKING);
+
+    worldTick(&world, NULL, 0);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_TO_FIELD);
+    uint32_t gatherStart = tickUntilState(&world, harvester, HARVESTER_GATHERING);
+    WorldPosition position = world.positions[handleIndex(harvester)];
+    CHECK(fixedFloor(position.x) == 20 && fixedFloor(position.y) == 10);
+
+    /* Ten ticks of ten ore fill the harvester, and the field keeps the rest. */
+    uint32_t gatherEnd = tickUntilState(&world, harvester, HARVESTER_TO_REFINERY);
+    CHECK(gatherEnd - gatherStart == 10);
+    CHECK(harvesterOf(&world, harvester)->cargo == 100);
+    CHECK(world.resources.amounts[0] == 150);
+    CHECK(world.players[0].stock[0] == TEST_STARTING_ORE);
+
+    /* Unloading takes two ticks of fifty ore, and then the harvester goes back. */
+    uint32_t unloadStart = tickUntilState(&world, harvester, HARVESTER_UNLOADING);
+    uint32_t unloadEnd = tickUntilState(&world, harvester, HARVESTER_TO_FIELD);
+    CHECK(unloadEnd - unloadStart == 2);
+    CHECK(world.players[0].stock[0] == TEST_STARTING_ORE + 100);
+    CHECK(harvesterOf(&world, harvester)->cargo == 0);
+
+    /* After three trips the field is empty, and the last load of fifty arrives as well. */
+    while (world.players[0].stock[0] < TEST_STARTING_ORE + 250 && world.tick < 3000) {
+        worldTick(&world, NULL, 0);
+    }
+    tickUntil(&world, world.tick + 30);
+    CHECK(world.resources.amounts[0] == 0);
+    CHECK(world.players[0].stock[0] == TEST_STARTING_ORE + 250);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_SEEKING);
+    CHECK(harvesterOf(&world, harvester)->cargo == 0);
+    worldDestroy(&world);
+}
+
+static Command harvestCommand(Handle harvester, int32_t x, int32_t y) {
+    Command command = {.tick = 1, .type = COMMAND_USE_ABILITY, .parameter = ABILITY_HARVEST};
+    command.targetPosition = testCellCentre(x, y);
+    command.entityCount = 1;
+    command.entities[0] = harvester;
+    return command;
+}
+
+/*
+ * The harvester takes the nearest of two fields, the harvest ability sends
+ * it to the field nearest to the target instead, and a move order makes it
+ * stop harvesting.
+ */
+static void testFieldChoiceAndOrders(void) {
+    World world;
+    createField(&world, 1);
+    const int32_t cells[][2] = {{12, 10}, {12, 25}};
+    placeOre(&world, cells, 2, 300);
+    worldSpawn(&world, TEST_REFINERY, 0, testPosition(6, 10), 0);
+    Handle harvester = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(8, 12), 0);
+    worldTick(&world, NULL, 0);
+    CHECK(harvesterOf(&world, harvester)->field == 0);
+
+    Command order = harvestCommand(harvester, 13, 24);
+    order.tick = world.tick + 1;
+    worldTick(&world, &order, 1);
+    worldTick(&world, NULL, 0);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_TO_FIELD);
+    CHECK(harvesterOf(&world, harvester)->field == 1);
+
+    Command move = {.tick = world.tick + 1, .type = COMMAND_MOVE, .entityCount = 1};
+    move.entities[0] = harvester;
+    move.targetPosition = testCellCentre(3, 3);
+    worldTick(&world, &move, 1);
+    tickUntil(&world, world.tick + 200);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_IDLE);
+    CHECK(world.resources.amounts[0] == 300 && world.resources.amounts[1] == 300);
+
+    /* An unknown ability is ignored as a whole. */
+    Command unknown = harvestCommand(harvester, 12, 10);
+    unknown.tick = world.tick + 1;
+    unknown.parameter = 7;
+    worldTick(&world, &unknown, 1);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_IDLE);
+    worldDestroy(&world);
+}
+
+/* A harvester returns to its own player's refinery, even when another player's lies nearer. */
+static void testOwnRefineryOnly(void) {
+    World world;
+    createField(&world, 2);
+    const int32_t cells[][2] = {{16, 16}};
+    placeOre(&world, cells, 1, 300);
+    worldSpawn(&world, TEST_REFINERY, 1, testPosition(20, 16), 0);
+    Handle own = worldSpawn(&world, TEST_REFINERY, 0, testPosition(4, 16), 0);
+    Handle harvester = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(15, 16), 0);
+    tickUntilState(&world, harvester, HARVESTER_TO_REFINERY);
+    CHECK(handleEquals(harvesterOf(&world, harvester)->refinery, own));
+    tickUntilState(&world, harvester, HARVESTER_TO_FIELD);
+    CHECK(world.players[0].stock[0] == TEST_STARTING_ORE + 100);
+    CHECK(world.players[1].stock[0] == TEST_STARTING_ORE);
+    worldDestroy(&world);
+}
+
+/* A harvester without any refinery keeps its load and waits. */
+static void testNoRefinery(void) {
+    World world;
+    createField(&world, 1);
+    const int32_t cells[][2] = {{10, 10}};
+    placeOre(&world, cells, 1, 300);
+    Handle harvester = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(8, 10), 0);
+    tickUntil(&world, 400);
+    CHECK(harvesterOf(&world, harvester)->cargo == 100);
+    CHECK(harvesterOf(&world, harvester)->state == HARVESTER_SEEKING);
+    CHECK(world.resources.amounts[0] == 200);
+    CHECK(world.players[0].stock[0] == TEST_STARTING_ORE);
+    worldDestroy(&world);
+}
+
+int main(void) {
+    testHarvestCycle();
+    testFieldChoiceAndOrders();
+    testOwnRefineryOnly();
+    testNoRefinery();
+    return EXIT_SUCCESS;
+}
