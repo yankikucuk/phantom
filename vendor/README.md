@@ -212,3 +212,55 @@ whose SHA-256 is
 
 When dr_libs is updated, the headers and the licence are copied again from
 the newest tags, and the table is updated.
+
+## dav1d 1.5.4
+
+dav1d, the AV1 decoder of VideoLAN, decodes the pictures of cinematic
+videos, as `docs/decisions/cinematicVideo.md` decides. It is built as a
+static library by `vendor/dav1d/CMakeLists.txt`, which belongs to Phantom
+and reads the source lists from the upstream `src/meson.build`.
+
+| Item | Value |
+|---|---|
+| Version | 1.5.4 |
+| Source | <https://downloads.videolan.org/pub/videolan/dav1d/1.5.4/dav1d-1.5.4.tar.xz> |
+| SHA-256 | `686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5` |
+| Licence | BSD 2-clause, see `dav1d/COPYING` |
+
+The checksum matches the `.sha256` file that VideoLAN publishes beside the
+archive, and the archive's detached signature is a good signature from the
+"VideoLAN Release Signing Key (2018)",
+`65F7C6B4206BD057A7EB73787180713BE58D1ADC`. The key has expired, which
+does not change that it made the signature; it was checked in a temporary
+keyring.
+
+Only the parts that the build needs were copied: `COPYING`, `README.md`,
+`THANKS.md`, the headers in `include/common` and `include/dav1d`, the GCC
+`stdatomic.h` of `include/compat`, the C files and headers at the top of
+`src`, `src/win32/thread.c`, which stands in for POSIX threads on Windows,
+and `src/meson.build`, which the build reads. The assembly for ARM, x86 and
+the other architectures, the tools, the tests, the examples and the
+documentation were left out.
+
+dav1d is built in portable C for 8-bit pictures, as the owner decided for
+the first step: its speed on the development Mac decides whether the
+assembly is added later. The files whose names end in `_tmpl.c` are
+compiled once with `BITDEPTH=8`. `vendor/dav1d/config/config.h` and
+`config/vcs_version.h`, which belong to Phantom, take the place of the
+headers that meson generates; every architecture switch is off there.
+
+## nestegg
+
+nestegg, the WebM demuxer of Mozilla, reads the packets of the pictures and
+the sound from the WebM files of cinematic videos. It is built as a static
+library by `vendor/nestegg/CMakeLists.txt`, which belongs to Phantom.
+
+| Item | Value |
+|---|---|
+| Version | commit `767aab25013acefbdcc6d68a2a7a2c9081303e3f` of <https://github.com/mozilla/nestegg>, of 16 September 2026; the project publishes no releases |
+| Archive | <https://github.com/mozilla/nestegg/archive/767aab25013acefbdcc6d68a2a7a2c9081303e3f.tar.gz> |
+| SHA-256 of the archive | `bd597e86e5a7c00171aa56d914501e3f597ea46dbc7d432324e97da94a8a4b5e` |
+| Licence | ISC licence, see `nestegg/LICENSE` |
+
+The copy holds `src/nestegg.c`, `include/nestegg/nestegg.h`, `LICENSE`,
+`AUTHORS` and `README.md`, unchanged.
