@@ -2,8 +2,8 @@
 # static library without its tests, examples or install rules, and the
 # others are built by their own small build files: Lua, stb_truetype, the
 # Opus libraries (libopus, libogg, opusfile and libopusenc), the FLAC and
-# WAV decoders of dr_libs, the AV1 decoder dav1d, the WebM demuxer nestegg
-# and the zip library miniz.
+# WAV decoders of dr_libs, the AV1 decoder dav1d, the WebM demuxer nestegg,
+# the zip library miniz and the network transport ENet.
 
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -26,3 +26,4 @@ add_subdirectory(vendor/dr EXCLUDE_FROM_ALL SYSTEM)
 add_subdirectory(vendor/dav1d EXCLUDE_FROM_ALL SYSTEM)
 add_subdirectory(vendor/nestegg EXCLUDE_FROM_ALL SYSTEM)
 add_subdirectory(vendor/miniz EXCLUDE_FROM_ALL SYSTEM)
+add_subdirectory(vendor/enet EXCLUDE_FROM_ALL SYSTEM)

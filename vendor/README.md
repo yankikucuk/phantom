@@ -286,3 +286,22 @@ map always gives the same bytes.
 The checksum of the archive matches the digest that GitHub publishes for the
 release asset. The copy holds `miniz.c`, `miniz.h`, `LICENSE` and
 `readme.md` of the release, unchanged.
+
+## ENet 1.3.18
+
+ENet carries the commands of multiplayer games over UDP, reliably and in
+order, as `docs/decisions/seventhMilestoneFirstPart.md` decides. It is
+built from its upstream sources by `vendor/enet/CMakeLists.txt`, which
+belongs to Phantom and states the socket functions of the supported
+platforms instead of probing for them as the upstream build does.
+
+| Item | Value |
+|---|---|
+| Version | 1.3.18, tag `v1.3.18`, commit `2662c0de09e36f2a2030ccc2c528a3e4c9e8138a` of <https://github.com/lsalzman/enet> |
+| Archive | <https://github.com/lsalzman/enet/archive/refs/tags/v1.3.18.tar.gz> |
+| SHA-256 of the archive | `28603c895f9ed24a846478180ee72c7376b39b4bb1287b73877e5eae7d96b0dd` |
+| Licence | MIT licence, see `enet/LICENSE` |
+
+The copy holds the library's C files, its headers in `include/enet`,
+`LICENSE`, `README` and `ChangeLog` of the tag, unchanged; the upstream
+build files, documentation and project files are left out.
