@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -19,6 +20,8 @@ typedef enum PlatformKey {
     PLATFORM_KEY_DOWN,
     PLATFORM_KEY_SHIFT,
     PLATFORM_KEY_ESCAPE,
+    PLATFORM_KEY_F5,
+    PLATFORM_KEY_F9,
     PLATFORM_KEY_COUNT,
 } PlatformKey;
 
@@ -36,7 +39,10 @@ typedef struct PlatformInput {
     bool leftPressed;
     bool leftReleased;
     bool rightPressed;
+    /* The keys held down now. */
     bool keys[PLATFORM_KEY_COUNT];
+    /* The keys pressed since the previous call, without the repeats of a held key. */
+    bool keysPressed[PLATFORM_KEY_COUNT];
 } PlatformInput;
 
 /*
@@ -66,6 +72,16 @@ bool platformPollEvents(Platform* platform, PlatformInput* input);
 
 /* Returns a monotonic clock reading in nanoseconds. */
 uint64_t platformNanoseconds(void);
+
+/*
+ * Writes the folder where the game may keep the player's own files, such
+ * as saved games, ending in a path separator, and creates it when needed.
+ * The folder belongs to the user and lies outside the game's own folder,
+ * for example in Application Support on macOS and in AppData on Windows.
+ * It returns false and prints the reason when there is none or it does
+ * not fit the buffer.
+ */
+bool platformUserFolder(const char* gameTitle, char* folder, size_t capacity);
 
 /* Writes the current size of the window in window coordinates. */
 void platformWindowSize(const Platform* platform, int* width, int* height);

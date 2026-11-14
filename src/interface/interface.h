@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/byteStream.h"
 #include "core/handle.h"
 #include "interface/interfaceView.h"
 #include "interface/sidebar.h"
@@ -33,10 +34,17 @@
  * between buildings and units, and the last three buttons sell or repair
  * the selected buildings or make the selected factories primary, so that
  * the orders of their kind go to them.
+ *
+ * F5 asks for a quick save and F9 for a quick load. The interface only
+ * notes the request, because saving and loading a game is the program's
+ * work, and it shows the notice that the program sends back.
  */
 
 enum {
     INTERFACE_MAX_SELECTION = 256,
+    INTERFACE_NOTICE_CAPACITY = 96,
+    /* The version of the interface section that interfaceSave writes. */
+    INTERFACE_STATE_VERSION = 1,
 };
 
 /* The state of the local player's interface, which lives across frames. */
@@ -63,6 +71,12 @@ typedef struct Interface {
     Sidebar sidebar;
     /* The items that the last update described, which the renderer draws over the map. */
     PanelList panel;
+    /* F5 asks for a quick save and F9 for a quick load, which the program carries out. */
+    bool quickSaveAsked;
+    bool quickLoadAsked;
+    /* A short notice, such as "Game saved", shows at the top of the map for a moment. */
+    char notice[INTERFACE_NOTICE_CAPACITY];
+    float noticeAge;
 } Interface;
 
 /* Starts the interface of the given player with nothing selected. */
@@ -76,6 +90,25 @@ void interfaceCreate(Interface* interface, uint8_t localPlayer);
  */
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds);
+
+/* Shows a short notice at the top of the map area, which fades out after a moment. */
+void interfaceShowNotice(Interface* interface, const char* text);
+
+/*
+ * Writes the interface section of a saved game: the local player, the
+ * number of the next command, the camera's centre and the selection, as
+ * fileFormats.md describes. Placing a building and the marker are left out,
+ * because they last only a moment.
+ */
+void interfaceSave(const Interface* interface, const Camera* camera, ByteWriter* writer);
+
+/*
+ * Restores an interface section of the given version into an interface and
+ * a camera that were created for the saved game's map. It returns false and
+ * changes nothing when the version is unknown or the bytes are malformed.
+ */
+bool interfaceRestore(Interface* interface, Camera* camera, uint32_t version, const uint8_t* bytes,
+                      size_t size);
 
 /* Describes the selection, the box, the marker and the placement preview for the renderer. */
 void interfaceOverlay(const Interface* interface, RenderOverlay* overlay);

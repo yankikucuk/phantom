@@ -3,8 +3,12 @@
  * and starts a match, on a map or as a mission, which it then either shows
  * in a window with the interface of the local player, or runs headless and
  * reports its final state hash and the mission's outcome. Both ways can
- * record a replay or play one back, and a headless run can also draw its
- * last tick into a PNG file.
+ * record a replay or play one back and continue a saved game, and a
+ * headless run can also draw its last tick into a PNG file and save the
+ * game it ends with. In the window, F5 saves the game quickly, F9 loads
+ * the quick save, and the game saves itself every five minutes of play
+ * into the last of three autosaves, all in the player's folder for the
+ * game.
  */
 
 #include "data/definitionsLoader.h"
@@ -34,6 +38,8 @@ typedef struct Settings {
     ViewProjection view;
     /* A headless run draws its last tick into this PNG file when it is set. */
     const char* dumpPath;
+    /* A headless run saves the game it ends with into this file when it is set. */
+    const char* savePath;
     MatchSettings match;
 } Settings;
 
@@ -61,11 +67,22 @@ static const uint8_t LOCAL_PLAYER = 0;
 /* A frame dump leaves this many pixels of background around the map. */
 static const float DUMP_MARGIN = 32.0F;
 
+/* The game saves itself after every this many seconds of play, into one of this many files. */
+static const uint32_t AUTOSAVE_SECONDS = 300;
+static const uint32_t AUTOSAVE_COUNT = 3;
+
+static const char INTERFACE_TAG[4] = {'I', 'N', 'T', 'F'};
+
+enum {
+    PATH_CAPACITY = 1024,
+};
+
 static void printUsage(void) {
     fprintf(stderr, "usage: phantom [--headless] [--ticks count] [--seed number]\n"
                     "               [--game folder] [--map name | --mission name]\n"
                     "               [--view front|isometric]\n"
                     "               [--record file.phr] [--replay file.phr]\n"
+                    "               [--load file.phs] [--save file.phs]\n"
                     "               [--dump file.png]\n");
 }
 
@@ -113,6 +130,8 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
                    !parseText(option, "--mission", value, &match->missionName) &&
                    !parseText(option, "--record", value, &match->recordPath) &&
                    !parseText(option, "--replay", value, &match->replayPath) &&
+                   !parseText(option, "--load", value, &match->loadPath) &&
+                   !parseText(option, "--save", value, &settings->savePath) &&
                    !parseText(option, "--dump", value, &settings->dumpPath)) {
             return false;
         }
@@ -121,13 +140,13 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
     return true;
 }
 
-static Match* startMatch(const Settings* settings) {
+static Match* startMatch(const MatchSettings* settings) {
     Match* match = malloc(sizeof *match);
     if (match == NULL) {
         fprintf(stderr, "phantom: there is not enough memory for the match\n");
         return NULL;
     }
-    if (!matchStart(match, &settings->match)) {
+    if (!matchStart(match, settings)) {
         fprintf(stderr, "phantom: %s\n", match->error);
         free(match);
         return NULL;
@@ -292,14 +311,27 @@ static bool dumpFrame(const Match* match, const Settings* settings) {
     return saved;
 }
 
+/* Saves the match without an interface section, as a headless run ends with it. */
+static bool saveHeadless(Match* match, const char* path) {
+    char error[MATCH_ERROR_CAPACITY];
+    if (!matchSave(match, path, NULL, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    printf("game saved to %s\n", path);
+    return true;
+}
+
 static int runHeadless(const Settings* settings) {
-    Match* match = startMatch(settings);
+    Match* match = startMatch(&settings->match);
     if (match == NULL) {
         return EXIT_FAILURE;
     }
+    /* The tick limit is the tick on which the run stops, so a loaded game counts on from its own.
+     */
     Settings limited = *settings;
     if (limited.tickLimit == 0 && !match->replaying) {
-        limited.tickLimit = DEFAULT_HEADLESS_TICKS;
+        limited.tickLimit = match->world.tick + DEFAULT_HEADLESS_TICKS;
     }
     while (!shouldStop(match, &limited)) {
         matchStep(match);
@@ -308,8 +340,9 @@ static int runHeadless(const Settings* settings) {
     reportMission(match);
     bool reproduced = !match->replaying || reportReplay(match);
     bool dumped = settings->dumpPath == NULL || dumpFrame(match, settings);
+    bool saved = settings->savePath == NULL || saveHeadless(match, settings->savePath);
     bool written = endMatch(match);
-    return reproduced && dumped && written ? EXIT_SUCCESS : EXIT_FAILURE;
+    return reproduced && dumped && saved && written ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 /* The screen keeps the state of the window that lives across frames. */
@@ -321,7 +354,58 @@ typedef struct Screen {
     PlatformInput input;
     WorldSnapshot* previous;
     WorldSnapshot* current;
+    /* The player's folder for the game, where quick saves and autosaves go, or empty for none. */
+    char saveFolder[PATH_CAPACITY];
+    /* This counts the autosaves of the session, which take the files in turn. */
+    uint32_t autosaveCount;
 } Screen;
+
+/* Writes the path of a saved game in the player's folder, or returns false when there is none. */
+static bool savedGamePath(const Screen* screen, const char* name, char* path) {
+    if (screen->saveFolder[0] == '\0') {
+        return false;
+    }
+    int length = snprintf(path, PATH_CAPACITY, "%s%s.phs", screen->saveFolder, name);
+    return length > 0 && length < PATH_CAPACITY;
+}
+
+/* Saves the match with the interface's section and reports the result on the screen. */
+static void saveScreen(Match* match, Screen* screen, const char* name, const char* notice) {
+    char path[PATH_CAPACITY];
+    if (!savedGamePath(screen, name, path)) {
+        interfaceShowNotice(&screen->interface, "There is no folder for saved games");
+        return;
+    }
+    ByteWriter interfaceBytes = {0};
+    interfaceSave(&screen->interface, &screen->camera, &interfaceBytes);
+    SaveSection section = {.version = INTERFACE_STATE_VERSION,
+                           .bytes = interfaceBytes.bytes,
+                           .size = interfaceBytes.size};
+    memcpy(section.tag, INTERFACE_TAG, sizeof section.tag);
+    MatchSaveExtras extras = {.sections = &section, .sectionCount = 1};
+    char error[MATCH_ERROR_CAPACITY];
+    bool saved = !interfaceBytes.failed && matchSave(match, path, &extras, error, sizeof error);
+    byteWriterRelease(&interfaceBytes);
+    if (saved) {
+        interfaceShowNotice(&screen->interface, notice);
+        return;
+    }
+    fprintf(stderr, "phantom: %s\n", error);
+    interfaceShowNotice(&screen->interface, match->replaying ? "A replay cannot be saved"
+                                                             : "The game could not be saved");
+}
+
+/* After every five minutes of play the game saves itself into the next of the autosaves. */
+static void autosave(Match* match, Screen* screen) {
+    uint32_t interval = AUTOSAVE_SECONDS * match->definitions.ticksPerSecond;
+    if (match->replaying || match->world.tick % interval != 0) {
+        return;
+    }
+    char name[16];
+    snprintf(name, sizeof name, "autosave%u", screen->autosaveCount % AUTOSAVE_COUNT + 1);
+    screen->autosaveCount++;
+    saveScreen(match, screen, name, "Game saved automatically");
+}
 
 static void advanceTick(Match* match, Screen* screen) {
     WorldSnapshot* swap = screen->previous;
@@ -329,6 +413,7 @@ static void advanceTick(Match* match, Screen* screen) {
     screen->current = swap;
     matchStep(match);
     worldPublish(&match->world, screen->current);
+    autosave(match, screen);
 }
 
 /*
@@ -370,11 +455,46 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
 }
 
 /*
- * Runs the main loop. The simulation advances in fixed ticks paid for out
- * of an accumulator of elapsed time, and every frame is drawn between the
- * last two ticks, using the time left in the accumulator as the blend.
+ * Starts the match of the quick save, or returns NULL and tells the player
+ * why not, in which case the current game goes on.
  */
-static void runMainLoop(Match* match, Screen* screen, const Settings* settings) {
+static Match* quickLoad(const Settings* settings, Screen* screen) {
+    char path[PATH_CAPACITY];
+    if (!savedGamePath(screen, "quicksave", path)) {
+        interfaceShowNotice(&screen->interface, "There is no folder for saved games");
+        return NULL;
+    }
+    MatchSettings loading = {.gameFolder = settings->match.gameFolder, .loadPath = path};
+    Match* loaded = startMatch(&loading);
+    if (loaded == NULL) {
+        interfaceShowNotice(&screen->interface, "The quick save could not be loaded");
+    }
+    return loaded;
+}
+
+/* Carries out what the player asked for with F5 or F9, and returns a loaded match or NULL. */
+static Match* handleSaveKeys(Match* match, Screen* screen, const Settings* settings) {
+    Interface* interface = &screen->interface;
+    Match* loaded = NULL;
+    if (interface->quickSaveAsked) {
+        saveScreen(match, screen, "quicksave", "Game saved");
+    }
+    if (interface->quickLoadAsked) {
+        loaded = quickLoad(settings, screen);
+    }
+    interface->quickSaveAsked = false;
+    interface->quickLoadAsked = false;
+    return loaded;
+}
+
+/*
+ * Runs the main loop of one match. The simulation advances in fixed ticks
+ * paid for out of an accumulator of elapsed time, and every frame is drawn
+ * between the last two ticks, using the time left in the accumulator as
+ * the blend. It returns the match of a quick load that should follow, or
+ * NULL when the window was closed or the tick limit reached.
+ */
+static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings) {
     worldPublish(&match->world, screen->previous);
     worldPublish(&match->world, screen->current);
     uint64_t tickLength = NANOSECONDS_PER_SECOND / match->definitions.ticksPerSecond;
@@ -394,7 +514,7 @@ static void runMainLoop(Match* match, Screen* screen, const Settings* settings) 
             accumulator -= tickLength;
         }
         if (settings->tickLimit != 0 && match->world.tick >= settings->tickLimit) {
-            return;
+            return NULL;
         }
         /* A finished replay stays on the screen until the window is closed. */
         if (match->replaying && match->replayFinished && !reported) {
@@ -406,11 +526,47 @@ static void runMainLoop(Match* match, Screen* screen, const Settings* settings) 
             blend = 1.0F;
         }
         drawFrame(match, screen, blend, (float)elapsed / (float)NANOSECONDS_PER_SECOND);
+        Match* loaded = handleSaveKeys(match, screen, settings);
+        if (loaded != NULL) {
+            return loaded;
+        }
     }
+    return NULL;
 }
 
+/*
+ * Prepares the screen for a match: the renderer for its map, the camera and
+ * the interface, which a loaded game takes from its saved section.
+ */
+static bool beginScreen(Match* match, Screen* screen, const Settings* settings) {
+    screen->renderer = createRenderer(screen->platform, match, settings);
+    if (screen->renderer == NULL) {
+        return false;
+    }
+    ViewDefinition view = chosenView(match, settings);
+    cameraCreate(&screen->camera, &view, (float)match->map.width, (float)match->map.height);
+    interfaceCreate(&screen->interface, LOCAL_PLAYER);
+    const SaveSection* saved = matchLoadedSection(match, INTERFACE_TAG);
+    if (saved != NULL && !interfaceRestore(&screen->interface, &screen->camera, saved->version,
+                                           saved->bytes, saved->size)) {
+        fprintf(stderr, "phantom: the interface of the saved game is damaged and starts anew\n");
+    }
+    if (match->loaded) {
+        interfaceShowNotice(&screen->interface, "Game loaded");
+    }
+    if (!platformUserFolder(match->definitions.title, screen->saveFolder,
+                            sizeof screen->saveFolder)) {
+        screen->saveFolder[0] = '\0';
+    }
+    return true;
+}
+
+/*
+ * Runs the window. Each match gets a renderer of its own, because a quick
+ * load may bring another map, while the window and the snapshots stay.
+ */
 static int runWindowed(const Settings* settings) {
-    Match* match = startMatch(settings);
+    Match* match = startMatch(&settings->match);
     if (match == NULL) {
         return EXIT_FAILURE;
     }
@@ -418,26 +574,28 @@ static int runWindowed(const Settings* settings) {
     screen.previous = malloc(sizeof(WorldSnapshot));
     screen.current = malloc(sizeof(WorldSnapshot));
     screen.platform = platformCreate("Phantom", 1280, 720);
-    if (screen.platform != NULL) {
-        screen.renderer = createRenderer(screen.platform, match, settings);
-    }
-    bool ready = screen.previous != NULL && screen.current != NULL && screen.renderer != NULL;
-    if (ready) {
-        ViewDefinition view = chosenView(match, settings);
-        cameraCreate(&screen.camera, &view, (float)match->map.width, (float)match->map.height);
-        interfaceCreate(&screen.interface, LOCAL_PLAYER);
-        runMainLoop(match, &screen, settings);
-    }
-    /* The renderer's textures and buffers belong to the platform's device, so it goes first. */
-    if (screen.renderer != NULL) {
-        rendererDestroy(screen.renderer);
+    bool ready = screen.previous != NULL && screen.current != NULL && screen.platform != NULL;
+    bool written = true;
+    while (match != NULL) {
+        Match* next = NULL;
+        if (ready && beginScreen(match, &screen, settings)) {
+            next = runMainLoop(match, &screen, settings);
+        } else {
+            ready = false;
+        }
+        /* The renderer's textures and buffers belong to the platform's device, so it goes first. */
+        if (screen.renderer != NULL) {
+            rendererDestroy(screen.renderer);
+            screen.renderer = NULL;
+        }
+        written &= endMatch(match);
+        match = next;
     }
     if (screen.platform != NULL) {
         platformDestroy(screen.platform);
     }
     free(screen.previous);
     free(screen.current);
-    bool written = endMatch(match);
     return ready && written ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

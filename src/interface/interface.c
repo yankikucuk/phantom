@@ -4,6 +4,7 @@
 #include "interface/placement.h"
 
 #include <math.h>
+#include <stdio.h>
 
 /* The view scrolls as far per second as eighteen cell edges are long on the screen. */
 static const float SCROLL_SPEED = 18.0F;
@@ -19,6 +20,15 @@ static const float SMALLEST_HIT_RADIUS = 8.0F;
 
 /* The marker of an order fades out over this many seconds. */
 static const float MARKER_SECONDS = 0.6F;
+
+/* A notice shows for this many seconds and fades out in the last of them. */
+static const float NOTICE_SECONDS = 2.5F;
+static const float NOTICE_FADE_SECONDS = 0.5F;
+static const float NOTICE_WIDTH = 260.0F;
+static const float NOTICE_TOP = 12.0F;
+static const float NOTICE_PADDING = 8.0F;
+static const Color NOTICE_BACK = {14, 15, 18, 215};
+static const Color NOTICE_TEXT = {240, 242, 246, 255};
 
 /*
  * The arrow keys are bound to the directions in which they scroll, on the
@@ -447,15 +457,41 @@ static void handleMouse(Interface* interface, const PlatformInput* input, const 
     handleMap(interface, input, camera, view, overMap);
 }
 
+void interfaceShowNotice(Interface* interface, const char* text) {
+    snprintf(interface->notice, sizeof interface->notice, "%s", text);
+    interface->noticeAge = 0.0F;
+}
+
+/* Describes the notice in a band at the top of the map area, fading out at its end. */
+static void describeNotice(Interface* interface, const InterfaceView* view, float mapWidth) {
+    if (interface->notice[0] == '\0' || interface->noticeAge >= NOTICE_SECONDS ||
+        view->fonts == NULL) {
+        return;
+    }
+    float left = NOTICE_SECONDS - interface->noticeAge;
+    float fade = left < NOTICE_FADE_SECONDS ? left / NOTICE_FADE_SECONDS : 1.0F;
+    uint32_t size = fontsSize(view->fonts, FONT_ROLE_TEXT);
+    float height = panelLineHeight(view->fonts, FONT_ROLE_TEXT, size) + 2.0F * NOTICE_PADDING;
+    PanelBox band = panelBox((mapWidth - NOTICE_WIDTH) / 2.0F, NOTICE_TOP, NOTICE_WIDTH, height);
+    Color back = NOTICE_BACK;
+    back.alpha = (uint8_t)((float)back.alpha * fade);
+    Color text = NOTICE_TEXT;
+    text.alpha = (uint8_t)((float)text.alpha * fade);
+    panelAddBox(&interface->panel, band, back);
+    panelAddCentredText(&interface->panel, view->fonts, FONT_ROLE_TEXT, size, interface->notice,
+                        band, text);
+}
+
 /*
  * Describes everything that the interface draws over the map: the
- * mission's objectives, messages and outcome over the map area, and the
- * sidebar on the right.
+ * mission's objectives, messages and outcome and the latest notice over
+ * the map area, and the sidebar on the right.
  */
 static void describePanel(Interface* interface, const InterfaceView* view) {
     panelClear(&interface->panel);
     float mapWidth = view->windowWidth - SIDEBAR_WIDTH;
     missionPanelDescribe(view, interface->localPlayer, mapWidth, &interface->panel);
+    describeNotice(interface, view, mapWidth);
     sidebarDescribe(&interface->sidebar, view, interface->localPlayer, &interface->panel);
 }
 
@@ -469,6 +505,9 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
     if (interface->markerAge >= MARKER_SECONDS) {
         interface->markerVisible = false;
     }
+    interface->noticeAge += seconds;
+    interface->quickSaveAsked |= input->keysPressed[PLATFORM_KEY_F5];
+    interface->quickLoadAsked |= input->keysPressed[PLATFORM_KEY_F9];
     describePanel(interface, view);
 }
 

@@ -48,6 +48,7 @@ phantomTest(renderTest phantomRender phantomMatch)
 phantomTest(spriteTest phantomRender phantomMatch)
 phantomTest(sidebarTest phantomInterface phantomMatch)
 phantomTest(interfaceTest phantomInterface)
+phantomTest(interfaceStateTest phantomInterface)
 phantomTest(spriteIndexTest phantomArt)
 phantomTest(packerTest phantomArt)
 phantomTest(renderCacheTest phantomArt)
@@ -139,3 +140,18 @@ add_test(NAME headlessDumpMission
 set_tests_properties(headlessDumpMission PROPERTIES
     PASS_REGULAR_EXPRESSION "frame saved to"
     SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+
+# A headless run saves the game halfway, a second run loads it and plays on,
+# and the two halves must end with the same state hash as one whole run,
+# once on the crossing and once in the test mission.
+add_test(NAME headlessSaveAndLoad
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+            -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headless.phs" -D half=300 -D whole=900
+            -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+add_test(NAME headlessMissionSaveAndLoad
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+            -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headlessMission.phs"
+            -D "arguments=--mission;foothold" -D half=1500 -D whole=3000
+            -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")

@@ -131,10 +131,27 @@ static void readKeys(PlatformInput* input) {
     input->keys[PLATFORM_KEY_DOWN] = keys[SDL_SCANCODE_DOWN];
     input->keys[PLATFORM_KEY_SHIFT] = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
     input->keys[PLATFORM_KEY_ESCAPE] = keys[SDL_SCANCODE_ESCAPE];
+    input->keys[PLATFORM_KEY_F5] = keys[SDL_SCANCODE_F5];
+    input->keys[PLATFORM_KEY_F9] = keys[SDL_SCANCODE_F9];
+}
+
+/* The scan codes of the keys, in the order of PlatformKey. */
+static const SDL_Scancode KEY_CODES[PLATFORM_KEY_COUNT] = {
+    SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP, SDL_SCANCODE_DOWN,
+    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F5, SDL_SCANCODE_F9,
+};
+
+static void notePressedKey(const SDL_KeyboardEvent* key, PlatformInput* input) {
+    for (uint32_t index = 0; index < PLATFORM_KEY_COUNT && !key->repeat; index++) {
+        input->keysPressed[index] |= key->scancode == KEY_CODES[index];
+    }
 }
 
 static void handleEvent(const SDL_Event* event, PlatformInput* input) {
     switch (event->type) {
+    case SDL_EVENT_KEY_DOWN:
+        notePressedKey(&event->key, input);
+        break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         input->leftPressed |= event->button.button == SDL_BUTTON_LEFT;
         input->rightPressed |= event->button.button == SDL_BUTTON_RIGHT;
@@ -151,6 +168,9 @@ bool platformPollEvents(Platform* platform, PlatformInput* input) {
     input->leftPressed = false;
     input->leftReleased = false;
     input->rightPressed = false;
+    for (uint32_t index = 0; index < PLATFORM_KEY_COUNT; index++) {
+        input->keysPressed[index] = false;
+    }
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT) {
@@ -167,6 +187,21 @@ bool platformPollEvents(Platform* platform, PlatformInput* input) {
 
 uint64_t platformNanoseconds(void) {
     return SDL_GetTicksNS();
+}
+
+bool platformUserFolder(const char* gameTitle, char* folder, size_t capacity) {
+    char* path = SDL_GetPrefPath("Phantom", gameTitle);
+    if (path == NULL) {
+        platformPrintError("finding the folder for saved games");
+        return false;
+    }
+    size_t length = SDL_strlcpy(folder, path, capacity);
+    SDL_free(path);
+    if (length >= capacity) {
+        fprintf(stderr, "phantom: the folder for saved games has too long a path\n");
+        return false;
+    }
+    return true;
 }
 
 void platformWindowSize(const Platform* platform, int* width, int* height) {

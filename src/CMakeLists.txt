@@ -123,6 +123,7 @@ target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData
 
 add_library(phantomInterface STATIC
     interface/interface.c
+    interface/interfaceState.c
     interface/missionPanel.c
     interface/panelBuilder.c
     interface/placement.c
