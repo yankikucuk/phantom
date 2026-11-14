@@ -16,6 +16,7 @@ phantomTest(randomTest phantomCore)
 phantomTest(stateHashTest phantomCore)
 phantomTest(determinismTest phantomSimulation)
 phantomTest(luaDeterministicTest lua)
+phantomTest(scriptSandboxTest phantomScript)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)

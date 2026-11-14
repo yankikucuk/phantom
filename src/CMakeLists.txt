@@ -19,6 +19,13 @@ add_library(phantomSimulation STATIC
     simulation/world.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
 
+# The script host is the only part of the engine that uses the Lua
+# interface. Everything else runs scripts and reads their tables through
+# script/script.h.
+add_library(phantomScript STATIC
+    script/script.c)
+target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnings)
+
 # The platform layer is the only part of the engine that sees SDL.
 add_library(phantomPlatform STATIC
     platform/platform.c)
