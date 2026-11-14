@@ -415,7 +415,8 @@ phantomEdit --convert foothold games/proving/maps/foothold.phx
 
 The tools paint materials of the terrain set (and with them the terrain
 classes they stand for), paint classes alone, fill or empty resource
-cells, raise, lower, smooth and flatten the ground, place and remove units and buildings for a player, and draw the
+cells, raise, lower, smooth and flatten the ground, lay decals such as
+craters or whole roads by dragging, place props such as rocks and wrecks, place and remove units and buildings for a player, and draw the
 named areas that missions find with `world.area(name)`. The Map tool
 renames the map, edits the players and sets the size of the next new map.
 The left button uses the tool, the arrows and the middle button move the
@@ -595,7 +596,7 @@ The decisions below are listed in the order in which they were made.
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, the preview of building placement, and the widgets of tool panels |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
-| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
+| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d and nestegg, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |

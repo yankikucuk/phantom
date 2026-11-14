@@ -21,6 +21,7 @@
 #include "art/renderCache.h"
 #include "art/spritePackage.h"
 #include "data/definitionsLoader.h"
+#include "data/propSet.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -57,7 +58,8 @@ typedef struct ArtWork {
     GameDefinitions definitions;
     SpriteSettings sprites;
     uint32_t recipeCount;
-    Recipe recipes[DEFINITIONS_MAX_ENTITY_TYPES];
+    /* Every entity type and every prop may name a sprite of its own. */
+    Recipe recipes[DEFINITIONS_MAX_ENTITY_TYPES + PROP_SET_MAX_PROPS];
 } ArtWork;
 
 static void printUsage(void) {
@@ -115,19 +117,37 @@ static bool knowsRecipe(const ArtWork* work, const char* name) {
     return false;
 }
 
-/* Loads the definitions, the sprite settings and the recipe of every sprite they name. */
+/* Loads the recipe of a sprite, unless it is unnamed or loaded already. */
+static bool addRecipe(ArtWork* work, const char* sprite, char* error, size_t errorCapacity) {
+    if (sprite[0] == '\0' || knowsRecipe(work, sprite)) {
+        return true;
+    }
+    if (work->recipeCount == sizeof work->recipes / sizeof work->recipes[0]) {
+        snprintf(error, errorCapacity, "the game names too many sprites");
+        return false;
+    }
+    bool loaded = recipeLoad(work->settings.gameFolder, sprite, &work->recipes[work->recipeCount],
+                             error, errorCapacity);
+    work->recipeCount += loaded;
+    return loaded;
+}
+
+/*
+ * Loads the definitions, the sprite settings and the recipe of every
+ * sprite that the entity types and the props of the game name.
+ */
 static bool loadWork(ArtWork* work) {
     char error[ERROR_CAPACITY];
     const char* game = work->settings.gameFolder;
+    static PropSet props;
     bool loaded = definitionsLoad(game, &work->definitions, error, sizeof error) &&
-                  spriteSettingsLoad(game, &work->sprites, error, sizeof error);
+                  spriteSettingsLoad(game, &work->sprites, error, sizeof error) &&
+                  propSetLoad(game, &props, error, sizeof error);
     for (uint32_t type = 0; loaded && type < work->definitions.entityTypeCount; type++) {
-        const char* sprite = work->definitions.entityTypes[type].sprite;
-        if (sprite[0] == '\0' || knowsRecipe(work, sprite)) {
-            continue;
-        }
-        loaded = recipeLoad(game, sprite, &work->recipes[work->recipeCount], error, sizeof error);
-        work->recipeCount += loaded;
+        loaded = addRecipe(work, work->definitions.entityTypes[type].sprite, error, sizeof error);
+    }
+    for (uint32_t prop = 0; loaded && prop < props.count; prop++) {
+        loaded = addRecipe(work, props.props[prop].sprite, error, sizeof error);
     }
     if (!loaded) {
         fprintf(stderr, "phantomArt: %s\n", error);

@@ -277,10 +277,12 @@ gained buttons, sliders, text fields and lists, and the platform the wheel,
 typed text and file dialogs. The choices are in
 `docs/decisions/sixthMilestoneFirstPart.md`.
 
-The second part has begun with heights: entities stand on the ground in
-the simulation, picking follows the heights, and the editor raises,
-lowers, smooths and flattens the ground with undo. Decals and props
-follow once their design is decided.
+The second part is complete. Entities stand on the ground heights in the
+simulation, picking follows the heights, the terrain is shaded by its
+slope, and the editor raises, lowers, smooths and flattens the ground.
+Decals of the terrain set lie on the ground and roads are laid by
+dragging; props rendered from models by phantomArt stand among the units.
+Maps store both in new sections of `terrain.bin`.
 
 ## Later milestones
 

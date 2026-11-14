@@ -76,6 +76,7 @@ add_library(phantomData STATIC
     data/mapPackage.c
     data/settings.c
     data/spriteIndex.c
+    data/propSet.c
     data/terrainSet.c
     data/terrainWeights.c)
 target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE miniz phantomWarnings)

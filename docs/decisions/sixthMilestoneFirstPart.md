@@ -151,9 +151,45 @@ normals, and lights it from the north-west and above. Flat ground keeps
 exactly its colours; each triangle is lit evenly, which gives hills a
 faceted look until the mesh carries smooth normals.
 
+### Decals and props
+
+The owner decided how decals and props are built on top of `terrain.md`,
+which already settled that decals are roads, tracks and craters on the
+ground and props are decorative objects without effect on the game.
+
+- **Decals.** A terrain set lists its decals in a `decals` table: a name, a
+  PNG with transparency inside the game folder, and a width and length in
+  cells. A decal on a map is a rectangle with a place, an angle and a
+  scale, drawn over the terrain in the order of the map's list and cut
+  into pieces of about a cell so it lies on hills. The editor lays single
+  decals, or a road while the mouse is dragged: each time the mouse is a
+  piece's length from the last piece's end, the next piece is laid,
+  turned along the way, and the whole road undoes as one step, because
+  changes to the description during a stroke now join its step. Splines
+  are left for later. PNG files store colours apart from their alpha, so
+  decal images are premultiplied when they load, as the sprite pages are;
+  a test checks that a road's soft edge does not glow. The test decals,
+  a road, a crater and tracks, are drawn by `tools/terrain/makeTestDecals.py`.
+- **Props.** A game lists its props in `props.lua`: a name, the sprite that
+  phantomArt renders from a model, and a radius in cells. phantomArt renders
+  the sprites of props as it does those of entity types. The renderer sorts
+  props by depth with the entities, so units pass in front of and behind
+  them, and draws a grey disc for a prop whose sprite is missing. The test
+  props are a rock formation in eight facings and a wreck in sixteen.
+  Props have no effect on the game: a prop that should block the way needs
+  the cliff class painted under it.
+- **Storage.** `terrain.bin` gains the sections DECA and PROP, written only
+  when a map has decals or props, so older packages keep their bytes. Each
+  stores the names of its kinds, then every decal or prop with its kind,
+  place, angle and scale. The renderer matches decal kinds to the terrain
+  set and prop kinds to the game by name, and skips kinds it lacks.
+- Craters made during play by the simulation's events wait until after
+  multiplayer.
+
 ## Postponed
 
+- Splines for roads.
 - Smooth shading of hills through normals in the mesh.
 
 - Effects of slopes on movement and sight.
-- Decals and props, which need their own decisions.
+- Craters that the simulation's events lay during play.

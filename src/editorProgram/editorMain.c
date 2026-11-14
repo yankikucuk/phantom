@@ -88,6 +88,8 @@ typedef struct Editor {
     /* The mission's script of the map, which saving keeps; NULL for a map without one. */
     char* missionText;
     EditorTools tools;
+    /* The game's props, which the Props tool offers. */
+    PropSet props;
     WidgetContext widgets;
     PanelList* panel;
     WorldSnapshot* snapshot;
@@ -564,6 +566,23 @@ static void useDecalTool(Editor* editor, bool overMap, float x, float y) {
     }
 }
 
+static void usePropTool(Editor* editor, float x, float y) {
+    const EditorTools* tools = &editor->tools;
+    if (editor->props.count == 0) {
+        return;
+    }
+    const PropDefinition* prop = &editor->props.props[tools->prop];
+    if (editor->input.leftPressed &&
+        !editorPlaceProp(&editor->document, prop->name, x, y, angleOfDegrees(tools->propDegrees),
+                         tools->propScale)) {
+        editorToolsSay(&editor->tools, "The prop cannot be placed there");
+    }
+    float reach = (float)prop->radius / (float)FIXED_ONE * tools->propScale + 0.5F;
+    if (editor->input.rightPressed && !editorRemovePropNear(&editor->document, x, y, reach)) {
+        editorToolsSay(&editor->tools, "There is no prop to remove there");
+    }
+}
+
 static void useUnitTool(Editor* editor, float x, float y) {
     const EditorTools* tools = &editor->tools;
     if (editor->input.leftPressed) {
@@ -619,7 +638,7 @@ static void useAreaTool(Editor* editor, bool overMap, float x, float y) {
 /* Tells whether the tool removes things with the right button, which then does not move the view.
  */
 static bool removesWithRightButton(EditorTool tool) {
-    return tool == EDITOR_TOOL_UNIT || tool == EDITOR_TOOL_DECAL;
+    return tool == EDITOR_TOOL_UNIT || tool == EDITOR_TOOL_DECAL || tool == EDITOR_TOOL_PROP;
 }
 
 /* Moves the view with the arrows and the middle button, and the right one where it removes nothing.
@@ -681,6 +700,8 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
         useAreaTool(editor, overMap, x, y);
     } else if (tool == EDITOR_TOOL_DECAL) {
         useDecalTool(editor, overMap, x, y);
+    } else if (tool == EDITOR_TOOL_PROP && overMap) {
+        usePropTool(editor, x, y);
     }
     if (editor->stroking && (input->leftReleased || !input->leftDown)) {
         editorEndStroke(&editor->document);
@@ -810,6 +831,12 @@ static int runEditor(const Options* options, GameDefinitions* definitions) {
     editor->panel = malloc(sizeof *editor->panel);
     editor->snapshot = malloc(sizeof *editor->snapshot);
     editorToolsCreate(&editor->tools);
+    char error[ERROR_CAPACITY];
+    if (!propSetLoad(options->gameFolder, &editor->props, error, sizeof error)) {
+        fprintf(stderr, "phantomEdit: %s; no props are offered\n", error);
+        editor->props = (PropSet){0};
+    }
+    editor->tools.props = &editor->props;
     editor->platform = platformCreate("Phantom map editor", 1440, 900);
     bool ready = editor->panel != NULL && editor->snapshot != NULL && editor->platform != NULL &&
                  openFirstMap(editor);

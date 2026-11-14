@@ -1,11 +1,11 @@
 #include "render/renderer.h"
 
-#include "simulation/terrainHeight.h"
-
+#include "data/propSet.h"
 #include "data/terrainWeights.h"
 #include "platform/graphics.h"
 #include "render/atlas.h"
 #include "render/spriteSheet.h"
+#include "simulation/terrainHeight.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -22,6 +22,7 @@ _Static_assert(TERRAIN_SET_MAX_MATERIALS <= GRAPHICS_MAX_MATERIALS,
                "the terrain shader must be able to blend every material of a terrain set");
 
 static const Color WHITE = {255, 255, 255, 255};
+static const Color PROP_PLACEHOLDER = {120, 116, 108, 255};
 static const Color OUTLINE = {16, 16, 18, 255};
 static const Color FACING_MARK = {250, 250, 240, 255};
 static const Color SELECTION = {250, 250, 250, 255};
@@ -68,9 +69,20 @@ static const uint32_t SHOT_TICKS = 2;
 static const float TWO_PI = 6.28318531F;
 
 /* An entity as it appears in this frame, between the two snapshots. */
+/*
+ * An entity of the snapshot, or a prop of the map, as it is drawn in this
+ * frame. Props are sorted by depth with the entities, so a unit passes in
+ * front of a rock and behind it; a prop has no view or type, and carries
+ * its definition instead.
+ */
 typedef struct DrawnEntity {
     const EntityView* view;
     const EntityDefinition* type;
+    const PropDefinition* prop;
+    /* A prop may be drawn larger or smaller than its sprite; entities keep a scale of 1. */
+    float scale;
+    /* The handle's index of an entity, or a number after every entity's for a prop. */
+    uint32_t order;
     /* The number of the entity's sprite in the sheet, or -1 when it is drawn as a placeholder. */
     int32_t sprite;
     float x;
@@ -129,6 +141,9 @@ struct Renderer {
     uint32_t decalCount;
     TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
     GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
+    /* The props of the game and the sprite of each in the sheet, or -1 for the placeholder. */
+    PropSet props;
+    int32_t spriteOfProp[PROP_SET_MAX_PROPS];
 };
 
 static float fixedToFloat(Fixed value) {
@@ -137,6 +152,22 @@ static float fixedToFloat(Fixed value) {
 
 static float angleToRadians(Angle angle) {
     return (float)angle * TWO_PI / 65536.0F;
+}
+
+/*
+ * Multiplies the colour of every pixel by its alpha. PNG files store
+ * colours apart from their alpha, but the sprite batch blends colours that
+ * are already multiplied, as the packed sprite pages are; without this the
+ * soft edges of a decal would glow.
+ */
+static void premultiplyAlpha(GraphicsImage* image) {
+    size_t pixelCount = (size_t)image->width * (size_t)image->height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel++) {
+        uint8_t* bytes = image->pixels + pixel * 4;
+        for (int channel = 0; channel < 3; channel++) {
+            bytes[channel] = (uint8_t)((bytes[channel] * bytes[3] + 127) / 255);
+        }
+    }
 }
 
 /* Loads the texture of every decal of the terrain set. */
@@ -148,6 +179,7 @@ static bool loadDecals(Renderer* renderer, const TerrainSet* set, const char* ga
         if (!graphicsLoadImage(path, &image)) {
             return false;
         }
+        premultiplyAlpha(&image);
         renderer->decalTextures[decal] = graphicsCreateTexture(renderer->platform, &image);
         graphicsFreeImage(&image);
         if (renderer->decalTextures[decal] == NULL) {
@@ -155,6 +187,16 @@ static bool loadDecals(Renderer* renderer, const TerrainSet* set, const char* ga
         }
         renderer->decals[decal] = set->decals[decal];
         renderer->decalCount = decal + 1;
+    }
+    return true;
+}
+
+/* Loads the game's props; their sprites are matched once the sheet is loaded. */
+static bool loadProps(Renderer* renderer, const char* gameFolder) {
+    char error[PATH_CAPACITY];
+    if (!propSetLoad(gameFolder, &renderer->props, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
     }
     return true;
 }
@@ -250,6 +292,15 @@ static void matchSprites(Renderer* renderer, const GameDefinitions* definitions)
         }
         renderer->spriteOfType[type] = sprite;
     }
+    for (uint32_t prop = 0; prop < renderer->props.count; prop++) {
+        const char* name = renderer->props.props[prop].sprite;
+        int32_t sprite =
+            renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
+        if (sprite < 0) {
+            fprintf(stderr, "phantom: the sprite %s is missing, so a placeholder is drawn\n", name);
+        }
+        renderer->spriteOfProp[prop] = sprite;
+    }
 }
 
 /* Copies the types and starting amounts of the map's fields, in the order of their cells. */
@@ -305,13 +356,13 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
         return NULL;
     }
     renderer->platform = platform;
-    renderer->drawn = malloc(sizeof(DrawnEntity) * WORLD_MAX_ENTITIES);
+    renderer->drawn = malloc(sizeof(DrawnEntity) * (WORLD_MAX_ENTITIES + MAP_MAX_PROPS));
     bool ready = renderer->drawn != NULL && spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) &&
                  listFields(renderer, map) && uploadAtlas(renderer) &&
                  uploadTerrain(renderer, map, terrainSet, gameFolder) &&
                  spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
                  loadFonts(renderer, definitions, gameFolder) &&
-                 loadDecals(renderer, terrainSet, gameFolder);
+                 loadDecals(renderer, terrainSet, gameFolder) && loadProps(renderer, gameFolder);
     if (ready) {
         matchSprites(renderer, definitions);
     }
@@ -440,7 +491,7 @@ static void encloseSprite(const Renderer* renderer, DrawnEntity* entity) {
     uint32_t facing = spriteFacingIndex(entity->facingAngle, sprite->facingCount);
     const SpriteBounds* box = &index->bounds[sprite->firstBounds + facing];
     ScreenPoint anchor = spriteAnchor(renderer, entity);
-    float scale = renderer->spriteScale;
+    float scale = renderer->spriteScale * entity->scale;
     entity->left = anchor.x + (float)box->left * scale;
     entity->right = anchor.x + (float)box->right * scale;
     entity->top = anchor.y + (float)box->top * scale;
@@ -456,7 +507,7 @@ static void encloseEntity(const Renderer* renderer, const Camera* camera, DrawnE
         encloseSprite(renderer, entity);
         return;
     }
-    if (entity->type->components & COMPONENT_BUILDING) {
+    if (entity->type != NULL && (entity->type->components & COMPONENT_BUILDING)) {
         ScreenPoint corners[4];
         projectRectangle(renderer, camera, entity->x, entity->y,
                          (float)entity->type->building.width / 2.0F, 0.0F, 0.0F,
@@ -471,7 +522,10 @@ static void encloseEntity(const Renderer* renderer, const Camera* camera, DrawnE
         }
         return;
     }
-    float extent = fixedToFloat(entity->type->radius) * camera->pixelsPerCell + 3.0F;
+    /* Every drawn entity has either a prop or a type. */
+    Fixed radius = entity->prop != NULL ? entity->prop->radius
+                                        : (entity->type != NULL ? entity->type->radius : 0);
+    float extent = fixedToFloat(radius) * entity->scale * camera->pixelsPerCell + 3.0F;
     entity->left = entity->centre.x - extent;
     entity->right = entity->centre.x + extent;
     entity->top = entity->centre.y - extent;
@@ -502,6 +556,8 @@ static DrawnEntity placeEntity(const Renderer* renderer, const Camera* camera,
     DrawnEntity entity = {
         .view = after,
         .type = &scene->definitions->entityTypes[after->entityType],
+        .scale = 1.0F,
+        .order = handleIndex(after->entity),
         .sprite = renderer->spriteOfType[after->entityType],
         .x = x,
         .y = y,
@@ -522,9 +578,39 @@ static int compareDepth(const void* first, const void* second) {
     if (a->depth != b->depth) {
         return a->depth < b->depth ? -1 : 1;
     }
-    uint32_t indexA = handleIndex(a->view->entity);
-    uint32_t indexB = handleIndex(b->view->entity);
-    return indexA < indexB ? -1 : (indexA > indexB ? 1 : 0);
+    return a->order < b->order ? -1 : (a->order > b->order ? 1 : 0);
+}
+
+/* Places the map's props, skipping kinds that the game does not define. */
+static void placeProps(Renderer* renderer, const Camera* camera, const GameMap* map) {
+    int32_t propOfKind[MAP_MAX_LOOK_KINDS];
+    for (uint32_t kind = 0; kind < map->propKindCount; kind++) {
+        propOfKind[kind] = propSetFind(&renderer->props, map->propKinds[kind]);
+    }
+    for (uint32_t number = 0; number < map->propCount; number++) {
+        const MapLook* look = &map->props[number];
+        int32_t prop = look->kind < map->propKindCount ? propOfKind[look->kind] : -1;
+        if (prop < 0) {
+            continue;
+        }
+        float x = fixedToFloat(look->x);
+        float y = fixedToFloat(look->y);
+        DrawnEntity entity = {
+            .prop = &renderer->props.props[prop],
+            .scale = fixedToFloat(look->scale),
+            .order = WORLD_MAX_ENTITIES + number,
+            .sprite = renderer->spriteOfProp[prop],
+            .x = x,
+            .y = y,
+            .facing = angleToRadians(look->angle),
+            .facingAngle = look->angle,
+            .turretAngle = look->angle,
+            .centre = groundPoint(renderer, camera, x, y),
+            .depth = cameraToScreen(camera, x, y, 0.0F).y,
+        };
+        encloseEntity(renderer, camera, &entity);
+        renderer->drawn[renderer->drawnCount++] = entity;
+    }
 }
 
 static void placeEntities(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
@@ -536,6 +622,7 @@ static void placeEntities(Renderer* renderer, const Camera* camera, const Render
         renderer->drawn[renderer->drawnCount++] =
             placeEntity(renderer, camera, scene, before, after);
     }
+    placeProps(renderer, camera, scene->map);
     qsort(renderer->drawn, renderer->drawnCount, sizeof(DrawnEntity), compareDepth);
 }
 
@@ -642,8 +729,7 @@ static uint32_t animationFrame(const SpriteAnimation* animation, const RenderSce
     }
     float ticks = (float)scene->current->tick - 1.0F + scene->blend;
     float seconds = ticks / (float)scene->definitions->ticksPerSecond;
-    uint32_t frame =
-        (uint32_t)(seconds * (float)animation->framesPerSecond) + handleIndex(entity->view->entity);
+    uint32_t frame = (uint32_t)(seconds * (float)animation->framesPerSecond) + entity->order;
     return frame % animation->frameCount;
 }
 
@@ -681,10 +767,9 @@ static void addScaledImage(Renderer* renderer, const SpriteImage* image, ScreenP
                             (float)image->height * scale, region, tint, owner);
 }
 
-/* Adds a quad that shows an image of the sprite sheet at the scale of the frame. */
-static void addSpriteImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
-                           Color owner) {
-    addScaledImage(renderer, image, anchor, renderer->spriteScale, WHITE, owner);
+/* Tells whether a drawn entity moves; a prop never does. */
+static bool isMoving(const DrawnEntity* entity) {
+    return entity->view != NULL && entity->view->moving;
 }
 
 /* The shadow belongs to the first part, which is rendered with the whole model casting it. */
@@ -693,12 +778,12 @@ static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
     const SpriteIndex* index = &renderer->sheet.index;
     const Sprite* sprite = &index->sprites[entity->sprite];
     const SpritePart* base = &index->parts[sprite->firstPart];
-    const SpriteAnimation* animation = pickAnimation(index, base, entity->view->moving);
+    const SpriteAnimation* animation = pickAnimation(index, base, isMoving(entity));
     if (animation->hasShadows) {
         uint32_t frame = animationFrame(animation, scene, entity);
-        addSpriteImage(renderer,
-                       frameImage(index, sprite, animation, entity->facingAngle, frame, true),
-                       spriteAnchor(renderer, entity), WHITE);
+        addScaledImage(
+            renderer, frameImage(index, sprite, animation, entity->facingAngle, frame, true),
+            spriteAnchor(renderer, entity), renderer->spriteScale * entity->scale, WHITE, WHITE);
     }
 }
 
@@ -709,17 +794,27 @@ static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
 static void drawSprite(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
     const SpriteIndex* index = &renderer->sheet.index;
     const Sprite* sprite = &index->sprites[entity->sprite];
-    Color owner = playerColor(scene->map, entity->view->owner);
-    Color tint = entity->view->unpowered ? UNPOWERED_TINT : WHITE;
+    /* A prop belongs to no player, so its sprite keeps its own colours. */
+    Color owner = entity->view != NULL ? playerColor(scene->map, entity->view->owner) : WHITE;
+    Color tint = entity->view != NULL && entity->view->unpowered ? UNPOWERED_TINT : WHITE;
     ScreenPoint anchor = spriteAnchor(renderer, entity);
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
-        const SpriteAnimation* animation = pickAnimation(index, part, entity->view->moving);
+        const SpriteAnimation* animation = pickAnimation(index, part, isMoving(entity));
         Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
         addScaledImage(renderer, frameImage(index, sprite, animation, angle, frame, false), anchor,
-                       renderer->spriteScale, tint, owner);
+                       renderer->spriteScale * entity->scale, tint, owner);
     }
+}
+
+/* A prop without its sprite is a grey disc of its radius. */
+static void drawPropPlaceholder(Renderer* renderer, const Camera* camera,
+                                const DrawnEntity* entity) {
+    float radius = fixedToFloat(entity->prop->radius) * entity->scale * camera->pixelsPerCell;
+    spriteBatchAddRectangle(&renderer->batch, entity->centre.x - radius, entity->centre.y - radius,
+                            2.0F * radius, 2.0F * radius, renderer->atlas.disc, PROP_PLACEHOLDER,
+                            WHITE);
 }
 
 static void drawBody(Renderer* renderer, const Camera* camera, const RenderScene* scene,
@@ -729,6 +824,10 @@ static void drawBody(Renderer* renderer, const Camera* camera, const RenderScene
         return;
     }
     usePlaceholderAtlas(renderer);
+    if (entity->prop != NULL) {
+        drawPropPlaceholder(renderer, camera, entity);
+        return;
+    }
     Color owner = playerColor(scene->map, entity->view->owner);
     if (entity->type->placeholder == PLACEHOLDER_BLOCK) {
         drawBuilding(renderer, camera, entity, owner);
@@ -742,7 +841,8 @@ static void drawBody(Renderer* renderer, const Camera* camera, const RenderScene
 static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene* scene,
                      const DrawnEntity* entity) {
     const EntityView* view = entity->view;
-    if (view->lastShotTick == 0 || scene->current->tick - view->lastShotTick >= SHOT_TICKS) {
+    if (view == NULL || view->lastShotTick == 0 ||
+        scene->current->tick - view->lastShotTick >= SHOT_TICKS) {
         return;
     }
     ScreenPoint hit = cameraToScreen(camera, fixedToFloat(view->shotAt.x),
@@ -806,6 +906,9 @@ static bool isSelected(const RenderOverlay* overlay, Handle entity) {
 
 /* Selected entities show a frame and a health bar, and damaged entities always show the bar. */
 static void drawMarks(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
+    if (entity->view == NULL) {
+        return;
+    }
     bool selected = isSelected(scene->overlay, entity->view->entity);
     if (selected) {
         outlineRectangle(renderer, entity->left - 2.0F, entity->top - 2.0F,
@@ -1213,7 +1316,8 @@ static void drawMark(Renderer* renderer, const char* word, ScreenPoint centre, C
 /* Returns the entity as it is drawn in this frame, or NULL when it is not drawn. */
 static const DrawnEntity* drawnEntityOf(const Renderer* renderer, Handle entity) {
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
-        if (handleEquals(renderer->drawn[index].view->entity, entity)) {
+        const EntityView* view = renderer->drawn[index].view;
+        if (view != NULL && handleEquals(view->entity, entity)) {
             return &renderer->drawn[index];
         }
     }
@@ -1239,7 +1343,7 @@ static void drawPrimaryMarks(Renderer* renderer, const RenderScene* scene) {
 static void drawUnpoweredMarks(Renderer* renderer) {
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         const DrawnEntity* entity = &renderer->drawn[index];
-        if (entity->view->unpowered) {
+        if (entity->view != NULL && entity->view->unpowered) {
             ScreenPoint centre = {entity->centre.x, (entity->top + entity->bottom) / 2.0F};
             drawMark(renderer, "No power", centre, UNPOWERED_MARK);
         }

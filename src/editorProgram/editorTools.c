@@ -43,10 +43,12 @@ enum {
     WIDGET_DECAL_ANGLE,
     WIDGET_DECAL_SCALE,
     WIDGET_DECAL_ROAD,
+    WIDGET_PROP_FACING,
+    WIDGET_PROP_SCALE,
 };
 
 static const char* const TOOL_NAMES[EDITOR_TOOL_COUNT] = {
-    "Paint", "Class", "Resource", "Height", "Decals", "Units", "Areas", "Map",
+    "Paint", "Class", "Resource", "Height", "Decals", "Props", "Units", "Areas", "Map",
 };
 
 static const char* const HEIGHT_MODE_NAMES[EDITOR_HEIGHT_MODE_COUNT] = {
@@ -72,6 +74,7 @@ void editorToolsCreate(EditorTools* tools) {
         .amount = 500.0F,
         .facingDegrees = 0.0F,
         .decalScale = 1.0F,
+        .propScale = 1.0F,
     };
     snprintf(tools->newWidth, sizeof tools->newWidth, "64");
     snprintf(tools->newHeight, sizeof tools->newHeight, "64");
@@ -248,6 +251,19 @@ static void decalTool(EditorTools* tools, WidgetContext* widgets, Layout* layout
     }
 }
 
+static void propTool(EditorTools* tools, WidgetContext* widgets, Layout* layout) {
+    const char* labels[PROP_SET_MAX_PROPS];
+    uint32_t count = tools->props != NULL ? tools->props->count : 0;
+    for (uint32_t index = 0; index < count; index++) {
+        labels[index] = tools->props->props[index].name;
+    }
+    addHeading(widgets, layout, count > 0 ? "Prop" : "The game has no props");
+    tools->prop =
+        (uint32_t)chooseFrom(tools, widgets, layout, 3, labels, count, (int32_t)tools->prop, 6);
+    slider(widgets, layout, WIDGET_PROP_FACING, "Facing", &tools->propDegrees, 0.0F, 359.0F);
+    slider(widgets, layout, WIDGET_PROP_SCALE, "Scale", &tools->propScale, 0.25F, 4.0F);
+}
+
 static void unitTool(EditorTools* tools, WidgetContext* widgets, Layout* layout,
                      const EditorDocument* document) {
     const char* labels[MAX_LABELS];
@@ -399,6 +415,9 @@ EditorCommand editorToolsUpdate(EditorTools* tools, WidgetContext* widgets,
         break;
     case EDITOR_TOOL_DECAL:
         decalTool(tools, widgets, &layout, document);
+        break;
+    case EDITOR_TOOL_PROP:
+        propTool(tools, widgets, &layout);
         break;
     case EDITOR_TOOL_UNIT:
         unitTool(tools, widgets, &layout, document);

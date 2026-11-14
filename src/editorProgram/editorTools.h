@@ -1,5 +1,6 @@
 #pragma once
 
+#include "data/propSet.h"
 #include "editor/editorDocument.h"
 #include "interface/widgets.h"
 
@@ -33,6 +34,8 @@ typedef enum EditorTool {
      * mouse is dragged, and removes the latest near decal with a right click.
      */
     EDITOR_TOOL_DECAL,
+    /* Places a prop with a left click, and removes the nearest with a right click. */
+    EDITOR_TOOL_PROP,
     /* Places a unit or building with a left click, and removes the nearest with a right click. */
     EDITOR_TOOL_UNIT,
     /* Draws the rectangle of the named area by dragging. */
@@ -77,6 +80,11 @@ typedef struct EditorTools {
     float decalScale;
     /* Dragging lays a road of pieces of the decal along the way of the mouse. */
     bool decalRoad;
+    /* The game's props, which the program loads; the panel only lists them. */
+    const PropSet* props;
+    uint32_t prop;
+    float propDegrees;
+    float propScale;
     uint8_t player;
     uint16_t entityType;
     float facingDegrees;

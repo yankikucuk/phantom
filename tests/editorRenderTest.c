@@ -8,8 +8,10 @@
  * must take the cliff's red tint and open ground the ground's green. The
  * hill's flank toward the light from the north-west must be brighter than
  * the same ground was flat, and the far flank darker. A crater laid as a
- * decal must darken its middle, and a decal of a kind that the terrain
- * set lacks must be skipped.
+ * decal must darken its middle, the soft edge of a road must blend into
+ * the ground rather than glow, and a decal of a kind that the terrain set
+ * lacks must be skipped. A rock placed as a prop must show its grey
+ * stone where the grass was, and a prop the game lacks must be skipped.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -131,15 +133,39 @@ int main(void) {
         .kind = (uint8_t)crater, .x = 30 * FIXED_ONE, .y = 18 * FIXED_ONE, .scale = FIXED_ONE};
     map->decals[1] = (MapLook){
         .kind = (uint8_t)unknown, .x = 5 * FIXED_ONE, .y = 5 * FIXED_ONE, .scale = FIXED_ONE};
-    map->decalCount = 2;
+    int32_t road = mapKindOf(map->decalKinds, &map->decalKindCount, "road");
+    map->decals[2] = (MapLook){
+        .kind = (uint8_t)road, .x = 30 * FIXED_ONE, .y = 8 * FIXED_ONE, .scale = 2 * FIXED_ONE};
+    map->decalCount = 3;
     GraphicsImage decals;
     drawInto(platform, fresh, &camera, &document, false, &decals);
+    /* The road's edge, where its alpha fades, is no brighter than the road or the ground. */
+    for (int step = 0; step < 16; step++) {
+        float across = 8.0F + 1.4F + 0.04F * (float)step;
+        ScreenPoint place = cameraToScreen(&camera, 30.0F, across, 0.0F);
+        int ground = brightnessAt(&after, place);
+        int middle = brightnessAt(&decals, cameraToScreen(&camera, 30.0F, 8.0F, 0.0F));
+        CHECK(brightnessAt(&decals, place) <= (ground > middle ? ground : middle) + 12);
+    }
     ScreenPoint craterMiddle = cameraToScreen(&camera, 30.0F, 18.0F, 0.0F);
     CHECK(brightnessAt(&decals, craterMiddle) * 2 < brightnessAt(&after, craterMiddle));
     ScreenPoint unknownPlace = cameraToScreen(&camera, 5.0F, 5.0F, 0.0F);
     CHECK(brightnessAt(&decals, unknownPlace) == brightnessAt(&after, unknownPlace));
     graphicsFreeImage(&decals);
     map->decalCount = 0;
+
+    CHECK(editorPlaceProp(&document, "rock", 24.0F, 8.0F, 0, 1.0F));
+    CHECK(editorPlaceProp(&document, "statue", 14.0F, 8.0F, 0, 1.0F));
+    GraphicsImage props;
+    drawInto(platform, fresh, &camera, &document, false, &props);
+    const uint8_t* rock = pixelAt(&props, cameraToScreen(&camera, 24.0F, 8.0F, 0.4F));
+    const uint8_t* grass = pixelAt(&after, cameraToScreen(&camera, 24.0F, 8.0F, 0.4F));
+    /* The olive grass is far from grey, while the stone is nearly grey. */
+    CHECK(grass[0] > grass[2] + 40 && abs(rock[0] - rock[2]) < 20);
+    ScreenPoint statuePlace = cameraToScreen(&camera, 14.0F, 8.0F, 0.0F);
+    CHECK(brightnessAt(&props, statuePlace) == brightnessAt(&after, statuePlace));
+    graphicsFreeImage(&props);
+    map->propCount = 0;
     GraphicsImage classes;
     drawInto(platform, fresh, &camera, &document, true, &classes);
     const uint8_t* cliffTint = pixelAt(&classes, painted);
