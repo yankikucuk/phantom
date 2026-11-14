@@ -231,6 +231,33 @@ static bool readComponents(Loader* loader, const GameDefinitions* definitions, c
     return valid;
 }
 
+/* These are the Lua names of the placeholder shapes, in the order of PlaceholderShape. */
+static const char* const PLACEHOLDER_NAMES[] = {"body", "disc", "block"};
+
+/*
+ * Reads the optional placeholder shape. Buildings default to a block and
+ * every other entity to a vehicle body.
+ */
+static bool readPlaceholder(Loader* loader, const char* place, EntityDefinition* type) {
+    type->placeholder =
+        (type->components & COMPONENT_BUILDING) ? PLACEHOLDER_BLOCK : PLACEHOLDER_BODY;
+    if (!scriptHasField(loader->script, "placeholder")) {
+        return true;
+    }
+    char name[DEFINITIONS_NAME_CAPACITY];
+    if (!loaderText(loader, place, "placeholder", name, sizeof name)) {
+        return false;
+    }
+    for (uint32_t shape = 0; shape < sizeof PLACEHOLDER_NAMES / sizeof PLACEHOLDER_NAMES[0];
+         shape++) {
+        if (strcmp(name, PLACEHOLDER_NAMES[shape]) == 0) {
+            type->placeholder = (PlaceholderShape)shape;
+            return true;
+        }
+    }
+    return loaderFail(loader, "%s: placeholder must be body, disc or block", place);
+}
+
 static bool readEntityElement(Loader* loader, const GameDefinitions* definitions, uint32_t position,
                               void* target) {
     EntityDefinition* type = target;
@@ -244,7 +271,7 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
         return loaderFail(loader, "%s: the name is used twice", place);
     }
     return loaderPositive(loader, place, "radius", &type->radius) &&
-           readComponents(loader, definitions, place, type);
+           readComponents(loader, definitions, place, type) && readPlaceholder(loader, place, type);
 }
 
 static bool readView(Loader* loader, ViewDefinition* view) {

@@ -22,7 +22,7 @@ enum {
     MAP_NAME_CAPACITY = 64,
 };
 
-/* A player slot of the map. The colour is only used by the renderer. */
+/* A player slot describes one player of the map, and only the renderer uses its colour. */
 typedef struct MapPlayer {
     char name[MAP_NAME_CAPACITY];
     uint8_t red;
@@ -30,7 +30,7 @@ typedef struct MapPlayer {
     uint8_t blue;
 } MapPlayer;
 
-/* An entity that exists when the game starts. Players count from zero here. */
+/* A map unit exists when the game starts. Players count from zero here. */
 typedef struct MapUnit {
     uint8_t player;
     uint16_t entityType;

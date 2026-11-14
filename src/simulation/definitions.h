@@ -17,11 +17,11 @@ enum {
     DEFINITIONS_MAX_TERRAIN_CLASSES = 16,
     DEFINITIONS_MAX_MOVEMENT_CLASSES = 8,
     DEFINITIONS_MAX_ENTITY_TYPES = 64,
-    /* The largest footprint edge of a building, in cells. */
+    /* A building's footprint is at most this many cells along each edge. */
     DEFINITIONS_MAX_FOOTPRINT = 8,
 };
 
-/* The components that an entity type can list. Each one is a bit. */
+/* An entity type can list these components, and each one is a bit. */
 typedef enum ComponentFlag {
     COMPONENT_MOVEMENT = 1 << 0,
     COMPONENT_WEAPON = 1 << 1,
@@ -51,16 +51,16 @@ typedef struct MovementClass {
     Fixed costs[DEFINITIONS_MAX_TERRAIN_CLASSES];
 } MovementClass;
 
-/* How an entity moves. Speeds and turn rates are already per tick. */
+/* The movement component says how an entity moves. Its rates are already per tick. */
 typedef struct MovementDefinition {
     uint8_t movementClass;
-    /* World units covered in one tick on terrain with a cost of one. */
+    /* This many world units are covered in one tick on terrain with a cost of one. */
     Fixed speed;
-    /* The largest change of facing in one tick. */
+    /* This is the largest change of facing in one tick. */
     Angle turnRate;
 } MovementDefinition;
 
-/* A weapon that hits its target at once. */
+/* A weapon definition describes a weapon that hits its target at once. */
 typedef struct WeaponDefinition {
     Fixed range;
     Fixed damage;
@@ -71,7 +71,7 @@ typedef struct HealthDefinition {
     Fixed maximum;
 } HealthDefinition;
 
-/* How far an entity sees. The sight system arrives in a later milestone. */
+/* The sight component says how far an entity sees. The sight system comes later. */
 typedef struct SightDefinition {
     Fixed range;
 } SightDefinition;
@@ -83,14 +83,28 @@ typedef struct BuildingDefinition {
 } BuildingDefinition;
 
 /*
+ * The simple shape that stands in for an entity's sprite until the sprite
+ * pipeline exists. Only the renderer reads it.
+ */
+typedef enum PlaceholderShape {
+    /* Vehicles are drawn as a long body with a wedge at the front. */
+    PLACEHOLDER_BODY,
+    /* Infantry is drawn as a disc with a mark that points the way it faces. */
+    PLACEHOLDER_DISC,
+    /* Buildings are drawn as a square over their footprint. */
+    PLACEHOLDER_BLOCK,
+} PlaceholderShape;
+
+/*
  * The definition of one kind of entity, such as a unit or a building. Only
  * the parts whose component bit is set in components are meaningful.
  */
 typedef struct EntityDefinition {
     char name[DEFINITIONS_NAME_CAPACITY];
     uint32_t components;
-    /* The radius of the entity's round outline, in world units. */
+    /* The radius of the entity's round outline is measured in world units. */
     Fixed radius;
+    PlaceholderShape placeholder;
     MovementDefinition movement;
     WeaponDefinition weapon;
     HealthDefinition health;
@@ -98,21 +112,21 @@ typedef struct EntityDefinition {
     BuildingDefinition building;
 } EntityDefinition;
 
-/* The camera views of spritesAndViews.md. Only the front view exists so far. */
+/* These are the camera views of spritesAndViews.md, and only the front view exists yet. */
 typedef enum ViewProjection {
     VIEW_FRONT,
 } ViewProjection;
 
-/* How a game is seen. The renderer alone reads these settings. */
+/* The view settings say how a game is seen, and only the renderer reads them. */
 typedef struct ViewDefinition {
     ViewProjection projection;
-    /* The angle at which the camera looks down, in whole degrees. */
+    /* The pitch is the angle at which the camera looks down, in whole degrees. */
     uint32_t pitchDegrees;
-    /* The width of one cell on the screen at a pixel scale of one. */
+    /* This is the width of one cell on the screen at a pixel scale of one. */
     uint32_t pixelsPerCell;
 } ViewDefinition;
 
-/* All definitions of one game. */
+/* The game definitions hold all definitions of one game. */
 typedef struct GameDefinitions {
     char title[DEFINITIONS_NAME_CAPACITY * 2];
     uint32_t ticksPerSecond;

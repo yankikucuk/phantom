@@ -73,6 +73,7 @@ static void testUnitConversion(void) {
     CHECK(rifleman->weapon.cooldownTicks == 36);
     CHECK(rifleman->health.maximum == 60 * FIXED_ONE);
     CHECK(rifleman->sight.range == 6 * FIXED_ONE);
+    CHECK(rifleman->placeholder == PLACEHOLDER_DISC);
 
     const EntityDefinition* scout = findType(&definitions, "scout");
     CHECK(scout->movement.movementClass == 1);
@@ -84,6 +85,8 @@ static void testUnitConversion(void) {
     CHECK(outpost->components & COMPONENT_WEAPON);
     CHECK(outpost->building.width == 2 && outpost->building.height == 2);
     CHECK(outpost->weapon.cooldownTicks == 45);
+    CHECK(outpost->placeholder == PLACEHOLDER_BLOCK);
+    CHECK(scout->placeholder == PLACEHOLDER_BODY);
 }
 
 static void testHashIsStable(void) {
