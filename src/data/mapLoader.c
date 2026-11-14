@@ -214,6 +214,19 @@ static bool readUnits(Loader* loader, const GameDefinitions* definitions, GameMa
     return valid;
 }
 
+/* The weights of a cell are either two by two or four by four, as terrain.md allows. */
+static bool readWeightsPerCell(Loader* loader, GameMap* map) {
+    int64_t weightsPerCell = 0;
+    if (!loaderInteger(loader, "map", "weightsPerCell", 2, 4, &weightsPerCell)) {
+        return false;
+    }
+    if (weightsPerCell == 3) {
+        return loaderFail(loader, "map: weightsPerCell must be 2 or 4");
+    }
+    map->weightsPerCell = (uint32_t)weightsPerCell;
+    return true;
+}
+
 static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
     int64_t width = 0;
     int64_t height = 0;
@@ -222,12 +235,16 @@ static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap*
     }
     bool valid = loaderText(loader, "map", "title", map->title, sizeof map->title) &&
                  loaderInteger(loader, "map", "width", 1, MAP_MAX_EDGE, &width) &&
-                 loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height);
+                 loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height) &&
+                 loaderText(loader, "map", "terrainSet", map->terrainSet, sizeof map->terrainSet) &&
+                 readWeightsPerCell(loader, map);
     if (valid) {
         map->width = (uint32_t)width;
         map->height = (uint32_t)height;
         map->terrain = calloc((size_t)width * (size_t)height, 1);
-        valid = map->terrain != NULL || loaderFail(loader, "map: the cells do not fit in memory");
+        map->cornerHeights = calloc(((size_t)width + 1) * ((size_t)height + 1), sizeof(Fixed));
+        valid = (map->terrain != NULL && map->cornerHeights != NULL) ||
+                loaderFail(loader, "map: the cells do not fit in memory");
     }
     valid = valid && readPlayers(loader, map) && readTerrain(loader, definitions, map) &&
             readUnits(loader, definitions, map);
@@ -252,7 +269,9 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
 
 void mapRelease(GameMap* map) {
     free(map->terrain);
+    free(map->cornerHeights);
     map->terrain = NULL;
+    map->cornerHeights = NULL;
 }
 
 uint64_t mapHash(const GameMap* map) {
@@ -261,6 +280,10 @@ uint64_t mapHash(const GameMap* map) {
     stateHashUint32(&hash, map->height);
     stateHashUint32(&hash, map->playerCount);
     stateHashBytes(&hash, map->terrain, (size_t)map->width * map->height);
+    size_t cornerCount = ((size_t)map->width + 1) * ((size_t)map->height + 1);
+    for (size_t corner = 0; corner < cornerCount; corner++) {
+        stateHashUint32(&hash, (uint32_t)map->cornerHeights[corner]);
+    }
     stateHashUint32(&hash, map->unitCount);
     for (uint32_t index = 0; index < map->unitCount; index++) {
         const MapUnit* unit = &map->units[index];

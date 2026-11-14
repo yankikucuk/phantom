@@ -37,7 +37,9 @@ target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnin
 add_library(phantomData STATIC
     data/definitionsLoader.c
     data/loader.c
-    data/mapLoader.c)
+    data/mapLoader.c
+    data/terrainSet.c
+    data/terrainWeights.c)
 target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE phantomWarnings)
 
 # Replay files, which record the start of a game and its commands.

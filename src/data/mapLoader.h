@@ -10,8 +10,9 @@
 
 /*
  * A map as it is loaded from maps/<name>/map.lua inside a game folder. The
- * file gives the title, the players, the cell layer and the units on the
- * map at the start. The cell layer will move into terrain.bin, as the
+ * file gives the title, the players, the terrain set and the resolution of
+ * its material weights, the cell layer and the units on the map at the
+ * start. The cell layer and the heights will move into terrain.bin, as the
  * terrain decision describes, once the map editor exists.
  */
 
@@ -42,13 +43,21 @@ typedef struct MapUnit {
 /*
  * A loaded map. The terrain array holds the terrain class of every cell,
  * row by row from the southern edge, so the cell (x, y) is at index
- * y * width + x. The map owns that array and mapRelease frees it.
+ * y * width + x. The corner heights hold the height of every corner of
+ * every cell in world units, (width + 1) * (height + 1) of them in the
+ * same order, and they are all zero until maps can describe heights. The
+ * map owns both arrays and mapRelease frees them.
  */
 typedef struct GameMap {
     char title[MAP_NAME_CAPACITY];
     uint32_t width;
     uint32_t height;
     uint8_t* terrain;
+    Fixed* cornerHeights;
+    /* The terrain set gives the materials that the renderer paints the cells with. */
+    char terrainSet[DEFINITIONS_NAME_CAPACITY];
+    /* Each cell has this many material weights along each edge, either two or four. */
+    uint32_t weightsPerCell;
     uint32_t playerCount;
     MapPlayer players[MAP_MAX_PLAYERS];
     uint32_t unitCount;
@@ -64,8 +73,8 @@ typedef struct GameMap {
 bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
              GameMap* map, char* error, size_t errorCapacity);
 
-/* Frees the terrain array of a loaded map. */
+/* Frees the arrays of a loaded map. */
 void mapRelease(GameMap* map);
 
-/* Returns a hash of everything in the map that the simulation reads. */
+/* Returns a hash of everything in the map that can change how the game plays. */
 uint64_t mapHash(const GameMap* map);

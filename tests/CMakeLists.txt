@@ -29,6 +29,7 @@ phantomTest(commandsTest phantomSimulation)
 phantomTest(combatTest phantomSimulation)
 phantomTest(replayTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
+phantomTest(terrainTest phantomData)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)

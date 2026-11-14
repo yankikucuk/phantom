@@ -8,6 +8,11 @@ map = {
     width = 48,
     height = 32,
 
+    -- The terrain set in the game's terrain folder paints the cells, and
+    -- each cell has four by four material weights.
+    terrainSet = "highland",
+    weightsPerCell = 4,
+
     -- Players are numbered from 1 in the order of this list. Colours are
     -- given as red, green and blue between 0 and 255.
     players = {
