@@ -349,6 +349,8 @@ static void clickSidebar(Interface* interface, const InterfaceView* view, Sideba
         queueOrderFor(interface, view, (Command){.type = COMMAND_SELL}, COMPONENT_BUILDING, 0);
     } else if (hit.target == SIDEBAR_REPAIR && !right) {
         queueOrderFor(interface, view, (Command){.type = COMMAND_REPAIR}, COMPONENT_BUILDING, 0);
+    } else if (hit.target == SIDEBAR_PRIMARY && !right) {
+        queueOrderFor(interface, view, (Command){.type = COMMAND_PRIMARY}, COMPONENT_FACTORY, 0);
     }
 }
 
@@ -476,6 +478,7 @@ void interfaceOverlay(const Interface* interface, RenderOverlay* overlay) {
     float dragX = interface->dragNow.x - interface->dragStart.x;
     float dragY = interface->dragNow.y - interface->dragStart.y;
     *overlay = (RenderOverlay){
+        .localPlayer = interface->localPlayer,
         .selection = interface->selection,
         .selectionCount = interface->selectionCount,
         .boxVisible =

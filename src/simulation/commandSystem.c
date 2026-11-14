@@ -14,7 +14,7 @@
 static const Fixed GROUP_GAP = FIXED_ONE / 8;
 
 static bool isWellFormed(const World* world, const Command* command) {
-    bool knownType = command->type >= COMMAND_MOVE && command->type <= COMMAND_USE_ABILITY;
+    bool knownType = command->type >= COMMAND_MOVE && command->type <= COMMAND_PRIMARY;
     return knownType && command->player < world->playerCount && command->flags == 0 &&
            command->entityCount > 0 && command->entityCount <= COMMAND_MAX_ENTITIES;
 }

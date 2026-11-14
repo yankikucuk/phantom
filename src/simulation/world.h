@@ -116,6 +116,7 @@ typedef struct Harvester {
  * queue is the one in production, and it has paid its share of the cost
  * for the progress made so far. A finished unit leaves as soon as a cell
  * beside the factory is free, and a finished building waits to be placed.
+ * At most one factory of each entity type is primary for its owner.
  */
 typedef struct Factory {
     uint16_t queue[DEFINITIONS_MAX_QUEUE];
@@ -126,6 +127,7 @@ typedef struct Factory {
     bool ready;
     bool hasRally;
     WorldPosition rally;
+    bool primary;
 } Factory;
 
 /*
@@ -197,6 +199,8 @@ typedef struct FactoryView {
     bool ready;
     bool hasRally;
     WorldPosition rally;
+    /* The primary factory of its kind takes the orders that the interface gives that kind. */
+    bool primary;
 } FactoryView;
 
 /*

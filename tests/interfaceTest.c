@@ -1,12 +1,14 @@
 /*
  * Tests the interface without a graphics card: every label of the test
- * game must fit its sidebar button without being shortened, and the panel
+ * game must fit its sidebar button without being shortened, the panel
  * builder must shrink, wrap and shorten texts that are too wide, with a
- * visible ellipsis rather than a silent cut.
+ * visible ellipsis rather than a silent cut, and the orders of a kind must
+ * go to its primary factory and fall back to the shortest queue.
  */
 
 #include "check.h"
 #include "data/definitionsLoader.h"
+#include "economyDefinitions.h"
 #include "interface/panelBuilder.h"
 #include "interface/sidebar.h"
 
@@ -113,7 +115,61 @@ static void testWithoutFonts(void) {
     CHECK(panelTextWidth(NULL, FONT_ROLE_HEADING, 17, "4700") == 0.0F);
 }
 
+/* Applies one command on the next tick and publishes the world. */
+static void giveAndPublish(World* world, Command command, WorldSnapshot* snapshot) {
+    command.tick = world->tick + 1;
+    worldTick(world, &command, 1);
+    worldPublish(world, snapshot);
+}
+
+static Command factoryOrder(uint8_t type, Handle factory, uint16_t parameter) {
+    Command command = {.type = type, .parameter = parameter, .entityCount = 1};
+    command.entities[0] = factory;
+    return command;
+}
+
+/*
+ * Two barracks produce dummies. Without a primary factory the order goes
+ * to the shortest queue, which is the first barracks on a tie. Once the
+ * second is primary, the orders go there until its queue is full, and
+ * then back to the shortest queue, as they do once it is destroyed.
+ */
+static void testPrimaryFactoryTakesOrders(void) {
+    GameDefinitions definitions = testEconomyDefinitions();
+    World* world = malloc(sizeof *world);
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    static uint8_t terrain[32 * 32];
+    CHECK(world != NULL && snapshot != NULL);
+    CHECK(worldCreate(world, &definitions, 32, 32, terrain, 1, 5));
+    worldSpawn(world, TEST_PLANT, 0, testPosition(4, 4), 0);
+    Handle first = worldSpawn(world, TEST_BARRACKS, 0, testPosition(8, 4), 0);
+    Handle second = worldSpawn(world, TEST_BARRACKS, 0, testPosition(12, 4), 0);
+    worldTick(world, NULL, 0);
+    worldPublish(world, snapshot);
+    InterfaceView view = {&definitions, NULL, snapshot, NULL, 1280.0F, 720.0F, NULL};
+    CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, first));
+
+    giveAndPublish(world, factoryOrder(COMMAND_PRIMARY, second, 0), snapshot);
+    CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, second));
+    giveAndPublish(world, factoryOrder(COMMAND_PRODUCE, second, TEST_DUMMY), snapshot);
+    CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, second));
+
+    /* The second barracks' queue holds two orders, so a full queue sends the next to the first. */
+    giveAndPublish(world, factoryOrder(COMMAND_PRODUCE, second, TEST_DUMMY), snapshot);
+    CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, first));
+
+    world->pendingDamage[handleIndex(second)] = 1000 * FIXED_ONE;
+    worldTick(world, NULL, 0);
+    worldPublish(world, snapshot);
+    CHECK(interfaceFindEntity(snapshot, second) == NULL);
+    CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, first));
+    worldDestroy(world);
+    free(world);
+    free(snapshot);
+}
+
 int main(void) {
+    testPrimaryFactoryTakesOrders();
     Game* game = loadGame();
     testLabelsFit(game);
     testFittingShrinksThenShortens(game);

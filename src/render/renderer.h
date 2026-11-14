@@ -34,9 +34,11 @@ typedef struct RenderPlacement {
 /*
  * What the interface layer wants drawn on top of the world: the selected
  * entities, the box being dragged, the marker of the last order and the
- * preview of a building being placed.
+ * preview of a building being placed. The local player's primary
+ * factories carry a mark.
  */
 typedef struct RenderOverlay {
+    uint8_t localPlayer;
     const Handle* selection;
     uint32_t selectionCount;
     bool boxVisible;

@@ -37,6 +37,11 @@ static const Color PLACEMENT_FITS = {90, 230, 100, 120};
 static const Color PLACEMENT_BLOCKED = {240, 70, 60, 130};
 static const Color RALLY = {245, 240, 150, 255};
 static const Color CARGO_BACK = {20, 20, 20, 220};
+static const Color MARK_BACK = {14, 15, 18, 210};
+static const Color PRIMARY_MARK = {250, 228, 120, 255};
+
+/* A mark on the map keeps this much room around its word. */
+static const float MARK_PADDING = 3.0F;
 
 /* Icons face south-east, toward the viewer's right, which shows their side and front. */
 static const Angle ICON_FACING = (Angle)(65536 - ANGLE_QUARTER_TURN / 2);
@@ -859,6 +864,11 @@ static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOv
     }
 }
 
+/* Returns the size of the words that mark entities on the map: the text role's smallest. */
+static uint32_t markSize(const Renderer* renderer) {
+    return fontsSmallest(renderer->fonts, FONT_ROLE_TEXT);
+}
+
 /*
  * Draws a text item as one quad per visible glyph of the font atlas, with
  * its first line's baseline below the top of the item by the ascent.
@@ -890,6 +900,7 @@ static void prepareFonts(Renderer* renderer, const RenderScene* scene) {
     if (!fontsAvailable(renderer->fonts)) {
         return;
     }
+    fontsRequest(renderer->fonts, FONT_ROLE_TEXT, markSize(renderer));
     for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
         const PanelItem* item = &panel->items[number];
         if (item->kind == PANEL_TEXT) {
@@ -902,6 +913,56 @@ static void prepareFonts(Renderer* renderer, const RenderScene* scene) {
     }
     graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
     renderer->fontAtlas = graphicsCreateTexture(renderer->platform, fontsAtlas(renderer->fonts));
+}
+
+/*
+ * Writes a short word on a dark band, centred on the given point of the
+ * screen, which is how entities on the map are marked.
+ */
+static void drawMark(Renderer* renderer, const char* word, ScreenPoint centre, Color color) {
+    if (renderer->fontAtlas == NULL) {
+        return;
+    }
+    uint32_t size = markSize(renderer);
+    float width = fontsTextWidth(renderer->fonts, FONT_ROLE_TEXT, size, word);
+    float height = fontsLineHeight(renderer->fonts, FONT_ROLE_TEXT, size);
+    PanelItem item = {.kind = PANEL_TEXT,
+                      .left = centre.x - width / 2.0F,
+                      .top = centre.y - height / 2.0F,
+                      .color = color,
+                      .font = FONT_ROLE_TEXT,
+                      .fontSize = (uint16_t)size};
+    snprintf(item.text, sizeof item.text, "%s", word);
+    usePlaceholderAtlas(renderer);
+    spriteBatchAddRectangle(&renderer->batch, item.left - MARK_PADDING, item.top,
+                            width + 2.0F * MARK_PADDING, height, renderer->atlas.plain, MARK_BACK,
+                            WHITE);
+    drawText(renderer, &item);
+}
+
+/* Returns the entity as it is drawn in this frame, or NULL when it is not drawn. */
+static const DrawnEntity* drawnEntityOf(const Renderer* renderer, Handle entity) {
+    for (uint32_t index = 0; index < renderer->drawnCount; index++) {
+        if (handleEquals(renderer->drawn[index].view->entity, entity)) {
+            return &renderer->drawn[index];
+        }
+    }
+    return NULL;
+}
+
+/* The local player's primary factories carry the word "Primary" near their lower edge. */
+static void drawPrimaryMarks(Renderer* renderer, const RenderScene* scene) {
+    const WorldSnapshot* snapshot = scene->current;
+    for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
+        const FactoryView* factory = &snapshot->factories[number];
+        const DrawnEntity* entity =
+            factory->primary ? drawnEntityOf(renderer, factory->entity) : NULL;
+        if (entity == NULL || entity->view->owner != scene->overlay->localPlayer) {
+            continue;
+        }
+        ScreenPoint centre = {entity->centre.x, entity->bottom - 10.0F};
+        drawMark(renderer, "Primary", centre, PRIMARY_MARK);
+    }
 }
 
 /*
@@ -1018,6 +1079,7 @@ static void chooseSpriteLevel(Renderer* renderer, const Camera* camera) {
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     spriteBatchClear(&renderer->batch);
     chooseSpriteLevel(renderer, camera);
+    prepareFonts(renderer, scene);
     placeEntities(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
     drawFields(renderer, camera, scene);
@@ -1038,11 +1100,11 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         drawMarks(renderer, scene, &renderer->drawn[index]);
     }
     drawRallies(renderer, camera, scene);
+    drawPrimaryMarks(renderer, scene);
     if (scene->overlay->placement.visible) {
         drawPlacement(renderer, camera, &scene->overlay->placement);
     }
     drawOverlay(renderer, camera, scene->overlay);
-    prepareFonts(renderer, scene);
     drawPanel(renderer, scene);
 
     int windowWidth = 0;

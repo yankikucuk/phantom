@@ -13,7 +13,8 @@
  * have it. From the top down it shows the stock of every resource, the
  * power that the player's buildings make and use, two tabs for buildings
  * and units, a button for every entity type that can be built, and the
- * buttons that sell and repair the selected buildings. The sidebar lays
+ * buttons that sell and repair the selected buildings and make the selected
+ * factories primary. The sidebar lays
  * itself out for the size of the window, answers which part of it lies
  * under a point, and describes itself as the items of a panel, which the
  * renderer draws without knowing what they mean. Labels and buttons are
@@ -42,6 +43,7 @@ typedef enum SidebarTarget {
     SIDEBAR_BUTTON,
     SIDEBAR_SELL,
     SIDEBAR_REPAIR,
+    SIDEBAR_PRIMARY,
 } SidebarTarget;
 
 /* What lies under a point: the part, and the tab or the entity type of a button. */
@@ -56,6 +58,7 @@ typedef struct Sidebar {
     PanelBox tabs[SIDEBAR_TAB_COUNT];
     PanelBox sell;
     PanelBox repair;
+    PanelBox primary;
     float stockTop;
     float powerTop;
     uint8_t tab;
@@ -67,10 +70,12 @@ typedef struct Sidebar {
 /*
  * How the production of one entity type stands for a player, as the
  * snapshot shows it. An available type has its prerequisites and a
- * factory that produces it. The free factory is the one with room in its
- * queue that holds the fewest orders, the ready factory holds a finished
- * order of the type at its head, and the last factory holds the last
- * order of the type, which a cancel takes away first.
+ * factory that produces it. The free factory is the one that the next
+ * order goes to: the primary factory of a kind that produces the type,
+ * while it has room in its queue, and otherwise the factory with room that
+ * holds the fewest orders. The ready factory holds a finished order of the
+ * type at its head, and the last factory holds the last order of the type,
+ * which a cancel takes away first.
  */
 typedef struct ProductionStatus {
     bool available;

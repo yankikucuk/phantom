@@ -79,8 +79,10 @@ void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float w
     }
     layoutButtons(sidebar, definitions, tabTop + TAB_HEIGHT + MARGIN);
     float actionTop = windowHeight - MARGIN - ACTION_HEIGHT;
-    sidebar->sell = panelBox(left, actionTop, half, ACTION_HEIGHT);
-    sidebar->repair = panelBox(left + half + MARGIN, actionTop, half, ACTION_HEIGHT);
+    float third = (inner - 2.0F * MARGIN) / 3.0F;
+    sidebar->sell = panelBox(left, actionTop, third, ACTION_HEIGHT);
+    sidebar->repair = panelBox(left + third + MARGIN, actionTop, third, ACTION_HEIGHT);
+    sidebar->primary = panelBox(left + 2.0F * (third + MARGIN), actionTop, third, ACTION_HEIGHT);
 }
 
 static bool contains(PanelBox area, float x, float y) {
@@ -108,17 +110,36 @@ SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y) {
     if (contains(sidebar->repair, x, y)) {
         return (SidebarHit){SIDEBAR_REPAIR, 0};
     }
+    if (contains(sidebar->primary, x, y)) {
+        return (SidebarHit){SIDEBAR_PRIMARY, 0};
+    }
     return (SidebarHit){SIDEBAR_PANEL, 0};
 }
+
+/*
+ * The shortest queues with room among all factories and among the primary
+ * ones, which decide the factory that takes the next order.
+ */
+typedef struct QueueChoice {
+    uint32_t shortest;
+    Handle shortestFactory;
+    uint32_t shortestPrimary;
+    Handle primaryFactory;
+} QueueChoice;
 
 /* Counts the orders of the type in one factory and notes what the factory offers. */
 static void readFactory(const InterfaceView* view, const FactoryView* factory,
                         const EntityView* entity, uint16_t entityType, ProductionStatus* status,
-                        uint32_t* shortestQueue) {
+                        QueueChoice* choice) {
     uint32_t queueLength = view->definitions->entityTypes[entity->entityType].factory.queueLength;
-    if (factory->queueCount < queueLength && factory->queueCount < *shortestQueue) {
-        *shortestQueue = factory->queueCount;
-        status->freeFactory = factory->entity;
+    bool hasRoom = factory->queueCount < queueLength;
+    if (hasRoom && factory->queueCount < choice->shortest) {
+        choice->shortest = factory->queueCount;
+        choice->shortestFactory = factory->entity;
+    }
+    if (hasRoom && factory->primary && factory->queueCount < choice->shortestPrimary) {
+        choice->shortestPrimary = factory->queueCount;
+        choice->primaryFactory = factory->entity;
     }
     for (uint32_t position = 0; position < factory->queueCount; position++) {
         if (factory->queue[position] == entityType) {
@@ -142,7 +163,7 @@ ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16
     const BuildDefinition* build = &view->definitions->entityTypes[entityType].build;
     const WorldSnapshot* snapshot = view->snapshot;
     bool hasFactory = false;
-    uint32_t shortestQueue = UINT32_MAX;
+    QueueChoice choice = {UINT32_MAX, HANDLE_NONE, UINT32_MAX, HANDLE_NONE};
     for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
         const FactoryView* factory = &snapshot->factories[number];
         const EntityView* entity = interfaceFindEntity(snapshot, factory->entity);
@@ -151,8 +172,11 @@ ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16
             continue;
         }
         hasFactory = true;
-        readFactory(view, factory, entity, entityType, &status, &shortestQueue);
+        readFactory(view, factory, entity, entityType, &status, &choice);
     }
+    /* Without a primary factory with room, the order falls back to the shortest queue. */
+    status.freeFactory =
+        handleIsNone(choice.primaryFactory) ? choice.shortestFactory : choice.primaryFactory;
     const PlayerEconomy* economy = &snapshot->players[player];
     status.available =
         hasFactory && (economy->buildings & build->prerequisites) == build->prerequisites;
@@ -322,4 +346,6 @@ void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t 
     panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Sell", sidebar->sell, TEXT);
     panelAddBox(panel, sidebar->repair, TAB_CLOSED);
     panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Repair", sidebar->repair, TEXT);
+    panelAddBox(panel, sidebar->primary, TAB_CLOSED);
+    panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Primary", sidebar->primary, TEXT);
 }

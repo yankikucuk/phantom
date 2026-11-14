@@ -2,7 +2,8 @@
 
 /*
  * The commands of production and buildings: produce, cancel, place, sell,
- * repair and set a rally point. The command system has already checked
+ * repair, set a rally point and choose a primary factory. The command
+ * system has already checked
  * that the player, the type and the target are valid and that the player
  * owns every named entity. The checks here concern what each command asks
  * for: a factory must be able to produce the type, its owner must have the
@@ -251,6 +252,30 @@ static void applyRally(World* world, const Command* command) {
     }
 }
 
+/*
+ * Makes every named factory the primary one of its entity type, and takes
+ * that mark from the player's other factories of the type. When a command
+ * names two factories of one type, the later one stays primary.
+ */
+static void applyPrimary(World* world, const Command* command) {
+    for (uint16_t number = 0; number < command->entityCount; number++) {
+        int32_t chosen = livingIndex(world, command->entities[number]);
+        if (chosen < 0 ||
+            !(entityAtIndex(world, (uint32_t)chosen)->components & COMPONENT_FACTORY)) {
+            continue;
+        }
+        for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+            const EntityRecord* record = entityAtIndex(world, index);
+            if (record != NULL && (record->components & COMPONENT_FACTORY) &&
+                world->owners[index] == command->player &&
+                world->entityTypes[index] == world->entityTypes[chosen]) {
+                world->factories[index].primary = false;
+            }
+        }
+        world->factories[chosen].primary = true;
+    }
+}
+
 void applyBuildCommand(World* world, const Command* command) {
     switch (command->type) {
     case COMMAND_PRODUCE:
@@ -270,6 +295,9 @@ void applyBuildCommand(World* world, const Command* command) {
         break;
     case COMMAND_RALLY:
         applyRally(world, command);
+        break;
+    case COMMAND_PRIMARY:
+        applyPrimary(world, command);
         break;
     default:
         break;

@@ -387,8 +387,50 @@ static void testCommandValidation(void) {
     Command ability = orderFor(COMMAND_USE_ABILITY, yard, ABILITY_HARVEST);
     ability.targetPosition = testCellCentre(3, 3);
     CHECK(isIgnored(ability));
-    Command unknownType = orderFor(COMMAND_USE_ABILITY + 1, yard, 0);
+    CHECK(!isIgnored(orderFor(COMMAND_PRIMARY, yard, 0)));
+    CHECK(isIgnored(orderFor(COMMAND_PRIMARY, plant, 0)));
+    CHECK(isIgnored(orderFor(COMMAND_PRIMARY, otherYard, 0)));
+    Command unknownType = orderFor(COMMAND_PRIMARY + 1, yard, 0);
     CHECK(isIgnored(unknownType));
+}
+
+/*
+ * A primary factory is one per entity type and player: choosing another
+ * barracks takes the mark from the first, a yard keeps its own mark, and a
+ * destroyed primary factory leaves its kind without one.
+ */
+static void testPrimaryFactory(void) {
+    Base base;
+    createBase(&base, true);
+    World* world = &base.world;
+    Handle first = worldSpawn(world, TEST_BARRACKS, 0, testPosition(14, 5), 0);
+    Handle second = worldSpawn(world, TEST_BARRACKS, 0, testPosition(14, 9), 0);
+    Handle foreign = worldSpawn(world, TEST_BARRACKS, 1, testPosition(24, 20), 0);
+    give(world, orderFor(COMMAND_PRIMARY, base.yard, 0));
+    give(world, orderFor(COMMAND_PRIMARY, first, 0));
+    Command foreignOrder = orderFor(COMMAND_PRIMARY, foreign, 0);
+    foreignOrder.player = 1;
+    give(world, foreignOrder);
+    CHECK(factoryOf(world, first)->primary && !factoryOf(world, second)->primary);
+    give(world, orderFor(COMMAND_PRIMARY, second, 0));
+    CHECK(!factoryOf(world, first)->primary && factoryOf(world, second)->primary);
+    /* Other kinds and other players keep their own primary factories. */
+    CHECK(factoryOf(world, base.yard)->primary && factoryOf(world, foreign)->primary);
+
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    CHECK(snapshot != NULL);
+    worldPublish(world, snapshot);
+    uint32_t primaries = 0;
+    for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
+        primaries += snapshot->factories[number].primary;
+    }
+    CHECK(primaries == 3);
+
+    world->pendingDamage[handleIndex(second)] = 1000 * FIXED_ONE;
+    tickTimes(world, 1);
+    CHECK(worldEntity(world, second) == NULL && !factoryOf(world, first)->primary);
+    free(snapshot);
+    worldDestroy(world);
 }
 
 int main(void) {
@@ -402,5 +444,6 @@ int main(void) {
     testFreeUnit();
     testSellAndRepair();
     testCommandValidation();
+    testPrimaryFactory();
     return EXIT_SUCCESS;
 }

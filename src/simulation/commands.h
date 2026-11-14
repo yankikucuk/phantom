@@ -44,6 +44,12 @@ typedef enum CommandType {
      * the parameter, as inputAndCommands.md describes, at the target.
      */
     COMMAND_USE_ABILITY = 9,
+    /*
+     * The primary command makes each named factory the primary factory of
+     * its kind, which is its entity type, for its owner. The interface sends
+     * the orders of that kind to the primary factory, as classic games do.
+     */
+    COMMAND_PRIMARY = 10,
 } CommandType;
 
 /*

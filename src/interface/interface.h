@@ -29,8 +29,9 @@
  * a finished building starts placing it: its footprint follows the mouse,
  * green where it fits and red where it does not, a left click on the map
  * places it, and a right click or Escape stops placing. The tabs switch
- * between buildings and units, and the last two buttons sell or repair the
- * selected buildings.
+ * between buildings and units, and the last three buttons sell or repair
+ * the selected buildings or make the selected factories primary, so that
+ * the orders of their kind go to them.
  */
 
 enum {

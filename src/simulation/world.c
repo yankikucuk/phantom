@@ -399,6 +399,7 @@ static void hashFactory(StateHash* hash, const Factory* factory) {
     stateHashUint32(hash, factory->ready);
     stateHashUint32(hash, factory->hasRally);
     hashPosition(hash, factory->rally);
+    stateHashUint32(hash, factory->primary);
 }
 
 static void hashRepair(StateHash* hash, const Repair* repair) {
@@ -487,6 +488,7 @@ static FactoryView viewFactory(const World* world, uint32_t index) {
         .ready = factory->ready,
         .hasRally = factory->hasRally,
         .rally = factory->rally,
+        .primary = factory->primary,
     };
     for (uint32_t number = 0; number < factory->queueCount; number++) {
         view.queue[number] = factory->queue[number];
