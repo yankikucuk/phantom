@@ -58,6 +58,8 @@ typedef struct EditorTools {
     uint8_t player;
     uint16_t entityType;
     float facingDegrees;
+    /* The terrain classes are tinted over the ground while this is true. */
+    bool showClasses;
     char areaName[MAP_NAME_CAPACITY];
     /* The size of the next new map, as the user types it. */
     char newWidth[8];

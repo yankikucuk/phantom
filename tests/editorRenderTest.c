@@ -4,7 +4,8 @@
  * exactly the frame that a renderer made afresh from the painted map
  * draws, the painted place must look different from before, and the
  * units of the map's description must appear through the editor's
- * snapshot.
+ * snapshot. With the class overlay on, the cliff painted with dark rock
+ * must take the cliff's red tint and open ground the ground's green.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -30,13 +31,17 @@ enum {
 static WorldSnapshot snapshot;
 
 static void drawInto(Platform* platform, Renderer* renderer, const Camera* camera,
-                     const EditorDocument* document, GraphicsImage* image) {
+                     const EditorDocument* document, bool showClasses, GraphicsImage* image) {
     editorSceneSnapshot(document, &snapshot);
-    RenderOverlay overlay = {0};
+    RenderOverlay overlay = {.showClasses = showClasses};
     RenderScene scene = {
         document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
+}
+
+static const uint8_t* pixelAt(const GraphicsImage* image, ScreenPoint point) {
+    return image->pixels + ((size_t)(int)point.y * (size_t)image->width + (size_t)(int)point.x) * 4;
 }
 
 static int brightnessAt(const GraphicsImage* image, ScreenPoint point) {
@@ -72,7 +77,7 @@ int main(void) {
     EditorRegion region;
     (void)editorTakeTerrainChange(&document, &region);
     GraphicsImage before;
-    drawInto(platform, refreshed, &camera, &document, &before);
+    drawInto(platform, refreshed, &camera, &document, false, &before);
 
     /* Dark rock goes into the middle, ore beside it, and a tank onto the open ground. */
     editorBeginStroke(&document);
@@ -85,13 +90,13 @@ int main(void) {
     GraphicsCellRegion cells = {region.left, region.bottom, region.width, region.height};
     CHECK(rendererRefreshTerrain(refreshed, &document.map, cells));
     GraphicsImage after;
-    drawInto(platform, refreshed, &camera, &document, &after);
+    drawInto(platform, refreshed, &camera, &document, false, &after);
 
     Renderer* fresh = rendererCreate(platform, definitions, &definitions->view, &document.map, &set,
                                      PHANTOM_GAME_FOLDER);
     CHECK(fresh != NULL);
     GraphicsImage expected;
-    drawInto(platform, fresh, &camera, &document, &expected);
+    drawInto(platform, fresh, &camera, &document, false, &expected);
     CHECK(after.width == expected.width && after.height == expected.height);
     CHECK(memcmp(after.pixels, expected.pixels, (size_t)after.width * after.height * 4) == 0);
 
@@ -100,6 +105,14 @@ int main(void) {
     ScreenPoint tankPlace = cameraToScreen(&camera, 8.5F, 8.5F, 0.0F);
     CHECK(brightnessAt(&after, tankPlace) != brightnessAt(&before, tankPlace));
 
+    GraphicsImage classes;
+    drawInto(platform, fresh, &camera, &document, true, &classes);
+    const uint8_t* cliffTint = pixelAt(&classes, painted);
+    const uint8_t* cliffPlain = pixelAt(&after, painted);
+    CHECK(cliffTint[0] > cliffPlain[0] + 30 && cliffTint[0] > cliffTint[1] + 40);
+    const uint8_t* groundTint = pixelAt(&classes, cameraToScreen(&camera, 32.5F, 12.5F, 0.0F));
+    CHECK(groundTint[1] > groundTint[0] && groundTint[1] > groundTint[2]);
+    graphicsFreeImage(&classes);
     graphicsFreeImage(&before);
     graphicsFreeImage(&after);
     graphicsFreeImage(&expected);

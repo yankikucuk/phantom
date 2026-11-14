@@ -419,7 +419,8 @@ cells, place and remove units and buildings for a player, and draw the
 named areas that missions find with `world.area(name)`. The Map tool
 renames the map, edits the players and sets the size of the next new map.
 The left button uses the tool, the arrows and the middle button move the
-view, the wheel sizes the brush, and the shortcut key (Command on macOS,
+view, the wheel zooms toward the mouse, Shift with the wheel sizes the
+brush, C tints the cells by their terrain class, and the shortcut key (Command on macOS,
 Control elsewhere) with Z, Shift Z or Y, S, Shift S, O and N undoes,
 redoes, saves, saves as, opens and starts anew. Unsaved changes are only
 dropped on a second try. `--convert` writes a map folder into a package

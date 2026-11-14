@@ -109,11 +109,16 @@ changes the map once it lets go of the keyboard, so typing a name makes one
 step of the history rather than one per letter. Saving keeps the mission's
 script of the map it was opened with.
 
+The wheel zooms toward the mouse, from a quarter to twice the game's
+scale, which the camera gained for that; Shift with the wheel sizes the
+brush. The renderer already picks the level of the sprite sheets by the
+scale, so units stay sharp. C, or the button of the Class tool, tints
+every cell in view by its terrain class under the fields and units, the
+optional overlay of the logic layer that the owner asked for; the tints
+come from a fixed palette of eight colours.
+
 ## Postponed
 
-- The optional overlay that shows the terrain classes over the ground
-  while they are painted on their own.
-- Zooming the view; the wheel sizes the brush instead.
 - Heights, decals and props, which are the second part.
 - The frames of areas and the brush are drawn at height zero, as the
   preview of building placement is, until heights can be edited.

@@ -66,6 +66,13 @@ typedef struct RenderOverlay {
     RenderPlacement placement;
     const RenderGroundFrame* frames;
     uint32_t frameCount;
+    /*
+     * When it is true, every cell in view is tinted by its terrain class,
+     * read from the scene's map, under the fields and entities, so the map
+     * editor shows the logic layer. Class n takes the n-th colour of a
+     * fixed palette, which repeats after eight classes.
+     */
+    bool showClasses;
 } RenderOverlay;
 
 enum {

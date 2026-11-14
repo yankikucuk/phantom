@@ -35,6 +35,7 @@ typedef enum PlatformKey {
     PLATFORM_KEY_S,
     PLATFORM_KEY_Y,
     PLATFORM_KEY_Z,
+    PLATFORM_KEY_C,
     /*
      * The key that shortcuts are held with: Command on macOS and Control on
      * Windows and Linux, either the left or the right one.

@@ -3,8 +3,9 @@
  * from its .phx package or its folder, or starts a new one, and shows it
  * through the game's own renderer in the game's view, with the tool panel
  * at the right. The left button paints, places or draws with the chosen
- * tool, the arrows and the middle button move the view, the wheel sizes
- * the brush, and the shortcut key (Command on macOS, Control elsewhere)
+ * tool, the arrows and the middle button move the view, the wheel zooms
+ * toward the mouse, Shift with the wheel sizes the brush, C shows the
+ * terrain classes over the ground, and the shortcut key (Command on macOS, Control elsewhere)
  * with Z, Shift Z or Y, S, O and N undoes, redoes, saves, opens and starts
  * a new map. Closing the window or starting anew with unsaved changes asks
  * for a second try first.
@@ -45,6 +46,10 @@ static const float BRUSH_SPACING = 0.25F;
 static const float REMOVE_REACH = 1.5F;
 static const float MINIMUM_RADIUS = 0.5F;
 static const float MAXIMUM_RADIUS = 16.0F;
+/* One notch of the wheel zooms by this factor, between a quarter and twice the game's scale. */
+static const float ZOOM_STEP = 1.15F;
+static const float SMALLEST_ZOOM = 0.25F;
+static const float LARGEST_ZOOM = 2.0F;
 
 static const Color AREA_COLOUR = {120, 200, 255, 230};
 static const Color CHOSEN_AREA_COLOUR = {250, 228, 120, 255};
@@ -524,6 +529,20 @@ static void moveView(Editor* editor, float seconds) {
     editor->lastMouseY = input->mouseY;
 }
 
+/* The wheel zooms toward the mouse, or sizes the brush while Shift is held. */
+static void turnWheel(Editor* editor, ScreenPoint mouse) {
+    const PlatformInput* input = &editor->input;
+    if (input->keys[PLATFORM_KEY_SHIFT]) {
+        float radius = editor->tools.radius + input->wheel * 0.5F;
+        editor->tools.radius = fminf(MAXIMUM_RADIUS, fmaxf(MINIMUM_RADIUS, radius));
+        return;
+    }
+    float gameScale = (float)editor->definitions->view.pixelsPerCell;
+    float scale = editor->camera.pixelsPerCell * powf(ZOOM_STEP, input->wheel);
+    scale = fminf(gameScale * LARGEST_ZOOM, fmaxf(gameScale * SMALLEST_ZOOM, scale));
+    cameraZoom(&editor->camera, scale, mouse);
+}
+
 /* Answers the mouse over the map and collects the frames on the ground. */
 static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frameCount) {
     const PlatformInput* input = &editor->input;
@@ -533,9 +552,10 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
     bool onGround = cameraPickGround(&editor->camera, mouse, &x, &y);
     bool overMap = onGround && input->mouseInWindow && !editor->widgets.mouseUsed;
     EditorTool tool = editor->tools.tool;
-    if (overMap && input->wheel != 0.0F && isBrush(tool)) {
-        float radius = editor->tools.radius + input->wheel * 0.5F;
-        editor->tools.radius = fminf(MAXIMUM_RADIUS, fmaxf(MINIMUM_RADIUS, radius));
+    if (overMap && input->wheel != 0.0F) {
+        turnWheel(editor, mouse);
+        onGround = cameraPickGround(&editor->camera, mouse, &x, &y);
+        overMap = onGround;
     }
     if (isBrush(tool)) {
         useBrush(editor, overMap, x, y);
@@ -613,7 +633,12 @@ static void drawFrame(Editor* editor, float seconds) {
         rendererRefreshTerrain(editor->renderer, &editor->document.map, cells);
     }
     editorSceneSnapshot(&editor->document, editor->snapshot);
-    RenderOverlay overlay = {.frames = frames, .frameCount = frameCount};
+    if (!editor->widgets.keyboardUsed && !editor->input.keys[PLATFORM_KEY_SHORTCUT] &&
+        editor->input.keysPressed[PLATFORM_KEY_C]) {
+        editor->tools.showClasses = !editor->tools.showClasses;
+    }
+    RenderOverlay overlay = {
+        .frames = frames, .frameCount = frameCount, .showClasses = editor->tools.showClasses};
     RenderPanel panel = {editor->panel->items, editor->panel->count};
     RenderScene scene = {
         editor->definitions,

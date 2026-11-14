@@ -39,6 +39,7 @@ enum {
     WIDGET_REMOVE_PLAYER,
     WIDGET_NEW_WIDTH,
     WIDGET_NEW_HEIGHT,
+    WIDGET_SHOW_CLASSES,
 };
 
 static const char* const TOOL_NAMES[EDITOR_TOOL_COUNT] = {
@@ -180,6 +181,10 @@ static void classTool(EditorTools* tools, WidgetContext* widgets, Layout* layout
     tools->terrainClass =
         (uint8_t)chooseFrom(tools, widgets, layout, 1, labels, count, tools->terrainClass, 6);
     slider(widgets, layout, WIDGET_RADIUS, "Radius", &tools->radius, 0.5F, 16.0F);
+    if (widgetButton(widgets, WIDGET_SHOW_CLASSES, takeRow(layout, ROW_HEIGHT), "Show classes (C)",
+                     tools->showClasses)) {
+        tools->showClasses = !tools->showClasses;
+    }
 }
 
 static void resourceTool(EditorTools* tools, WidgetContext* widgets, Layout* layout,

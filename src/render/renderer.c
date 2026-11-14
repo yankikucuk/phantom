@@ -794,6 +794,68 @@ static void drawPlacement(Renderer* renderer, const Camera* camera,
     }
 }
 
+/* The tints of the terrain classes, by class number; they repeat after the last. */
+static const Color CLASS_TINTS[] = {
+    {80, 220, 90, 90},   {230, 160, 50, 110}, {220, 50, 50, 120},  {60, 140, 240, 110},
+    {200, 80, 220, 110}, {240, 230, 70, 100}, {70, 220, 220, 100}, {240, 240, 240, 90},
+};
+
+/* Writes the cells that the view shows, from the ground under its four corners. */
+static void cellsInView(const Camera* camera, const GameMap* map, uint32_t* left, uint32_t* bottom,
+                        uint32_t* right, uint32_t* top) {
+    ScreenPoint corners[4] = {
+        {0.0F, 0.0F},
+        {camera->viewWidth, 0.0F},
+        {0.0F, camera->viewHeight},
+        {camera->viewWidth, camera->viewHeight},
+    };
+    float lowX = INFINITY;
+    float lowY = INFINITY;
+    float highX = -INFINITY;
+    float highY = -INFINITY;
+    for (int index = 0; index < 4; index++) {
+        float x = 0.0F;
+        float y = 0.0F;
+        /* Corners beyond the map are wanted too, so the answer of the pick is not needed. */
+        (void)cameraPickGround(camera, corners[index], &x, &y);
+        lowX = fminf(lowX, x);
+        lowY = fminf(lowY, y);
+        highX = fmaxf(highX, x);
+        highY = fmaxf(highY, y);
+    }
+    *left = (uint32_t)fmaxf(0.0F, floorf(lowX));
+    *bottom = (uint32_t)fmaxf(0.0F, floorf(lowY));
+    *right = (uint32_t)fminf((float)map->width - 1.0F, fmaxf(0.0F, floorf(highX)));
+    *top = (uint32_t)fminf((float)map->height - 1.0F, fmaxf(0.0F, floorf(highY)));
+}
+
+/* Tints every cell in view by its terrain class, when the overlay asks for it. */
+static void drawClasses(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    if (!scene->overlay->showClasses) {
+        return;
+    }
+    const GameMap* map = scene->map;
+    uint32_t left = 0;
+    uint32_t bottom = 0;
+    uint32_t right = 0;
+    uint32_t top = 0;
+    cellsInView(camera, map, &left, &bottom, &right, &top);
+    uint32_t tintCount = sizeof CLASS_TINTS / sizeof CLASS_TINTS[0];
+    for (uint32_t y = bottom; y <= top; y++) {
+        for (uint32_t x = left; x <= right; x++) {
+            uint8_t terrainClass = map->terrain[(size_t)y * map->width + x];
+            ScreenPoint corners[4] = {
+                cameraToScreen(camera, (float)x, (float)y + 1.0F, 0.0F),
+                cameraToScreen(camera, (float)x + 1.0F, (float)y + 1.0F, 0.0F),
+                cameraToScreen(camera, (float)x + 1.0F, (float)y, 0.0F),
+                cameraToScreen(camera, (float)x, (float)y, 0.0F),
+            };
+            spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain,
+                               CLASS_TINTS[terrainClass % tintCount], WHITE);
+        }
+    }
+}
+
 /* Adds a line on the ground from one point to another, as a thin quad of the given width. */
 static void addGroundLine(Renderer* renderer, const Camera* camera, float fromX, float fromY,
                           float toX, float toY, Color color) {
@@ -1171,6 +1233,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     prepareFonts(renderer, scene);
     placeEntities(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
+    drawClasses(renderer, camera, scene);
     drawFields(renderer, camera, scene);
     /* Every shadow lies on the ground, so all of them go below every entity. */
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {

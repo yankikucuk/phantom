@@ -48,6 +48,13 @@ typedef struct Camera {
 /* Sets up a camera for the view of a game and a map, looking at the map's middle. */
 void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, float mapHeight);
 
+/*
+ * Changes how many pixels a cell's edge takes on the screen, keeping the
+ * ground under the anchor, such as the mouse, where it was as far as the
+ * map's edges allow. The pitch and the projection stay.
+ */
+void cameraZoom(Camera* camera, float pixelsPerCell, ScreenPoint anchor);
+
 /* Tells the camera the size of the view, which keeps the centre over the map. */
 void cameraSetViewSize(Camera* camera, float width, float height);
 

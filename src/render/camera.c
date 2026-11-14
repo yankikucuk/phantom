@@ -59,6 +59,25 @@ void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, fl
     camera->northY = -up;
 }
 
+void cameraZoom(Camera* camera, float pixelsPerCell, ScreenPoint anchor) {
+    if (pixelsPerCell <= 0.0F) {
+        return;
+    }
+    float anchorX = 0.0F;
+    float anchorY = 0.0F;
+    (void)cameraPickGround(camera, anchor, &anchorX, &anchorY);
+    float ratio = pixelsPerCell / camera->pixelsPerCell;
+    camera->pixelsPerCell = pixelsPerCell;
+    camera->pixelsPerHeight *= ratio;
+    camera->eastX *= ratio;
+    camera->eastY *= ratio;
+    camera->northX *= ratio;
+    camera->northY *= ratio;
+    /* The ground under the anchor is moved back under it, so the zoom closes in on that point. */
+    ScreenPoint moved = cameraToScreen(camera, anchorX, anchorY, 0.0F);
+    cameraScroll(camera, moved.x - anchor.x, moved.y - anchor.y);
+}
+
 void cameraSetViewSize(Camera* camera, float width, float height) {
     camera->viewWidth = width;
     camera->viewHeight = height;

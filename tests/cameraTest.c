@@ -2,7 +2,8 @@
  * Tests the camera in the front and the isometric view: picking the ground
  * under a screen point finds the world point that the camera drew there,
  * points outside the map are refused, the grid appears as squares or as
- * diamonds, scrolling slides the picture by the asked distance, and the
+ * diamonds, scrolling slides the picture by the asked distance, zooming
+ * keeps the ground under its anchor and scales the picture, and the
  * matrix for the graphics card agrees with the camera's own projection.
  */
 
@@ -107,6 +108,27 @@ static void testMatrixAgrees(ViewProjection projection) {
     }
 }
 
+/* Zooming in keeps the point under the anchor there and doubles the distances on the screen. */
+static void testZoom(ViewProjection projection) {
+    Camera camera = makeCamera(projection);
+    ScreenPoint anchor = {300.0F, 260.0F};
+    float beforeX = 0.0F;
+    float beforeY = 0.0F;
+    CHECK(cameraPickGround(&camera, anchor, &beforeX, &beforeY));
+    ScreenPoint first = cameraToScreen(&camera, 10.0F, 10.0F, 1.0F);
+    ScreenPoint second = cameraToScreen(&camera, 12.0F, 11.0F, 1.0F);
+    cameraZoom(&camera, 64.0F, anchor);
+    CHECK(near(camera.pixelsPerCell, 64.0F));
+    float afterX = 0.0F;
+    float afterY = 0.0F;
+    CHECK(cameraPickGround(&camera, anchor, &afterX, &afterY));
+    CHECK(near(afterX, beforeX) && near(afterY, beforeY));
+    ScreenPoint firstAfter = cameraToScreen(&camera, 10.0F, 10.0F, 1.0F);
+    ScreenPoint secondAfter = cameraToScreen(&camera, 12.0F, 11.0F, 1.0F);
+    CHECK(near(secondAfter.x - firstAfter.x, 2.0F * (second.x - first.x)));
+    CHECK(near(secondAfter.y - firstAfter.y, 2.0F * (second.y - first.y)));
+}
+
 int main(void) {
     ViewProjection views[] = {VIEW_FRONT, VIEW_ISOMETRIC};
     for (int index = 0; index < 2; index++) {
@@ -114,6 +136,7 @@ int main(void) {
         testPickingRefusesOutside(views[index]);
         testScrolling(views[index]);
         testMatrixAgrees(views[index]);
+        testZoom(views[index]);
     }
     testFrontViewShowsSquares();
     testIsometricViewShowsDiamonds();
