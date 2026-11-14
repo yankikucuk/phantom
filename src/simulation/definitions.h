@@ -228,6 +228,35 @@ typedef struct ViewDefinition {
 } ViewDefinition;
 
 /*
+ * The roles in which the interface writes text. Each role uses a font that
+ * the game chooses, so the look of the text belongs to the game's data.
+ */
+typedef enum FontRole {
+    /* Labels, buttons, tooltips, messages and the text of missions. */
+    FONT_ROLE_TEXT,
+    /* Headings and numbers, such as the stock, the power and titles. */
+    FONT_ROLE_HEADING,
+    FONT_ROLE_COUNT,
+} FontRole;
+
+enum {
+    /* A font file is named by a path of at most this many bytes inside the game folder. */
+    DEFINITIONS_PATH_CAPACITY = 128,
+};
+
+/*
+ * The font of one role: a TrueType file inside the game folder, its size in
+ * window pixels per em, and the smallest size to which the interface may
+ * shrink a text so that it fits. A role whose file is empty has no font of
+ * its own. Only the renderer and the interface read the fonts.
+ */
+typedef struct FontDefinition {
+    char file[DEFINITIONS_PATH_CAPACITY];
+    uint32_t size;
+    uint32_t smallest;
+} FontDefinition;
+
+/*
  * The rules of the economy that a game writes in Lua. A new building must
  * lie within the placement distance, in cells, of a building that its
  * owner already has. Selling returns the sell share of the cost. Repairing
@@ -249,6 +278,7 @@ typedef struct GameDefinitions {
     char title[DEFINITIONS_NAME_CAPACITY * 2];
     uint32_t ticksPerSecond;
     ViewDefinition view;
+    FontDefinition fonts[FONT_ROLE_COUNT];
     uint32_t terrainClassCount;
     TerrainClass terrainClasses[DEFINITIONS_MAX_TERRAIN_CLASSES];
     uint32_t movementClassCount;

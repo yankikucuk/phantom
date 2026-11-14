@@ -19,6 +19,17 @@ game = {
     -- Only the art tool phantomArt reads this table.
     sprites = { scale = 4, levels = 3 },
 
+    -- The fonts of the interface, by role. Text is written in Chakra Petch:
+    -- labels, buttons, tooltips, messages and the text of missions.
+    -- Headings and numbers, such as the stock, the power and titles, are
+    -- written in Oxanium. A size is in window pixels per em, and the
+    -- interface may shrink a text down to the smallest size so that it
+    -- fits. The licences lie beside the files in assets/fonts.
+    fonts = {
+        text = { file = "assets/fonts/chakraPetchSemiBold.ttf", size = 14, smallest = 11 },
+        heading = { file = "assets/fonts/oxaniumSemiBold.ttf", size = 17, smallest = 13 },
+    },
+
     -- The definition files are run in this order, in one sandboxed state.
     definitions = {
         "definitions/terrain.lua",

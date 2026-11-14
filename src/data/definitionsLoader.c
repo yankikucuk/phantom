@@ -335,6 +335,69 @@ static bool readView(Loader* loader, ViewDefinition* view) {
     return true;
 }
 
+/* These are the Lua names of the font roles, in the order of FontRole. */
+static const char* const FONT_ROLE_NAMES[FONT_ROLE_COUNT] = {"text", "heading"};
+
+/*
+ * Tells whether a path stays inside the game folder: it must be relative
+ * and must not climb out of the folder through "..".
+ */
+static bool staysInsideFolder(const char* path) {
+    return path[0] != '\0' && path[0] != '/' && path[0] != '\\' && strstr(path, "..") == NULL &&
+           strchr(path, ':') == NULL;
+}
+
+/* Reads the font of one role, whose table is open. */
+static bool readFont(Loader* loader, const char* place, FontDefinition* font) {
+    int64_t size = 0;
+    int64_t smallest = 0;
+    bool valid = loaderText(loader, place, "file", font->file, sizeof font->file) &&
+                 loaderInteger(loader, place, "size", 6, 96, &size);
+    if (!valid) {
+        return false;
+    }
+    smallest = size;
+    if (scriptHasField(loader->script, "smallest") &&
+        !loaderInteger(loader, place, "smallest", 6, size, &smallest)) {
+        return false;
+    }
+    if (!staysInsideFolder(font->file)) {
+        return loaderFail(loader, "%s: file must be a relative path inside the game folder", place);
+    }
+    font->size = (uint32_t)size;
+    font->smallest = (uint32_t)smallest;
+    return true;
+}
+
+/*
+ * Reads the optional fonts of the game. A role that the table leaves out
+ * keeps an empty file, and the interface then writes it in another role's
+ * font.
+ */
+static bool readFonts(Loader* loader, GameDefinitions* definitions) {
+    if (!scriptHasField(loader->script, "fonts")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "game", "fonts")) {
+        return false;
+    }
+    bool valid = true;
+    for (uint32_t role = 0; role < FONT_ROLE_COUNT && valid; role++) {
+        if (!scriptHasField(loader->script, FONT_ROLE_NAMES[role])) {
+            continue;
+        }
+        char place[PLACE_CAPACITY];
+        snprintf(place, sizeof place, "game fonts.%s", FONT_ROLE_NAMES[role]);
+        valid = loaderOpenTable(loader, "game fonts", FONT_ROLE_NAMES[role]);
+        if (valid) {
+            valid = readFont(loader, place, &definitions->fonts[role]);
+            scriptClose(loader->script);
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
 /* Runs every definition file that game.lua lists, in the listed order. */
 static bool runDefinitionFiles(Loader* loader, const char* gameFolder) {
     if (!loaderOpenTable(loader, "game", "definitions")) {
@@ -364,7 +427,8 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
     bool valid =
         loaderText(loader, "game", "title", definitions->title, sizeof definitions->title) &&
         loaderInteger(loader, "game", "ticksPerSecond", 1, 1000, &ticksPerSecond) &&
-        readView(loader, &definitions->view) && runDefinitionFiles(loader, gameFolder);
+        readView(loader, &definitions->view) && readFonts(loader, definitions) &&
+        runDefinitionFiles(loader, gameFolder);
     scriptClose(loader->script);
     definitions->ticksPerSecond = (uint32_t)ticksPerSecond;
     return valid;
@@ -443,8 +507,9 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
 
 /*
  * The hash covers everything that the simulation reads. The title, the
- * view settings, the sprites, the labels, the placeholders and the colours
- * of resources only change how the game looks, so they are left out.
+ * view settings, the fonts, the sprites, the labels, the placeholders and
+ * the colours of resources only change how the game looks, so they are
+ * left out.
  */
 uint64_t definitionsHash(const GameDefinitions* definitions) {
     StateHash hash = stateHashBegin();

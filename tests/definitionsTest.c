@@ -34,6 +34,12 @@ static void testGameSettings(void) {
     CHECK(definitions.ticksPerSecond == 30);
     CHECK(definitions.view.projection == VIEW_FRONT);
     CHECK(definitions.view.pitchDegrees == 45 && definitions.view.pixelsPerCell == 32);
+    const FontDefinition* text = &definitions.fonts[FONT_ROLE_TEXT];
+    const FontDefinition* heading = &definitions.fonts[FONT_ROLE_HEADING];
+    CHECK(strcmp(text->file, "assets/fonts/chakraPetchSemiBold.ttf") == 0);
+    CHECK(text->size == 14 && text->smallest == 11);
+    CHECK(strcmp(heading->file, "assets/fonts/oxaniumSemiBold.ttf") == 0);
+    CHECK(heading->size == 17 && heading->smallest == 13);
 }
 
 static void testTerrainAndMovementClasses(void) {
@@ -171,6 +177,9 @@ static void testBrokenGameIsRejected(void) {
     CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/unproducible", &definitions, error,
                            sizeof error));
     CHECK(strstr(error, "worker") != NULL && strstr(error, "producedBy") != NULL);
+    CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/escapingFont", &definitions, error,
+                           sizeof error));
+    CHECK(strstr(error, "fonts.text") != NULL && strstr(error, "inside the game folder") != NULL);
 }
 
 int main(void) {
