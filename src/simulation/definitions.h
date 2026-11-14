@@ -109,9 +109,14 @@ typedef struct EntityDefinition {
     BuildingDefinition building;
 } EntityDefinition;
 
-/* These are the camera views of spritesAndViews.md, and only the front view exists yet. */
+/*
+ * These are the camera views of spritesAndViews.md. The front view faces
+ * north, so the grid appears as squares, and the isometric view is turned
+ * by 45 degrees, so the grid appears as diamonds.
+ */
 typedef enum ViewProjection {
     VIEW_FRONT,
+    VIEW_ISOMETRIC,
 } ViewProjection;
 
 /* The view settings say how a game is seen, and only the renderer reads them. */

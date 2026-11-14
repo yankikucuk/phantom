@@ -9,7 +9,9 @@ game = {
     ticksPerSecond = 30,
 
     -- The front view looks north and down at the given angle, so the grid
-    -- appears as squares on the screen.
+    -- appears as squares on the screen. The projection "isometric" turns
+    -- the camera by 45 degrees instead, so the grid appears as diamonds;
+    -- the option --view chooses either one for a single run.
     view = { projection = "front", pitch = 45, pixelsPerCell = 32 },
 
     -- The definition files are run in this order, in one sandboxed state.

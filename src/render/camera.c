@@ -3,6 +3,7 @@
 #include <math.h>
 
 static const float DEGREES_TO_RADIANS = 3.14159265F / 180.0F;
+static const float HALF_SQUARE_ROOT_OF_TWO = 0.70710678F;
 
 /*
  * Keeps one axis of the centre where the view stays over the map. A map
@@ -16,12 +17,20 @@ static float clampCentre(float centre, float viewCells, float mapCells) {
     return fminf(fmaxf(centre, half), mapCells - half);
 }
 
-/* The front view keeps its edges over the map. */
+/*
+ * The front view keeps its edges over the map. The isometric view shows
+ * the map as a diamond, so it only keeps its centre over the map.
+ */
 static void keepOverMap(Camera* camera) {
-    camera->centreX =
-        clampCentre(camera->centreX, camera->viewWidth / camera->pixelsPerCell, camera->mapWidth);
-    camera->centreY = clampCentre(camera->centreY, camera->viewHeight / camera->pixelsPerCell,
-                                  camera->mapHeight);
+    if (camera->projection == VIEW_FRONT) {
+        camera->centreX = clampCentre(camera->centreX, camera->viewWidth / camera->pixelsPerCell,
+                                      camera->mapWidth);
+        camera->centreY = clampCentre(camera->centreY, camera->viewHeight / camera->pixelsPerCell,
+                                      camera->mapHeight);
+        return;
+    }
+    camera->centreX = fminf(fmaxf(camera->centreX, 0.0F), camera->mapWidth);
+    camera->centreY = fminf(fmaxf(camera->centreY, 0.0F), camera->mapHeight);
 }
 
 void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, float mapHeight) {
@@ -36,9 +45,18 @@ void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, fl
         .mapWidth = mapWidth,
         .mapHeight = mapHeight,
     };
-    /* World y grows northward while screen y grows downward. */
-    camera->eastX = cell;
-    camera->northY = -cell;
+    if (view->projection == VIEW_FRONT) {
+        /* World y grows northward while screen y grows downward. */
+        camera->eastX = cell;
+        camera->northY = -cell;
+        return;
+    }
+    float across = cell * HALF_SQUARE_ROOT_OF_TWO;
+    float up = across * sinf(pitch);
+    camera->eastX = across;
+    camera->eastY = -up;
+    camera->northX = -across;
+    camera->northY = -up;
 }
 
 void cameraSetViewSize(Camera* camera, float width, float height) {

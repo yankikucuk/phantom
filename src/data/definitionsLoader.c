@@ -252,6 +252,18 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
            readComponents(loader, definitions, place, type) && readPlaceholder(loader, place, type);
 }
 
+bool definitionsParseProjection(const char* name, ViewProjection* projection) {
+    if (strcmp(name, "front") == 0) {
+        *projection = VIEW_FRONT;
+        return true;
+    }
+    if (strcmp(name, "isometric") == 0) {
+        *projection = VIEW_ISOMETRIC;
+        return true;
+    }
+    return false;
+}
+
 static bool readView(Loader* loader, ViewDefinition* view) {
     char projection[DEFINITIONS_NAME_CAPACITY];
     int64_t pitch = 0;
@@ -263,11 +275,15 @@ static bool readView(Loader* loader, ViewDefinition* view) {
                  loaderInteger(loader, "game view", "pitch", 1, 89, &pitch) &&
                  loaderInteger(loader, "game view", "pixelsPerCell", 4, 256, &pixelsPerCell);
     scriptClose(loader->script);
-    if (valid && strcmp(projection, "front") != 0) {
-        return loaderFail(loader, "game view: the projection %s is not supported", projection);
+    if (!valid) {
+        return false;
     }
-    *view = (ViewDefinition){VIEW_FRONT, (uint32_t)pitch, (uint32_t)pixelsPerCell};
-    return valid;
+    if (!definitionsParseProjection(projection, &view->projection)) {
+        return loaderFail(loader, "game view: projection must be front or isometric");
+    }
+    view->pitchDegrees = (uint32_t)pitch;
+    view->pixelsPerCell = (uint32_t)pixelsPerCell;
+    return true;
 }
 
 /* Runs every definition file that game.lua lists, in the listed order. */

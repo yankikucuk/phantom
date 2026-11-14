@@ -30,14 +30,16 @@ phantomTest(combatTest phantomSimulation)
 phantomTest(replayTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
+phantomTest(cameraTest phantomRender)
 phantomTest(renderTest phantomRender phantomMatch)
 
 # The render test needs a graphics card, and it exits with 77 without one.
 set_tests_properties(renderTest PROPERTIES SKIP_RETURN_CODE 77)
 
-# The angle test compares the sine table with the C library's sin().
+# The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)
     target_link_libraries(angleTest PRIVATE m)
+    target_link_libraries(cameraTest PRIVATE m)
 endif()
 
 # The simulation must not contain floating point. The second test runs the
@@ -81,11 +83,15 @@ set_tests_properties(headlessReplay PROPERTIES
     FIXTURES_REQUIRED headlessReplayFile
     PASS_REGULAR_EXPRESSION "replay verified: 300 ticks, 11 hashes match")
 
-# A headless run draws its last tick into a PNG file. Without a graphics card
-# the run cannot draw, and the test reports itself skipped.
-add_test(NAME headlessDump
-    COMMAND phantom --headless --ticks 90 --dump "${CMAKE_CURRENT_BINARY_DIR}/frame.png"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-set_tests_properties(headlessDump PROPERTIES
-    PASS_REGULAR_EXPRESSION "frame saved to"
-    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+# A headless run draws its last tick into a PNG file in each view. Without a
+# graphics card the run cannot draw, and the tests report themselves skipped.
+foreach(viewName IN ITEMS Front Isometric)
+    string(TOLOWER "${viewName}" view)
+    add_test(NAME headlessDump${viewName}
+        COMMAND phantom --headless --ticks 90 --view ${view}
+                --dump "${CMAKE_CURRENT_BINARY_DIR}/${view}Frame.png"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(headlessDump${viewName} PROPERTIES
+        PASS_REGULAR_EXPRESSION "frame saved to"
+        SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+endforeach()

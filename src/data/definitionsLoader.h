@@ -27,3 +27,9 @@ int32_t definitionsFindEntityType(const GameDefinitions* definitions, const char
 
 /* Returns the index of the terrain class with the given name, or -1. */
 int32_t definitionsFindTerrainClass(const GameDefinitions* definitions, const char* name);
+
+/*
+ * Reads the name of a camera view, "front" or "isometric", as game.lua and
+ * the command line write it. It returns false for any other name.
+ */
+bool definitionsParseProjection(const char* name, ViewProjection* projection);

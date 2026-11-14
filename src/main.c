@@ -6,6 +6,7 @@
  * headless run can also draw its last tick into a PNG file.
  */
 
+#include "data/definitionsLoader.h"
 #include "data/terrainSet.h"
 #include "interface/interface.h"
 #include "match/match.h"
@@ -27,6 +28,9 @@
 typedef struct Settings {
     bool headless;
     uint32_t tickLimit;
+    /* The view replaces the game's own choice when it is set. */
+    bool viewChosen;
+    ViewProjection view;
     /* A headless run draws its last tick into this PNG file when it is set. */
     const char* dumpPath;
     MatchSettings match;
@@ -58,7 +62,7 @@ static const float DUMP_MARGIN = 32.0F;
 
 static void printUsage(void) {
     fprintf(stderr, "usage: phantom [--headless] [--ticks count] [--seed number]\n"
-                    "               [--game folder] [--map name]\n"
+                    "               [--game folder] [--map name] [--view front|isometric]\n"
                     "               [--record file.phr] [--replay file.phr]\n"
                     "               [--dump file.png]\n");
 }
@@ -97,6 +101,9 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
         }
         if (strcmp(option, "--ticks") == 0 && parseNumber(value, UINT32_MAX, &number)) {
             settings->tickLimit = (uint32_t)number;
+        } else if (strcmp(option, "--view") == 0 &&
+                   definitionsParseProjection(value, &settings->view)) {
+            settings->viewChosen = true;
         } else if (strcmp(option, "--seed") == 0 && parseNumber(value, UINT64_MAX, &number)) {
             match->seed = number;
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
@@ -157,6 +164,15 @@ static bool shouldStop(const Match* match, const Settings* settings) {
     return match->replaying && match->replayFinished;
 }
 
+/* Returns the game's view, with the projection that the command line chose, if any. */
+static ViewDefinition chosenView(const Match* match, const Settings* settings) {
+    ViewDefinition view = match->definitions.view;
+    if (settings->viewChosen) {
+        view.projection = settings->view;
+    }
+    return view;
+}
+
 /* Creates the renderer for the match's map, with the terrain set that the map names. */
 static Renderer* createRenderer(Platform* platform, const Match* match, const Settings* settings) {
     TerrainSet terrainSet;
@@ -187,8 +203,9 @@ static bool saveFrame(Platform* platform, Renderer* renderer, const Camera* came
  * large enough to show the whole map in the chosen view.
  */
 static bool dumpFrame(const Match* match, const Settings* settings) {
+    ViewDefinition view = chosenView(match, settings);
     Camera camera;
-    cameraCreate(&camera, &match->definitions.view, (float)match->map.width, (float)match->map.height);
+    cameraCreate(&camera, &view, (float)match->map.width, (float)match->map.height);
     float width = 0.0F;
     float height = 0.0F;
     cameraMapExtent(&camera, &width, &height);
@@ -328,8 +345,8 @@ static int runWindowed(const Settings* settings) {
     }
     bool ready = screen.previous != NULL && screen.current != NULL && screen.renderer != NULL;
     if (ready) {
-        cameraCreate(&screen.camera, &match->definitions.view, (float)match->map.width,
-                     (float)match->map.height);
+        ViewDefinition view = chosenView(match, settings);
+        cameraCreate(&screen.camera, &view, (float)match->map.width, (float)match->map.height);
         interfaceCreate(&screen.interface, LOCAL_PLAYER);
         runMainLoop(match, &screen, settings);
     }

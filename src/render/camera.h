@@ -8,12 +8,19 @@
 /*
  * The camera turns world positions into screen positions and back, as
  * designForThreeDimensions.md asks. Everything that draws or picks goes
- * through it, so the isometric view of spritesAndViews.md can be added as
- * another projection without touching the renderer or the interface.
+ * through it, so the renderer and the interface work the same way in both
+ * views of spritesAndViews.md.
  *
  * In the front view the camera faces north and looks down at the pitch of
- * the game's view. The ground grid appears as squares, north is up on the
- * screen, and height lifts a point up the screen by the cosine of the
+ * the game's view. The ground grid appears as squares and north is up on
+ * the screen. In the isometric view the camera faces north-east, so east
+ * points up and to the right on the screen and north up and to the left,
+ * and the grid appears as diamonds. There the ground is foreshortened as
+ * an orthographic camera at the pitch sees it: a cell is the sine of the
+ * pitch times as tall as it is wide along its diagonal, which makes cells
+ * twice as wide as tall at a pitch of 30 degrees.
+ *
+ * In both views height lifts a point up the screen by the cosine of the
  * pitch. The camera uses floating point, because it only serves drawing
  * and input and never the simulation.
  */

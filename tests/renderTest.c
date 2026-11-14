@@ -1,6 +1,6 @@
 /*
  * Draws the test map offscreen on the graphics card and reads the frame
- * back. The background must surround the map, the terrain
+ * back, in both views. The background must surround the map, the terrain
  * must show its materials, with dark rock in the middle of a cliff, and
  * the entities must appear in their owner's colour through the mask of
  * the atlas, at the place where the camera puts them.
@@ -83,7 +83,7 @@ static bool drawFrame(const Match* match, ViewProjection projection, Camera* cam
 }
 
 static void checkFrame(const Match* match, const Camera* camera, const GraphicsImage* image) {
-    /* The corner of the image lies outside the map and shows the background. */
+    /* The corner of the image lies outside the map in both views and shows the background. */
     Pixel corner = pixelAt(image, (ScreenPoint){2.0F, 2.0F});
     CHECK(corner.red == 18 && corner.green == 20 && corner.blue == 24);
 
@@ -111,7 +111,7 @@ int main(void) {
     CHECK(match != NULL);
     MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER, .mapName = "crossing", .seed = 1};
     CHECK(matchStart(match, &settings));
-    ViewProjection views[] = {VIEW_FRONT};
+    ViewProjection views[] = {VIEW_FRONT, VIEW_ISOMETRIC};
     for (size_t index = 0; index < sizeof views / sizeof views[0]; index++) {
         Camera camera;
         GraphicsImage image;
