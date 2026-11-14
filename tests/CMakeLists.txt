@@ -45,6 +45,8 @@ phantomTest(opponentRunTest phantomMatch)
 phantomTest(audioTest phantomSound opusenc)
 phantomTest(gameAudioTest phantomAudio phantomMatch)
 phantomTest(soundPackingTest phantomPack phantomAudio)
+phantomTest(videoDecoderTest phantomVideo)
+phantomTest(videoRenderTest phantomRender phantomMatch phantomVideo)
 phantomTest(missionRunTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
@@ -62,12 +64,13 @@ phantomTest(renderCacheTest phantomArt)
 # The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in games/proving/sprites.
-set_tests_properties(renderTest spriteTest sidebarTest PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(renderTest spriteTest sidebarTest videoRenderTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)
     target_link_libraries(audioTest PRIVATE m)
     target_link_libraries(gameAudioTest PRIVATE m)
+    target_link_libraries(videoRenderTest PRIVATE m)
     target_link_libraries(angleTest PRIVATE m)
     target_link_libraries(cameraTest PRIVATE m)
 endif()

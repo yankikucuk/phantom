@@ -1068,6 +1068,15 @@ static void drawPanel(Renderer* renderer, const RenderScene* scene) {
             drawIcon(renderer, scene, item);
             continue;
         }
+        if (item->kind == PANEL_VIDEO) {
+            if (item->video != NULL) {
+                spriteBatchUseVideo(&renderer->batch, item->video);
+                AtlasRegion whole = {0.0F, 0.0F, 1.0F, 1.0F};
+                spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,
+                                        item->height, whole, item->color, WHITE);
+            }
+            continue;
+        }
         if (item->kind == PANEL_BOX) {
             usePlaceholderAtlas(renderer);
             spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,

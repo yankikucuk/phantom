@@ -20,6 +20,8 @@ typedef struct ShaderCode {
 /* The stages of shaders/sprite.hlsl. */
 extern const ShaderCode SPRITE_VERTEX_SHADER;
 extern const ShaderCode SPRITE_FRAGMENT_SHADER;
+extern const ShaderCode VIDEO_VERTEX_SHADER;
+extern const ShaderCode VIDEO_FRAGMENT_SHADER;
 
 /* The stages of shaders/terrain.hlsl. */
 extern const ShaderCode TERRAIN_VERTEX_SHADER;

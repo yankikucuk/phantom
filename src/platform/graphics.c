@@ -81,14 +81,13 @@ static SDL_GPUShader* createShader(Platform* platform, const ShaderCode* code,
  * Creates a pipeline from the two stages of a shader that draws triangle
  * lists from one vertex buffer into the platform's target format.
  */
-static SDL_GPUGraphicsPipeline* createPipeline(Platform* platform,
-                                               SDL_GPUGraphicsPipelineCreateInfo* info,
-                                               const ShaderCode* vertexCode,
-                                               const ShaderCode* fragmentCode,
-                                               Uint32 fragmentUniformBuffers) {
+static SDL_GPUGraphicsPipeline*
+createPipeline(Platform* platform, SDL_GPUGraphicsPipelineCreateInfo* info,
+               const ShaderCode* vertexCode, const ShaderCode* fragmentCode,
+               Uint32 fragmentSamplers, Uint32 fragmentUniformBuffers) {
     info->vertex_shader = createShader(platform, vertexCode, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    info->fragment_shader = createShader(platform, fragmentCode, SDL_GPU_SHADERSTAGE_FRAGMENT, 2,
-                                         fragmentUniformBuffers);
+    info->fragment_shader = createShader(platform, fragmentCode, SDL_GPU_SHADERSTAGE_FRAGMENT,
+                                         fragmentSamplers, fragmentUniformBuffers);
     info->primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
     info->rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
     SDL_GPUGraphicsPipeline* pipeline = NULL;
@@ -104,7 +103,13 @@ static SDL_GPUGraphicsPipeline* createPipeline(Platform* platform,
     return pipeline;
 }
 
-static SDL_GPUGraphicsPipeline* createSpritePipeline(Platform* platform) {
+/*
+ * Creates a pipeline that draws the quads of the sprite batch with the
+ * shader's two stages, which the sprites and the videos share.
+ */
+static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const ShaderCode* vertexCode,
+                                                   const ShaderCode* fragmentCode,
+                                                   Uint32 fragmentSamplers) {
     SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = sizeof(GraphicsVertex)};
     SDL_GPUVertexAttribute attributes[] = {
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GraphicsVertex, x)},
@@ -130,7 +135,7 @@ static SDL_GPUGraphicsPipeline* createSpritePipeline(Platform* platform) {
         .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
         .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
     };
-    return createPipeline(platform, &info, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER, 0);
+    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers, 0);
 }
 
 static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
@@ -141,7 +146,7 @@ static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
         .vertex_input_state = {&buffer, 1, &attribute, 1},
         .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
     };
-    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 1);
+    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 2, 1);
 }
 
 static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMode addressMode) {
@@ -158,14 +163,17 @@ static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMo
 }
 
 bool graphicsStart(Platform* platform) {
-    platform->spritePipeline = createSpritePipeline(platform);
+    platform->spritePipeline =
+        createQuadPipeline(platform, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER, 2);
+    platform->videoPipeline =
+        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3);
     platform->terrainPipeline = createTerrainPipeline(platform);
     platform->spriteSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     platform->materialSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
     platform->weightSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
-    return platform->spritePipeline != NULL && platform->terrainPipeline != NULL &&
-           platform->spriteSampler != NULL && platform->materialSampler != NULL &&
-           platform->weightSampler != NULL;
+    return platform->spritePipeline != NULL && platform->videoPipeline != NULL &&
+           platform->terrainPipeline != NULL && platform->spriteSampler != NULL &&
+           platform->materialSampler != NULL && platform->weightSampler != NULL;
 }
 
 static void releaseQuadBuffers(Platform* platform) {
@@ -182,6 +190,7 @@ void graphicsStop(Platform* platform) {
     releaseQuadBuffers(platform);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->spritePipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->terrainPipeline);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->videoPipeline);
     SDL_ReleaseGPUSampler(platform->device, platform->spriteSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->materialSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->weightSampler);
@@ -319,6 +328,105 @@ void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture) {
 }
 
 /* Creates a buffer of the given usage and fills it. */
+/* The three planes of a video: brightness at full size and two colour differences at half. */
+enum {
+    VIDEO_PLANES = 3,
+};
+
+struct GraphicsVideo {
+    SDL_GPUTexture* planes[VIDEO_PLANES];
+    Uint32 widths[VIDEO_PLANES];
+    Uint32 heights[VIDEO_PLANES];
+    /* The upload buffer holds one picture, its planes one after another without gaps. */
+    SDL_GPUTransferBuffer* upload;
+    Uint32 uploadSize;
+};
+
+GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0) {
+        return NULL;
+    }
+    GraphicsVideo* video = calloc(1, sizeof *video);
+    if (video == NULL) {
+        return NULL;
+    }
+    bool created = true;
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        video->widths[plane] = plane == 0 ? width : width / 2;
+        video->heights[plane] = plane == 0 ? height : height / 2;
+        SDL_GPUTextureCreateInfo info = {
+            .type = SDL_GPU_TEXTURETYPE_2D,
+            .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+            .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            .width = video->widths[plane],
+            .height = video->heights[plane],
+            .layer_count_or_depth = 1,
+            .num_levels = 1,
+        };
+        video->planes[plane] = SDL_CreateGPUTexture(platform->device, &info);
+        created &= video->planes[plane] != NULL;
+        video->uploadSize += video->widths[plane] * video->heights[plane];
+    }
+    SDL_GPUTransferBufferCreateInfo uploadInfo = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                                  .size = video->uploadSize};
+    video->upload = created ? SDL_CreateGPUTransferBuffer(platform->device, &uploadInfo) : NULL;
+    if (video->upload == NULL) {
+        platformPrintError("creating a video");
+        graphicsDestroyVideo(platform, video);
+        return NULL;
+    }
+    return video;
+}
+
+bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[3],
+                         const ptrdiff_t strides[3]) {
+    /* Cycling lets the card keep reading the last picture while this one is written. */
+    uint8_t* mapped = SDL_MapGPUTransferBuffer(platform->device, video->upload, true);
+    SDL_GPUCommandBuffer* commands =
+        mapped == NULL ? NULL : SDL_AcquireGPUCommandBuffer(platform->device);
+    if (commands == NULL) {
+        if (mapped != NULL) {
+            SDL_UnmapGPUTransferBuffer(platform->device, video->upload);
+        }
+        platformPrintError("uploading a video picture");
+        return false;
+    }
+    Uint32 offsets[VIDEO_PLANES];
+    Uint32 offset = 0;
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        offsets[plane] = offset;
+        for (Uint32 row = 0; row < video->heights[plane]; row++) {
+            memcpy(mapped + offset, planes[plane] + (ptrdiff_t)row * strides[plane],
+                   video->widths[plane]);
+            offset += video->widths[plane];
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(platform->device, video->upload);
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        SDL_GPUTextureTransferInfo source = {.transfer_buffer = video->upload,
+                                             .offset = offsets[plane]};
+        SDL_GPUTextureRegion destination = {.texture = video->planes[plane],
+                                            .w = video->widths[plane],
+                                            .h = video->heights[plane],
+                                            .d = 1};
+        SDL_UploadToGPUTexture(pass, &source, &destination, true);
+    }
+    SDL_EndGPUCopyPass(pass);
+    return SDL_SubmitGPUCommandBuffer(commands);
+}
+
+void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video) {
+    if (video == NULL) {
+        return;
+    }
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        SDL_ReleaseGPUTexture(platform->device, video->planes[plane]);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, video->upload);
+    free(video);
+}
+
 static SDL_GPUBuffer* createFilledBuffer(Platform* platform, SDL_GPUBufferUsageFlags usage,
                                          const void* data, Uint32 size) {
     SDL_GPUBufferCreateInfo info = {.usage = usage, .size = size};
@@ -531,22 +639,40 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     windowToClip[12] = -1.0F;
     windowToClip[13] = 1.0F;
     windowToClip[15] = 1.0F;
-    SDL_BindGPUGraphicsPipeline(pass, platform->spritePipeline);
     SDL_GPUBufferBinding vertices = {.buffer = platform->quadVertices};
-    SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
     SDL_GPUBufferBinding indices = {.buffer = platform->quadIndices};
-    SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_PushGPUVertexUniformData(commands, 0, windowToClip, sizeof windowToClip);
+    SDL_GPUGraphicsPipeline* bound = NULL;
     for (uint32_t number = 0; number < frame->drawCount; number++) {
         const GraphicsDraw* draw = &frame->draws[number];
-        if (draw->quadCount == 0 || draw->colors == NULL || draw->masks == NULL) {
+        bool isVideo = draw->video != NULL;
+        if (draw->quadCount == 0 || (!isVideo && (draw->colors == NULL || draw->masks == NULL))) {
             continue;
         }
-        SDL_GPUTextureSamplerBinding samplers[2] = {
-            {draw->colors->texture, platform->spriteSampler},
-            {draw->masks->texture, platform->spriteSampler},
-        };
-        SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+        /* The sprites and the videos share the vertices, so only the pipeline changes between runs.
+         */
+        SDL_GPUGraphicsPipeline* pipeline =
+            isVideo ? platform->videoPipeline : platform->spritePipeline;
+        if (pipeline != bound) {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
+            SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            SDL_PushGPUVertexUniformData(commands, 0, windowToClip, sizeof windowToClip);
+            bound = pipeline;
+        }
+        if (isVideo) {
+            SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
+                {draw->video->planes[0], platform->spriteSampler},
+                {draw->video->planes[1], platform->spriteSampler},
+                {draw->video->planes[2], platform->spriteSampler},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
+        } else {
+            SDL_GPUTextureSamplerBinding samplers[2] = {
+                {draw->colors->texture, platform->spriteSampler},
+                {draw->masks->texture, platform->spriteSampler},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+        }
         SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
                                      draw->firstQuad * INDICES_PER_QUAD, 0, 0);
     }

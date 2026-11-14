@@ -3,6 +3,7 @@
 #include "platform/platform.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -104,13 +105,41 @@ typedef struct GraphicsVertex {
 } GraphicsVertex;
 
 /*
+ * The picture of a video on the graphics card: three single-channel
+ * textures of brightness and colour differences, at full and at half size,
+ * which the video shader turns into colours. A video keeps its textures
+ * and is updated with every new picture.
+ */
+typedef struct GraphicsVideo GraphicsVideo;
+
+/*
+ * Creates the textures of a video of the given size, whose width and
+ * height must be even. It returns NULL when that fails. The caller owns
+ * the result and releases it with graphicsDestroyVideo.
+ */
+GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t height);
+
+/*
+ * Uploads a picture of the video's size: the three planes with the bytes
+ * from one row to the next of each. It returns false when the upload
+ * fails.
+ */
+bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[3],
+                         const ptrdiff_t strides[3]);
+
+/* Releases a video's textures. */
+void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video);
+
+/*
  * A run of consecutive quads that use the same pair of textures: the
  * premultiplied colours and the mask whose red channel marks the parts
- * that take the owner's colour.
+ * that take the owner's colour. A run with a video draws the video's
+ * picture instead, through the video shader.
  */
 typedef struct GraphicsDraw {
     const GraphicsTexture* colors;
     const GraphicsTexture* masks;
+    const GraphicsVideo* video;
     uint32_t firstQuad;
     uint32_t quadCount;
 } GraphicsDraw;

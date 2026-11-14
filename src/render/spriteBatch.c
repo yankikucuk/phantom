@@ -34,21 +34,32 @@ void spriteBatchClear(SpriteBatch* batch) {
     batch->drawCount = 0;
 }
 
-void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
-                            const GraphicsTexture* masks) {
+/* Makes the quads added from now on use the textures or the video of the draw. */
+static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
     GraphicsDraw* last = batch->drawCount > 0 ? &batch->draws[batch->drawCount - 1] : NULL;
-    if (last != NULL && last->colors == colors && last->masks == masks) {
+    if (last != NULL && last->colors == wanted.colors && last->masks == wanted.masks &&
+        last->video == wanted.video) {
         return;
     }
+    wanted.firstQuad = batch->quadCount;
+    wanted.quadCount = 0;
     /* A draw that has no quads yet simply takes the new textures. */
     if (last != NULL && last->quadCount == 0) {
-        last->colors = colors;
-        last->masks = masks;
+        *last = wanted;
         return;
     }
     if (batch->draws != NULL && batch->drawCount < batch->capacity) {
-        batch->draws[batch->drawCount++] = (GraphicsDraw){colors, masks, batch->quadCount, 0};
+        batch->draws[batch->drawCount++] = wanted;
     }
+}
+
+void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
+                            const GraphicsTexture* masks) {
+    useDraw(batch, (GraphicsDraw){.colors = colors, .masks = masks});
+}
+
+void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video) {
+    useDraw(batch, (GraphicsDraw){.video = video});
 }
 
 static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tint, Color owner) {

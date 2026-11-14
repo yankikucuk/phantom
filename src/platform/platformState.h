@@ -23,6 +23,7 @@ struct Platform {
     uint32_t offscreenHeight;
     SDL_GPUGraphicsPipeline* spritePipeline;
     SDL_GPUGraphicsPipeline* terrainPipeline;
+    SDL_GPUGraphicsPipeline* videoPipeline;
     SDL_GPUSampler* spriteSampler;
     SDL_GPUSampler* materialSampler;
     SDL_GPUSampler* weightSampler;

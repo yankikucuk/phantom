@@ -73,6 +73,11 @@ typedef enum PanelItemKind {
      * multiplies the icon, so a grey colour dims it.
      */
     PANEL_ICON,
+    /*
+     * A video shows the latest picture of its video, stretched over the
+     * rectangle; the colour's alpha fades it.
+     */
+    PANEL_VIDEO,
 } PanelItemKind;
 
 /*
@@ -92,6 +97,8 @@ typedef struct PanelItem {
     uint8_t font;
     uint16_t fontSize;
     char text[PANEL_TEXT_CAPACITY];
+    /* The video of a video item, which its owner keeps updated. */
+    const GraphicsVideo* video;
 } PanelItem;
 
 /*

@@ -69,6 +69,12 @@ void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
                             const GraphicsTexture* masks);
 
 /*
+ * Makes the quads added from now on show the picture of the video, with
+ * texture coordinates from 0 to 1 across it.
+ */
+void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video);
+
+/*
  * Adds a quad whose corners are given clockwise from the one that shows
  * the region's top left. A triangle is a quad whose last two corners are
  * the same. A full batch drops further quads.
