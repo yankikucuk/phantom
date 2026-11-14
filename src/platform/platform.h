@@ -6,9 +6,9 @@
 
 /*
  * The platform layer owns the window, the GPU device, input events and
- * the clock, and graphics.h draws through it. It is the only part of the
- * engine that uses SDL, so the rest of the engine depends on these two
- * interfaces alone.
+ * the clock, graphics.h draws through it and audioOutput.h plays sound. It
+ * is the only part of the engine that uses SDL, so the rest of the engine
+ * depends on these three interfaces alone.
  */
 typedef struct Platform Platform;
 

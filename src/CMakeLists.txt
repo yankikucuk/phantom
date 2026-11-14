@@ -64,6 +64,18 @@ add_library(phantomOpponent STATIC
 target_link_libraries(phantomOpponent PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)
 
+# The audio layer decodes sounds, streams music and mixes them. It uses
+# floating point freely, because it lies outside the simulation.
+add_library(phantomAudio STATIC
+    audio/mixer.c
+    audio/musicStream.c
+    audio/sound.c)
+target_include_directories(phantomAudio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(phantomAudio PUBLIC drAudio opusfile PRIVATE phantomWarnings)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomAudio PUBLIC m)
+endif()
+
 # The data layer loads game definitions and maps through the script host
 # and converts them into the C structures of the simulation.
 add_library(phantomData STATIC
@@ -111,6 +123,7 @@ add_custom_command(OUTPUT "${shaderCode}"
 # The platform layer is the only part of the engine that sees SDL. It owns
 # the window, input and the GPU device, and it draws through the shaders.
 add_library(phantomPlatform STATIC
+    platform/audioOutput.c
     platform/graphics.c
     platform/platform.c
     "${shaderCode}")

@@ -42,6 +42,7 @@ phantomTest(savedGameTest phantomMatch)
 phantomTest(worldQueriesTest phantomMatch)
 phantomTest(opponentTest phantomMatch)
 phantomTest(opponentRunTest phantomMatch)
+phantomTest(audioTest phantomAudio opusenc)
 phantomTest(missionRunTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
@@ -63,6 +64,7 @@ set_tests_properties(renderTest spriteTest sidebarTest PROPERTIES SKIP_RETURN_CO
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)
+    target_link_libraries(audioTest PRIVATE m)
     target_link_libraries(angleTest PRIVATE m)
     target_link_libraries(cameraTest PRIVATE m)
 endif()
