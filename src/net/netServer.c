@@ -268,6 +268,14 @@ bool netServerStarted(const NetServer* server) {
     return server->started;
 }
 
+uint32_t netServerPlayerCount(const NetServer* server) {
+    uint32_t count = 0;
+    for (uint32_t peer = 0; peer < server->peerCount; peer++) {
+        count += server->slotOfPeer[peer] != NO_SLOT;
+    }
+    return count;
+}
+
 uint32_t netServerDesyncCount(const NetServer* server) {
     return server->desyncCount;
 }

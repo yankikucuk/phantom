@@ -53,5 +53,8 @@ const NetLobby* netServerLobby(const NetServer* server);
 
 bool netServerStarted(const NetServer* server);
 
+/* Returns how many players are connected and hold a slot. */
+uint32_t netServerPlayerCount(const NetServer* server);
+
 /* Returns how many turns the machines have disagreed on so far. */
 uint32_t netServerDesyncCount(const NetServer* server);

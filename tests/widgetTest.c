@@ -4,10 +4,13 @@
  * mouse it holds, even past its ends; a text field must take the keyboard
  * when clicked, insert typed text at its cursor, remove whole UTF-8
  * characters and let go of the keyboard on Enter or a click elsewhere;
- * and a list must choose the clicked row and scroll with the wheel.
+ * and a list must choose the clicked row and scroll with the wheel. The
+ * host's button of a lobby slot must cycle it from open through the
+ * computer's difficulties to closed and back to open.
  */
 
 #include "check.h"
+#include "interface/lobbyPanel.h"
 #include "interface/widgets.h"
 
 #include <math.h>
@@ -155,11 +158,25 @@ static void testList(void) {
     CHECK(frameOfList(&context, pressAt(30, 300), 3, &scroll) == 3);
 }
 
+static void testLobbySlots(void) {
+    NetSlot slot = {.kind = NET_SLOT_OPEN};
+    for (uint8_t difficulty = 0; difficulty < 3; difficulty++) {
+        slot = lobbyNextSlot(&slot, "standard");
+        CHECK(slot.kind == NET_SLOT_COMPUTER && slot.difficulty == difficulty && slot.ready);
+        CHECK(strcmp(slot.script, "standard") == 0);
+    }
+    slot = lobbyNextSlot(&slot, "standard");
+    CHECK(slot.kind == NET_SLOT_CLOSED);
+    slot = lobbyNextSlot(&slot, "standard");
+    CHECK(slot.kind == NET_SLOT_OPEN);
+}
+
 int main(void) {
     testButton();
     testSlider();
     testTextField();
     testList();
+    testLobbySlots();
     puts("widgetTest passed");
     return 0;
 }

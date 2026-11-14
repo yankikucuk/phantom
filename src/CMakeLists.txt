@@ -182,6 +182,7 @@ target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData
 add_library(phantomInterface STATIC
     interface/interface.c
     interface/interfaceState.c
+    interface/lobbyPanel.c
     interface/missionPanel.c
     interface/panelBuilder.c
     interface/placement.c
@@ -194,9 +195,9 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(phantomRender PUBLIC m)
 endif()
 
-add_executable(phantom main.c)
-target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomVideo
-    phantomWarnings)
+add_executable(phantom main.c headlessMultiplayer.c lobbyScreen.c)
+target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomMultiplayer phantomAudio
+    phantomVideo phantomWarnings)
 
 # The network of multiplayer games: the messages, the client's lockstep,
 # the relay that hands out whole turns, and the ENet transport.
@@ -210,7 +211,9 @@ add_library(phantomNet STATIC
 target_link_libraries(phantomNet PUBLIC phantomSimulation PRIVATE enet phantomWarnings)
 
 # Multiplayer games: a match run in lockstep through the network's client.
-add_library(phantomMultiplayer STATIC multiplayer/multiplayerGame.c)
+add_library(phantomMultiplayer STATIC
+    multiplayer/multiplayerGame.c
+    multiplayer/multiplayerSession.c)
 target_link_libraries(phantomMultiplayer PUBLIC phantomNet phantomMatch PRIVATE phantomWarnings)
 
 # The map editor's library: brushes, placing and the history of a map open

@@ -207,3 +207,11 @@ foreach(map crossing skirmish foothold)
             -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/converted${first}${rest}.phx
             -P ${CMAKE_CURRENT_SOURCE_DIR}/checkMapPackage.cmake)
 endforeach()
+
+# Two processes of the engine play a multiplayer game over the loopback
+# address and must end in the same state. The script needs a POSIX shell.
+if(UNIX)
+    add_test(NAME headlessMultiplayer
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessMultiplayer.sh $<TARGET_FILE:phantom>
+            ${PROJECT_SOURCE_DIR}/games/proving ${CMAKE_CURRENT_BINARY_DIR} 44123)
+endif()
