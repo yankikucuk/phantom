@@ -242,7 +242,8 @@ int main(void) {
     }
     static WorldSnapshot snapshot;
     worldPublish(&match->world, &snapshot);
-    CHECK(snapshot.entityCount == 10);
+    /* The ten fighters and the refinery and harvester of each side are all alive. */
+    CHECK(snapshot.entityCount == 14);
     bool drawn = checkView(match, &snapshot, VIEW_FRONT, "Front") &&
                  checkView(match, &snapshot, VIEW_ISOMETRIC, "Isometric");
     matchEnd(match);

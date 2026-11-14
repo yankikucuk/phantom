@@ -17,7 +17,7 @@ static const float ICON_HEIGHT = 58.0F;
 static const float LARGE_TEXT = 2.0F;
 static const float SMALL_TEXT = 1.0F;
 
-static const Color PANEL_BACK = {26, 28, 33, 245};
+static const Color PANEL_BACK = {26, 28, 33, 255};
 static const Color PANEL_EDGE = {70, 76, 88, 255};
 static const Color TEXT = {226, 228, 232, 255};
 static const Color FAINT_TEXT = {150, 154, 162, 255};
@@ -60,8 +60,10 @@ static void layoutButtons(Sidebar* sidebar, const GameDefinitions* definitions, 
             continue;
         }
         uint32_t number = sidebar->buttonCount++;
-        float left = sidebar->panel.left + MARGIN + (float)(number % 2) * (width + MARGIN);
-        float buttonTop = top + (float)(number / 2) * (BUTTON_HEIGHT + MARGIN);
+        uint32_t column = number % 2;
+        uint32_t row = number / 2;
+        float left = sidebar->panel.left + MARGIN + (float)column * (width + MARGIN);
+        float buttonTop = top + (float)row * (BUTTON_HEIGHT + MARGIN);
         sidebar->buttonTypes[number] = (uint16_t)type;
         sidebar->buttons[number] = box(left, buttonTop, width, BUTTON_HEIGHT);
     }

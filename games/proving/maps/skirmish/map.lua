@@ -1,7 +1,8 @@
 -- The skirmish is a small test map on which the two sides start within
 -- range of each other. The tanks face north and south, so their turrets
 -- have to turn toward the enemy across the map while their hulls keep
--- their course. The tests save pictures of this map to show the sprites.
+-- their course. Each side also has a refinery whose harvester gathers the
+-- ore at the edges. The tests save pictures of this map to show the sprites.
 map = {
     title = "The Skirmish",
     width = 20,
@@ -38,7 +39,6 @@ map = {
     resources = {
         legend = {
             ["o"] = { type = "ore", amount = 300 },
-            ["O"] = { type = "ore", amount = 600 },
         },
         rows = {
             "........oooo........",
@@ -69,5 +69,9 @@ map = {
         { player = 2, type = "tank", x = 12.5, y = 8.5, facing = 270 },
         { player = 2, type = "rifleman", x = 14.5, y = 5.5, facing = 180 },
         { player = 2, type = "rifleman", x = 14.5, y = 6.5, facing = 210 },
+        { player = 1, type = "refinery", x = 4.5, y = 10, facing = 0 },
+        { player = 1, type = "harvester", x = 6.5, y = 10.5, facing = 0 },
+        { player = 2, type = "refinery", x = 15.5, y = 2, facing = 180 },
+        { player = 2, type = "harvester", x = 13.5, y = 1.5, facing = 180 },
     },
 }
