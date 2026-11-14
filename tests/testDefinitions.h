@@ -47,7 +47,7 @@ static inline GameDefinitions testDefinitions(void) {
         .radius = FIXED_ONE / 2,
         .weapon = weapon,
         .health = {100 * FIXED_ONE},
-        .building = {1, 1},
+        .building = {.width = 1, .height = 1},
     };
     definitions.entityTypes[TEST_DUMMY] = (EntityDefinition){
         .name = "dummy",

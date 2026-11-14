@@ -1,6 +1,6 @@
 -- The proving ground is the test game of the engine. It is small on
--- purpose: one infantry unit, one light vehicle and one building are
--- enough to exercise movement, route finding and combat.
+-- purpose: a few units and buildings are enough to exercise movement,
+-- route finding, combat, the economy and production.
 --
 -- Speeds, ranges and durations are written per second and in cells, and
 -- the engine converts them to ticks and to fixed point while it loads.
@@ -23,6 +23,8 @@ game = {
     definitions = {
         "definitions/terrain.lua",
         "definitions/movement.lua",
+        "definitions/resources.lua",
+        "definitions/rules.lua",
         "definitions/units.lua",
         "definitions/buildings.lua",
     },

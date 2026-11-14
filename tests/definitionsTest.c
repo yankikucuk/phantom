@@ -58,7 +58,7 @@ static void testTerrainAndMovementClasses(void) {
 static void testUnitConversion(void) {
     GameDefinitions definitions;
     loadProvingGround(&definitions);
-    CHECK(definitions.entityTypeCount == 4);
+    CHECK(definitions.entityTypeCount == 10);
     const EntityDefinition* rifleman = findType(&definitions, "rifleman");
     uint32_t expected = COMPONENT_MOVEMENT | COMPONENT_WEAPON | COMPONENT_HEALTH | COMPONENT_SIGHT;
     CHECK(rifleman->components == expected);
@@ -99,6 +99,52 @@ static void testUnitConversion(void) {
     CHECK((rifleman->components & COMPONENT_TURRET) == 0);
 }
 
+static EntityTypeSet setOf(const GameDefinitions* definitions, const char* name) {
+    return (EntityTypeSet)1 << definitionsFindEntityType(definitions, name);
+}
+
+/*
+ * The resources, the rules and the parts of the economy arrive with their
+ * conversions: rates per second become rates per tick, times become ticks,
+ * and the names of producers, prerequisites and free units become sets
+ * and numbers of entity types.
+ */
+static void testEconomy(void) {
+    GameDefinitions definitions;
+    loadProvingGround(&definitions);
+    CHECK(definitions.resourceCount == 1 && strcmp(definitions.resources[0].name, "ore") == 0);
+    CHECK(definitions.resources[0].startingStock == 5000 && definitions.resources[0].red == 222);
+    CHECK(definitions.terrainClasses[0].buildable && !definitions.terrainClasses[1].buildable);
+    const GameRules* rules = &definitions.rules;
+    CHECK(rules->placementDistance == 2 && rules->sellShare == FIXED_ONE / 2);
+    CHECK(rules->shortageSpeed == FIXED_ONE / 2 && rules->repairShare == FIXED_ONE / 4);
+    /* A twentieth of the health per second is a six-hundredth per tick. */
+    CHECK(rules->repairPerTick == fixedDivide(3277, 30 * FIXED_ONE));
+
+    const EntityDefinition* harvester = findType(&definitions, "harvester");
+    CHECK(harvester->components & COMPONENT_HARVESTER);
+    CHECK(harvester->harvester.capacity == 500 && harvester->harvester.resource == 0);
+    CHECK(harvester->harvester.gatherPerTick == fixedDivide(50 * FIXED_ONE, 30 * FIXED_ONE));
+    CHECK(harvester->build.cost[0] == 1200 && harvester->build.ticks == 450);
+    CHECK(harvester->build.producers == setOf(&definitions, "vehicleFactory"));
+    CHECK(harvester->build.prerequisites == setOf(&definitions, "refinery"));
+    CHECK(strcmp(harvester->label, "Harvester") == 0);
+
+    const EntityDefinition* refinery = findType(&definitions, "refinery");
+    CHECK(refinery->components & COMPONENT_REFINERY && refinery->refinery.accepts == 1);
+    CHECK(refinery->building.power == -30 && refinery->building.hasFreeUnit);
+    CHECK(refinery->building.freeUnit == definitionsFindEntityType(&definitions, "harvester"));
+    CHECK(refinery->build.producers == setOf(&definitions, "constructionYard"));
+
+    const EntityDefinition* yard = findType(&definitions, "constructionYard");
+    CHECK(yard->components & COMPONENT_FACTORY && yard->factory.queueLength == 5);
+    CHECK(yard->buildable && yard->build.producers == 0);
+    CHECK(findType(&definitions, "powerPlant")->building.power == 100);
+    const EntityDefinition* rifleman = findType(&definitions, "rifleman");
+    CHECK(rifleman->build.producers == setOf(&definitions, "barracks"));
+    CHECK(rifleman->build.prerequisites == 0 && rifleman->build.ticks == 120);
+}
+
 static void testHashIsStable(void) {
     GameDefinitions first;
     GameDefinitions second;
@@ -106,6 +152,12 @@ static void testHashIsStable(void) {
     loadProvingGround(&second);
     CHECK(definitionsHash(&first) == definitionsHash(&second));
     second.entityTypes[0].weapon.damage++;
+    CHECK(definitionsHash(&first) != definitionsHash(&second));
+    second = first;
+    second.entityTypes[0].build.cost[0]++;
+    CHECK(definitionsHash(&first) != definitionsHash(&second));
+    second = first;
+    second.rules.sellShare++;
     CHECK(definitionsHash(&first) != definitionsHash(&second));
 }
 
@@ -116,12 +168,16 @@ static void testBrokenGameIsRejected(void) {
     CHECK(strstr(error, "drifter") != NULL && strstr(error, "hover") != NULL);
     CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/absent", &definitions, error, sizeof error));
     CHECK(strstr(error, "cannot be read") != NULL);
+    CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/unproducible", &definitions, error,
+                           sizeof error));
+    CHECK(strstr(error, "worker") != NULL && strstr(error, "producedBy") != NULL);
 }
 
 int main(void) {
     testGameSettings();
     testTerrainAndMovementClasses();
     testUnitConversion();
+    testEconomy();
     testHashIsStable();
     testBrokenGameIsRejected();
     return EXIT_SUCCESS;

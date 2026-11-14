@@ -1,6 +1,7 @@
 #include "data/definitionsLoader.h"
 
 #include "core/stateHash.h"
+#include "data/economyDefinitions.h"
 #include "data/loader.h"
 
 #include <stdio.h>
@@ -15,7 +16,8 @@ enum {
 static bool readTerrainClass(Loader* loader, uint32_t position, TerrainClass* terrainClass) {
     char place[PLACE_CAPACITY];
     snprintf(place, sizeof place, "terrain class %u", position);
-    return loaderText(loader, place, "name", terrainClass->name, sizeof terrainClass->name);
+    return loaderText(loader, place, "name", terrainClass->name, sizeof terrainClass->name) &&
+           loaderOptionalBoolean(loader, place, "buildable", false, &terrainClass->buildable);
 }
 
 /*
@@ -103,12 +105,6 @@ static Angle turnRatePerTick(Fixed degreesPerSecond, uint32_t ticksPerSecond) {
     return (Angle)(steps > ANGLE_HALF_TURN ? ANGLE_HALF_TURN : steps);
 }
 
-/* Converts seconds to whole ticks, rounding to the nearest tick but at least one. */
-static uint32_t secondsToTicks(Fixed seconds, uint32_t ticksPerSecond) {
-    int64_t ticks = ((int64_t)seconds * ticksPerSecond + FIXED_ONE / 2) / FIXED_ONE;
-    return ticks < 1 ? 1 : (uint32_t)ticks;
-}
-
 static bool readMovement(Loader* loader, const GameDefinitions* definitions, const char* place,
                          MovementDefinition* movement) {
     char className[DEFINITIONS_NAME_CAPACITY];
@@ -144,7 +140,7 @@ static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* plac
                  loaderPositive(loader, place, "damage", &weapon->damage) &&
                  loaderPositive(loader, place, "cooldown", &cooldown);
     scriptClose(loader->script);
-    weapon->cooldownTicks = secondsToTicks(cooldown, ticksPerSecond);
+    weapon->cooldownTicks = loaderSecondsToTicks(cooldown, ticksPerSecond);
     return valid;
 }
 
@@ -250,6 +246,15 @@ static bool readSprite(Loader* loader, const char* place, EntityDefinition* type
     return true;
 }
 
+/* Reads the optional label of the sidebar's buttons, which defaults to the name. */
+static bool readLabel(Loader* loader, const char* place, EntityDefinition* type) {
+    if (!scriptHasField(loader->script, "label")) {
+        snprintf(type->label, sizeof type->label, "%s", type->name);
+        return true;
+    }
+    return loaderText(loader, place, "label", type->label, sizeof type->label);
+}
+
 /* These are the Lua names of the placeholder shapes, in the order of PlaceholderShape. */
 static const char* const PLACEHOLDER_NAMES[] = {"body", "disc", "block"};
 
@@ -290,7 +295,9 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
         return loaderFail(loader, "%s: the name is used twice", place);
     }
     return loaderPositive(loader, place, "radius", &type->radius) &&
-           readComponents(loader, definitions, place, type) && readSprite(loader, place, type) &&
+           readComponents(loader, definitions, place, type) &&
+           economyReadComponents(loader, definitions, place, type) &&
+           readSprite(loader, place, type) && readLabel(loader, place, type) &&
            readPlaceholder(loader, place, type);
 }
 
@@ -363,6 +370,19 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
     return valid;
 }
 
+/* Reads the entity types: the units first and the buildings after them. */
+static bool readEntityTypes(Loader* loader, GameDefinitions* definitions) {
+    bool valid = readList(loader, definitions, "units", DEFINITIONS_MAX_ENTITY_TYPES,
+                          &definitions->entityTypeCount, definitions->entityTypes,
+                          sizeof(EntityDefinition), readEntityElement);
+    uint32_t unitCount = definitions->entityTypeCount;
+    return valid &&
+           readList(loader, definitions, "buildings", DEFINITIONS_MAX_ENTITY_TYPES,
+                    &definitions->entityTypeCount, definitions->entityTypes,
+                    sizeof(EntityDefinition), readEntityElement) &&
+           economyLinkTypes(loader, definitions, unitCount);
+}
+
 bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char* error,
                      size_t errorCapacity) {
     *definitions = (GameDefinitions){0};
@@ -375,12 +395,8 @@ bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char*
         readList(&loader, definitions, "movementClasses", DEFINITIONS_MAX_MOVEMENT_CLASSES,
                  &definitions->movementClassCount, definitions->movementClasses,
                  sizeof(MovementClass), readMovementElement) &&
-        readList(&loader, definitions, "units", DEFINITIONS_MAX_ENTITY_TYPES,
-                 &definitions->entityTypeCount, definitions->entityTypes, sizeof(EntityDefinition),
-                 readEntityElement) &&
-        readList(&loader, definitions, "buildings", DEFINITIONS_MAX_ENTITY_TYPES,
-                 &definitions->entityTypeCount, definitions->entityTypes, sizeof(EntityDefinition),
-                 readEntityElement);
+        economyReadResources(&loader, definitions) && economyReadRules(&loader, definitions) &&
+        readEntityTypes(&loader, definitions);
     loaderEnd(&loader);
     return loaded;
 }
@@ -422,12 +438,13 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, type->building.width);
     stateHashUint32(hash, type->building.height);
     stateHashUint32(hash, type->turret.turnRate);
+    economyHashEntityType(hash, type);
 }
 
 /*
  * The hash covers everything that the simulation reads. The title, the
- * view settings, the sprites and the placeholders only change how the game
- * looks, so they are left out.
+ * view settings, the sprites, the labels, the placeholders and the colours
+ * of resources only change how the game looks, so they are left out.
  */
 uint64_t definitionsHash(const GameDefinitions* definitions) {
     StateHash hash = stateHashBegin();
@@ -435,6 +452,7 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
     stateHashUint32(&hash, definitions->terrainClassCount);
     for (uint32_t index = 0; index < definitions->terrainClassCount; index++) {
         hashName(&hash, definitions->terrainClasses[index].name);
+        stateHashUint32(&hash, definitions->terrainClasses[index].buildable);
     }
     stateHashUint32(&hash, definitions->movementClassCount);
     for (uint32_t index = 0; index < definitions->movementClassCount; index++) {
@@ -444,6 +462,7 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
             stateHashUint32(&hash, (uint32_t)movementClass->costs[terrain]);
         }
     }
+    economyHashGame(&hash, definitions);
     stateHashUint32(&hash, definitions->entityTypeCount);
     for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
         hashEntityType(&hash, &definitions->entityTypes[index]);

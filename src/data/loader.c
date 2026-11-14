@@ -105,3 +105,16 @@ bool loaderNumber(Loader* loader, const char* place, const char* key, Fixed* val
     }
     return true;
 }
+
+bool loaderShare(Loader* loader, const char* place, const char* key, Fixed* value) {
+    if (scriptReadFixed(loader->script, key, value) != SCRIPT_READ_FOUND || *value < 0 ||
+        *value > FIXED_ONE) {
+        return loaderFail(loader, "%s: %s must be a number from 0 to 1", place, key);
+    }
+    return true;
+}
+
+uint32_t loaderSecondsToTicks(Fixed seconds, uint32_t ticksPerSecond) {
+    int64_t ticks = ((int64_t)seconds * ticksPerSecond + FIXED_ONE / 2) / FIXED_ONE;
+    return ticks < 1 ? 1 : (uint32_t)ticks;
+}

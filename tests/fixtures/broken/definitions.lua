@@ -10,3 +10,9 @@ units = {
     },
 }
 buildings = {}
+rules = {
+    placementDistance = 2,
+    sellShare = 0.5,
+    repair = { speed = 0.1, costShare = 0.5 },
+    power = { shortageSpeed = 0.5 },
+}

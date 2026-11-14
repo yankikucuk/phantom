@@ -42,6 +42,7 @@ target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnin
 # and converts them into the C structures of the simulation.
 add_library(phantomData STATIC
     data/definitionsLoader.c
+    data/economyDefinitions.c
     data/loader.c
     data/mapLoader.c
     data/spriteIndex.c

@@ -59,3 +59,9 @@ bool loaderPositive(Loader* loader, const char* place, const char* key, Fixed* v
 
 /* Reads a number that must exist, of any sign. */
 bool loaderNumber(Loader* loader, const char* place, const char* key, Fixed* value);
+
+/* Reads a share that must exist and lie between zero and one, both included. */
+bool loaderShare(Loader* loader, const char* place, const char* key, Fixed* value);
+
+/* Converts seconds to whole ticks, rounding to the nearest tick but at least one. */
+uint32_t loaderSecondsToTicks(Fixed seconds, uint32_t ticksPerSecond);
