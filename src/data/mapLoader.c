@@ -1,0 +1,274 @@
+#include "data/mapLoader.h"
+
+#include "core/stateHash.h"
+#include "data/definitionsLoader.h"
+#include "data/loader.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    PLACE_CAPACITY = 96,
+    PATH_CAPACITY = 512,
+    /* A row is read into a buffer with room for the terminator. */
+    ROW_CAPACITY = MAP_MAX_EDGE + 1,
+    /* The legend lookup marks characters it has not resolved yet. */
+    UNRESOLVED = -1,
+    DEGREES_PER_TURN = 360,
+    STEPS_PER_TURN = 65536,
+};
+
+static bool readPlayerColor(Loader* loader, const char* place, MapPlayer* player) {
+    if (!loaderOpenTable(loader, place, "color")) {
+        return false;
+    }
+    int64_t channels[3] = {0};
+    bool valid = scriptLength(loader->script) == 3;
+    for (uint32_t index = 0; index < 3 && valid; index++) {
+        valid = scriptReadElementInteger(loader->script, index + 1, &channels[index]) ==
+                    SCRIPT_READ_FOUND &&
+                channels[index] >= 0 && channels[index] <= 255;
+    }
+    scriptClose(loader->script);
+    if (!valid) {
+        return loaderFail(loader, "%s: color must list red, green and blue from 0 to 255", place);
+    }
+    *player = (MapPlayer){
+        .red = (uint8_t)channels[0], .green = (uint8_t)channels[1], .blue = (uint8_t)channels[2]};
+    return true;
+}
+
+static bool readPlayers(Loader* loader, GameMap* map) {
+    if (!loaderOpenTable(loader, "map", "players")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count >= 1 && count <= MAP_MAX_PLAYERS;
+    if (!valid) {
+        loaderFail(loader, "map: players must list from 1 to %d players", MAP_MAX_PLAYERS);
+    }
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char place[PLACE_CAPACITY];
+        snprintf(place, sizeof place, "player %u", position);
+        MapPlayer* player = &map->players[position - 1];
+        valid = scriptOpenElement(loader->script, position);
+        if (!valid) {
+            loaderFail(loader, "%s must be a table", place);
+            break;
+        }
+        char name[MAP_NAME_CAPACITY] = {0};
+        valid = loaderText(loader, place, "name", name, sizeof name) &&
+                readPlayerColor(loader, place, player);
+        memcpy(player->name, name, sizeof name);
+        scriptClose(loader->script);
+    }
+    map->playerCount = count;
+    scriptClose(loader->script);
+    return valid;
+}
+
+/*
+ * Resolves a character of the cell layer to a terrain class through the
+ * legend, which is open on the script stack. The result is cached per
+ * character, so the legend is read once for every character used.
+ */
+static int32_t resolveCharacter(Loader* loader, const GameDefinitions* definitions, int32_t* cache,
+                                unsigned char character) {
+    if (cache[character] != UNRESOLVED) {
+        return cache[character];
+    }
+    char key[2] = {(char)character, '\0'};
+    char className[DEFINITIONS_NAME_CAPACITY];
+    if (scriptReadText(loader->script, key, className, sizeof className) != SCRIPT_READ_FOUND) {
+        loaderFail(loader, "map terrain: the legend has no entry for '%c'", character);
+        return UNRESOLVED;
+    }
+    cache[character] = definitionsFindTerrainClass(definitions, className);
+    if (cache[character] < 0) {
+        loaderFail(loader, "map terrain: the terrain class %s does not exist", className);
+        cache[character] = UNRESOLVED;
+    }
+    return cache[character];
+}
+
+/*
+ * Reads one row of characters, which describes the cells at height y. The
+ * terrain table is the innermost open table, and the legend is opened
+ * only while the characters are resolved.
+ */
+static bool readRow(Loader* loader, const GameDefinitions* definitions, GameMap* map,
+                    int32_t* cache, uint32_t position) {
+    char row[ROW_CAPACITY];
+    scriptOpenField(loader->script, "rows");
+    ScriptRead read = scriptReadElementText(loader->script, position, row, sizeof row);
+    scriptClose(loader->script);
+    if (read != SCRIPT_READ_FOUND || strlen(row) != map->width) {
+        return loaderFail(loader, "map terrain: row %u must be a string of %u cells", position,
+                          map->width);
+    }
+    uint32_t y = map->height - position;
+    scriptOpenField(loader->script, "legend");
+    bool valid = true;
+    for (uint32_t x = 0; x < map->width && valid; x++) {
+        int32_t terrainClass = resolveCharacter(loader, definitions, cache, (unsigned char)row[x]);
+        valid = terrainClass != UNRESOLVED;
+        map->terrain[y * map->width + x] = (uint8_t)terrainClass;
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+static bool readTerrain(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    if (!loaderOpenTable(loader, "map", "terrain")) {
+        return false;
+    }
+    bool valid = loaderOpenTable(loader, "map terrain", "legend");
+    if (valid) {
+        scriptClose(loader->script);
+        valid = loaderOpenTable(loader, "map terrain", "rows");
+    }
+    if (valid) {
+        uint32_t rowCount = scriptLength(loader->script);
+        scriptClose(loader->script);
+        if (rowCount != map->height) {
+            valid = loaderFail(loader, "map terrain: rows must list %u rows", map->height);
+        }
+    }
+    int32_t cache[256];
+    for (size_t index = 0; index < 256; index++) {
+        cache[index] = UNRESOLVED;
+    }
+    for (uint32_t position = 1; position <= map->height && valid; position++) {
+        valid = readRow(loader, definitions, map, cache, position);
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+/* Converts degrees, counted from east toward north, into an angle. */
+static Angle angleFromDegrees(Fixed degrees) {
+    int64_t steps = (int64_t)degrees * STEPS_PER_TURN / DEGREES_PER_TURN / FIXED_ONE;
+    return (Angle)(uint16_t)(steps % STEPS_PER_TURN + STEPS_PER_TURN);
+}
+
+static bool placeIsInside(const GameMap* map, const EntityDefinition* type, Fixed x, Fixed y) {
+    Fixed halfWidth = 0;
+    Fixed halfHeight = 0;
+    if (type->components & COMPONENT_BUILDING) {
+        halfWidth = fixedFromRatio(type->building.width, 2);
+        halfHeight = fixedFromRatio(type->building.height, 2);
+    }
+    return x - halfWidth >= 0 && y - halfHeight >= 0 &&
+           x + halfWidth <= fixedFromInt((int32_t)map->width) &&
+           y + halfHeight <= fixedFromInt((int32_t)map->height);
+}
+
+static bool readUnit(Loader* loader, const GameDefinitions* definitions, GameMap* map,
+                     const char* place, MapUnit* unit) {
+    int64_t player = 0;
+    char typeName[DEFINITIONS_NAME_CAPACITY];
+    Fixed facing = 0;
+    if (!loaderInteger(loader, place, "player", 1, map->playerCount, &player) ||
+        !loaderText(loader, place, "type", typeName, sizeof typeName) ||
+        !loaderNumber(loader, place, "x", &unit->x) ||
+        !loaderNumber(loader, place, "y", &unit->y) ||
+        !loaderNumber(loader, place, "facing", &facing)) {
+        return false;
+    }
+    int32_t type = definitionsFindEntityType(definitions, typeName);
+    if (type < 0) {
+        return loaderFail(loader, "%s: the entity type %s does not exist", place, typeName);
+    }
+    if (!placeIsInside(map, &definitions->entityTypes[type], unit->x, unit->y)) {
+        return loaderFail(loader, "%s: the %s does not fit inside the map", place, typeName);
+    }
+    unit->player = (uint8_t)(player - 1);
+    unit->entityType = (uint16_t)type;
+    unit->facing = angleFromDegrees(facing);
+    return true;
+}
+
+static bool readUnits(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    if (!loaderOpenTable(loader, "map", "units")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count <= MAP_MAX_START_UNITS;
+    if (!valid) {
+        loaderFail(loader, "map: units must list at most %d units", MAP_MAX_START_UNITS);
+    }
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char place[PLACE_CAPACITY];
+        snprintf(place, sizeof place, "map unit %u", position);
+        valid = scriptOpenElement(loader->script, position);
+        if (!valid) {
+            loaderFail(loader, "%s must be a table", place);
+            break;
+        }
+        valid = readUnit(loader, definitions, map, place, &map->units[position - 1]);
+        scriptClose(loader->script);
+    }
+    map->unitCount = count;
+    scriptClose(loader->script);
+    return valid;
+}
+
+static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    int64_t width = 0;
+    int64_t height = 0;
+    if (!loaderOpenGlobal(loader, "map")) {
+        return false;
+    }
+    bool valid = loaderText(loader, "map", "title", map->title, sizeof map->title) &&
+                 loaderInteger(loader, "map", "width", 1, MAP_MAX_EDGE, &width) &&
+                 loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height);
+    if (valid) {
+        map->width = (uint32_t)width;
+        map->height = (uint32_t)height;
+        map->terrain = calloc((size_t)width * (size_t)height, 1);
+        valid = map->terrain != NULL || loaderFail(loader, "map: the cells do not fit in memory");
+    }
+    valid = valid && readPlayers(loader, map) && readTerrain(loader, definitions, map) &&
+            readUnits(loader, definitions, map);
+    scriptClose(loader->script);
+    return valid;
+}
+
+bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
+             GameMap* map, char* error, size_t errorCapacity) {
+    *map = (GameMap){0};
+    char folder[PATH_CAPACITY];
+    snprintf(folder, sizeof folder, "%s/maps/%s", gameFolder, mapName);
+    Loader loader;
+    bool loaded = loaderBegin(&loader, error, errorCapacity) &&
+                  loaderRun(&loader, folder, "map.lua") && readMap(&loader, definitions, map);
+    loaderEnd(&loader);
+    if (!loaded) {
+        mapRelease(map);
+    }
+    return loaded;
+}
+
+void mapRelease(GameMap* map) {
+    free(map->terrain);
+    map->terrain = NULL;
+}
+
+uint64_t mapHash(const GameMap* map) {
+    StateHash hash = stateHashBegin();
+    stateHashUint32(&hash, map->width);
+    stateHashUint32(&hash, map->height);
+    stateHashUint32(&hash, map->playerCount);
+    stateHashBytes(&hash, map->terrain, (size_t)map->width * map->height);
+    stateHashUint32(&hash, map->unitCount);
+    for (uint32_t index = 0; index < map->unitCount; index++) {
+        const MapUnit* unit = &map->units[index];
+        stateHashUint32(&hash, unit->player);
+        stateHashUint32(&hash, unit->entityType);
+        stateHashUint32(&hash, (uint32_t)unit->x);
+        stateHashUint32(&hash, (uint32_t)unit->y);
+        stateHashUint32(&hash, unit->facing);
+    }
+    return hash.value;
+}

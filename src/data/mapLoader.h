@@ -1,0 +1,71 @@
+#pragma once
+
+#include "core/angle.h"
+#include "core/fixedPoint.h"
+#include "simulation/definitions.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/*
+ * A map as it is loaded from maps/<name>/map.lua inside a game folder. The
+ * file gives the title, the players, the cell layer and the units on the
+ * map at the start. The cell layer will move into terrain.bin, as the
+ * terrain decision describes, once the map editor exists.
+ */
+
+enum {
+    MAP_MAX_EDGE = 1024,
+    MAP_MAX_PLAYERS = 8,
+    MAP_MAX_START_UNITS = 512,
+    MAP_NAME_CAPACITY = 64,
+};
+
+/* A player slot of the map. The colour is only used by the renderer. */
+typedef struct MapPlayer {
+    char name[MAP_NAME_CAPACITY];
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+} MapPlayer;
+
+/* An entity that exists when the game starts. Players count from zero here. */
+typedef struct MapUnit {
+    uint8_t player;
+    uint16_t entityType;
+    Fixed x;
+    Fixed y;
+    Angle facing;
+} MapUnit;
+
+/*
+ * A loaded map. The terrain array holds the terrain class of every cell,
+ * row by row from the southern edge, so the cell (x, y) is at index
+ * y * width + x. The map owns that array and mapRelease frees it.
+ */
+typedef struct GameMap {
+    char title[MAP_NAME_CAPACITY];
+    uint32_t width;
+    uint32_t height;
+    uint8_t* terrain;
+    uint32_t playerCount;
+    MapPlayer players[MAP_MAX_PLAYERS];
+    uint32_t unitCount;
+    MapUnit units[MAP_MAX_START_UNITS];
+} GameMap;
+
+/*
+ * Loads the map with the given name from the game folder, resolving the
+ * names of terrain classes and entity types against the definitions. It
+ * returns false and writes the reason into the error buffer when the file
+ * is missing or malformed, and nothing needs to be released then.
+ */
+bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
+             GameMap* map, char* error, size_t errorCapacity);
+
+/* Frees the terrain array of a loaded map. */
+void mapRelease(GameMap* map);
+
+/* Returns a hash of everything in the map that the simulation reads. */
+uint64_t mapHash(const GameMap* map);

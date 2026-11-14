@@ -1,0 +1,387 @@
+#include "data/definitionsLoader.h"
+
+#include "core/stateHash.h"
+#include "data/loader.h"
+
+#include <stdio.h>
+#include <string.h>
+
+enum {
+    PLACE_CAPACITY = 128,
+    FILE_NAME_CAPACITY = 256,
+    DEGREES_PER_TURN = 360,
+};
+
+static bool readColor(Loader* loader, const char* place, TerrainClass* terrainClass) {
+    if (!loaderOpenTable(loader, place, "color")) {
+        return false;
+    }
+    int64_t channels[3] = {0};
+    bool valid = scriptLength(loader->script) == 3;
+    for (uint32_t index = 0; index < 3 && valid; index++) {
+        valid = scriptReadElementInteger(loader->script, index + 1, &channels[index]) ==
+                    SCRIPT_READ_FOUND &&
+                channels[index] >= 0 && channels[index] <= 255;
+    }
+    scriptClose(loader->script);
+    if (!valid) {
+        return loaderFail(loader, "%s: color must list red, green and blue from 0 to 255", place);
+    }
+    terrainClass->red = (uint8_t)channels[0];
+    terrainClass->green = (uint8_t)channels[1];
+    terrainClass->blue = (uint8_t)channels[2];
+    return true;
+}
+
+static bool readTerrainClass(Loader* loader, uint32_t position, TerrainClass* terrainClass) {
+    char place[PLACE_CAPACITY];
+    snprintf(place, sizeof place, "terrain class %u", position);
+    return loaderText(loader, place, "name", terrainClass->name, sizeof terrainClass->name) &&
+           readColor(loader, place, terrainClass);
+}
+
+/*
+ * Reads one element of a list. It is called with the element's table open,
+ * with its position and with the definitions read so far.
+ */
+typedef bool (*ElementReader)(Loader* loader, const GameDefinitions* definitions, uint32_t position,
+                              void* target);
+
+/* Reads a global list of definitions, each of which is a table. */
+static bool readList(Loader* loader, const GameDefinitions* definitions, const char* name,
+                     uint32_t capacity, uint32_t* count, void* items, size_t itemSize,
+                     ElementReader readElement) {
+    if (!loaderOpenGlobal(loader, name)) {
+        return false;
+    }
+    uint32_t length = scriptLength(loader->script);
+    bool valid = *count + length <= capacity;
+    if (!valid) {
+        loaderFail(loader, "%s must list at most %u definitions", name, capacity - *count);
+    }
+    for (uint32_t position = 1; position <= length && valid; position++) {
+        void* item = (unsigned char*)items + (size_t)(*count) * itemSize;
+        valid = scriptOpenElement(loader->script, position);
+        if (!valid) {
+            loaderFail(loader, "%s[%u] must be a table", name, position);
+            break;
+        }
+        valid = readElement(loader, definitions, position, item);
+        scriptClose(loader->script);
+        *count += valid;
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+static bool readTerrainElement(Loader* loader, const GameDefinitions* definitions,
+                               uint32_t position, void* target) {
+    (void)definitions;
+    return readTerrainClass(loader, position, target);
+}
+
+/*
+ * Every cost must be positive. A terrain class that the costs table does
+ * not mention keeps the cost zero, which means that it cannot be entered.
+ */
+static bool readCosts(Loader* loader, const GameDefinitions* definitions, const char* place,
+                      MovementClass* movementClass) {
+    if (!loaderOpenTable(loader, place, "costs")) {
+        return false;
+    }
+    bool valid = true;
+    for (uint32_t index = 0; index < definitions->terrainClassCount && valid; index++) {
+        const char* terrainName = definitions->terrainClasses[index].name;
+        if (scriptHasField(loader->script, terrainName)) {
+            valid = loaderPositive(loader, place, terrainName, &movementClass->costs[index]);
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+static bool readMovementElement(Loader* loader, const GameDefinitions* definitions,
+                                uint32_t position, void* target) {
+    MovementClass* movementClass = target;
+    char place[PLACE_CAPACITY];
+    snprintf(place, sizeof place, "movement class %u", position);
+    return loaderText(loader, place, "name", movementClass->name, sizeof movementClass->name) &&
+           readCosts(loader, definitions, place, movementClass);
+}
+
+static int32_t findMovementClass(const GameDefinitions* definitions, const char* name) {
+    for (uint32_t index = 0; index < definitions->movementClassCount; index++) {
+        if (strcmp(definitions->movementClasses[index].name, name) == 0) {
+            return (int32_t)index;
+        }
+    }
+    return -1;
+}
+
+/* Converts a number of degrees per second to angle steps per tick. */
+static Angle turnRatePerTick(Fixed degreesPerSecond, uint32_t ticksPerSecond) {
+    int64_t divisor = (int64_t)DEGREES_PER_TURN * ticksPerSecond;
+    int64_t steps = ((int64_t)degreesPerSecond + divisor / 2) / divisor;
+    return (Angle)(steps > ANGLE_HALF_TURN ? ANGLE_HALF_TURN : steps);
+}
+
+/* Converts seconds to whole ticks, rounding to the nearest tick but at least one. */
+static uint32_t secondsToTicks(Fixed seconds, uint32_t ticksPerSecond) {
+    int64_t ticks = ((int64_t)seconds * ticksPerSecond + FIXED_ONE / 2) / FIXED_ONE;
+    return ticks < 1 ? 1 : (uint32_t)ticks;
+}
+
+static bool readMovement(Loader* loader, const GameDefinitions* definitions, const char* place,
+                         MovementDefinition* movement) {
+    char className[DEFINITIONS_NAME_CAPACITY];
+    Fixed speed = 0;
+    Fixed turnRate = 0;
+    if (!loaderOpenTable(loader, place, "movement")) {
+        return false;
+    }
+    bool valid = loaderText(loader, place, "class", className, sizeof className) &&
+                 loaderPositive(loader, place, "speed", &speed) &&
+                 loaderPositive(loader, place, "turnRate", &turnRate);
+    scriptClose(loader->script);
+    if (!valid) {
+        return false;
+    }
+    int32_t movementClass = findMovementClass(definitions, className);
+    if (movementClass < 0) {
+        return loaderFail(loader, "%s: the movement class %s does not exist", place, className);
+    }
+    movement->movementClass = (uint8_t)movementClass;
+    movement->speed = fixedDivide(speed, fixedFromInt((int32_t)definitions->ticksPerSecond));
+    movement->turnRate = turnRatePerTick(turnRate, definitions->ticksPerSecond);
+    return true;
+}
+
+static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* place,
+                       WeaponDefinition* weapon) {
+    Fixed cooldown = 0;
+    if (!loaderOpenTable(loader, place, "weapon")) {
+        return false;
+    }
+    bool valid = loaderPositive(loader, place, "range", &weapon->range) &&
+                 loaderPositive(loader, place, "damage", &weapon->damage) &&
+                 loaderPositive(loader, place, "cooldown", &cooldown);
+    scriptClose(loader->script);
+    weapon->cooldownTicks = secondsToTicks(cooldown, ticksPerSecond);
+    return valid;
+}
+
+static bool readBuilding(Loader* loader, const char* place, BuildingDefinition* building) {
+    int64_t width = 0;
+    int64_t height = 0;
+    if (!loaderOpenTable(loader, place, "building")) {
+        return false;
+    }
+    bool valid = loaderInteger(loader, place, "width", 1, DEFINITIONS_MAX_FOOTPRINT, &width) &&
+                 loaderInteger(loader, place, "height", 1, DEFINITIONS_MAX_FOOTPRINT, &height);
+    scriptClose(loader->script);
+    building->width = (uint8_t)width;
+    building->height = (uint8_t)height;
+    return valid;
+}
+
+/* Reads a component that holds a single positive number under the key. */
+static bool readSingleValue(Loader* loader, const char* place, const char* component,
+                            const char* key, Fixed* value) {
+    if (!loaderOpenTable(loader, place, component)) {
+        return false;
+    }
+    bool valid = loaderPositive(loader, place, key, value);
+    scriptClose(loader->script);
+    return valid;
+}
+
+/*
+ * Reads the components that an entity type lists. A component that is
+ * absent leaves its bit clear, and a component that is present must be
+ * complete.
+ */
+static bool readComponents(Loader* loader, const GameDefinitions* definitions, const char* place,
+                           EntityDefinition* type) {
+    Script* script = loader->script;
+    bool valid = true;
+    if (valid && scriptHasField(script, "movement")) {
+        type->components |= COMPONENT_MOVEMENT;
+        valid = readMovement(loader, definitions, place, &type->movement);
+    }
+    if (valid && scriptHasField(script, "weapon")) {
+        type->components |= COMPONENT_WEAPON;
+        valid = readWeapon(loader, definitions->ticksPerSecond, place, &type->weapon);
+    }
+    if (valid && scriptHasField(script, "health")) {
+        type->components |= COMPONENT_HEALTH;
+        valid = readSingleValue(loader, place, "health", "maximum", &type->health.maximum);
+    }
+    if (valid && scriptHasField(script, "sight")) {
+        type->components |= COMPONENT_SIGHT;
+        valid = readSingleValue(loader, place, "sight", "range", &type->sight.range);
+    }
+    if (valid && scriptHasField(script, "building")) {
+        type->components |= COMPONENT_BUILDING;
+        valid = readBuilding(loader, place, &type->building);
+    }
+    if (valid && (type->components & COMPONENT_MOVEMENT) &&
+        (type->components & COMPONENT_BUILDING)) {
+        return loaderFail(loader, "%s: a building cannot have a movement component", place);
+    }
+    return valid;
+}
+
+static bool readEntityElement(Loader* loader, const GameDefinitions* definitions, uint32_t position,
+                              void* target) {
+    EntityDefinition* type = target;
+    char place[PLACE_CAPACITY];
+    snprintf(place, sizeof place, "entity type %u", position);
+    if (!loaderText(loader, place, "name", type->name, sizeof type->name)) {
+        return false;
+    }
+    snprintf(place, sizeof place, "%s", type->name);
+    if (definitionsFindEntityType(definitions, type->name) >= 0) {
+        return loaderFail(loader, "%s: the name is used twice", place);
+    }
+    return loaderPositive(loader, place, "radius", &type->radius) &&
+           readComponents(loader, definitions, place, type);
+}
+
+static bool readView(Loader* loader, ViewDefinition* view) {
+    char projection[DEFINITIONS_NAME_CAPACITY];
+    int64_t pitch = 0;
+    int64_t pixelsPerCell = 0;
+    if (!loaderOpenTable(loader, "game", "view")) {
+        return false;
+    }
+    bool valid = loaderText(loader, "game view", "projection", projection, sizeof projection) &&
+                 loaderInteger(loader, "game view", "pitch", 1, 89, &pitch) &&
+                 loaderInteger(loader, "game view", "pixelsPerCell", 4, 256, &pixelsPerCell);
+    scriptClose(loader->script);
+    if (valid && strcmp(projection, "front") != 0) {
+        return loaderFail(loader, "game view: the projection %s is not supported", projection);
+    }
+    *view = (ViewDefinition){VIEW_FRONT, (uint32_t)pitch, (uint32_t)pixelsPerCell};
+    return valid;
+}
+
+/* Runs every definition file that game.lua lists, in the listed order. */
+static bool runDefinitionFiles(Loader* loader, const char* gameFolder) {
+    if (!loaderOpenTable(loader, "game", "definitions")) {
+        return false;
+    }
+    bool valid = true;
+    uint32_t count = scriptLength(loader->script);
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char file[FILE_NAME_CAPACITY];
+        valid =
+            scriptReadElementText(loader->script, position, file, sizeof file) == SCRIPT_READ_FOUND;
+        if (!valid) {
+            loaderFail(loader, "game: definitions[%u] must be a file name", position);
+        } else {
+            valid = loaderRun(loader, gameFolder, file);
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* definitions) {
+    int64_t ticksPerSecond = 0;
+    if (!loaderRun(loader, gameFolder, "game.lua") || !loaderOpenGlobal(loader, "game")) {
+        return false;
+    }
+    bool valid =
+        loaderText(loader, "game", "title", definitions->title, sizeof definitions->title) &&
+        loaderInteger(loader, "game", "ticksPerSecond", 1, 1000, &ticksPerSecond) &&
+        readView(loader, &definitions->view) && runDefinitionFiles(loader, gameFolder);
+    scriptClose(loader->script);
+    definitions->ticksPerSecond = (uint32_t)ticksPerSecond;
+    return valid;
+}
+
+bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char* error,
+                     size_t errorCapacity) {
+    *definitions = (GameDefinitions){0};
+    Loader loader;
+    bool loaded =
+        loaderBegin(&loader, error, errorCapacity) && readGame(&loader, gameFolder, definitions) &&
+        readList(&loader, definitions, "terrainClasses", DEFINITIONS_MAX_TERRAIN_CLASSES,
+                 &definitions->terrainClassCount, definitions->terrainClasses, sizeof(TerrainClass),
+                 readTerrainElement) &&
+        readList(&loader, definitions, "movementClasses", DEFINITIONS_MAX_MOVEMENT_CLASSES,
+                 &definitions->movementClassCount, definitions->movementClasses,
+                 sizeof(MovementClass), readMovementElement) &&
+        readList(&loader, definitions, "units", DEFINITIONS_MAX_ENTITY_TYPES,
+                 &definitions->entityTypeCount, definitions->entityTypes, sizeof(EntityDefinition),
+                 readEntityElement) &&
+        readList(&loader, definitions, "buildings", DEFINITIONS_MAX_ENTITY_TYPES,
+                 &definitions->entityTypeCount, definitions->entityTypes, sizeof(EntityDefinition),
+                 readEntityElement);
+    loaderEnd(&loader);
+    return loaded;
+}
+
+int32_t definitionsFindEntityType(const GameDefinitions* definitions, const char* name) {
+    for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
+        if (strcmp(definitions->entityTypes[index].name, name) == 0) {
+            return (int32_t)index;
+        }
+    }
+    return -1;
+}
+
+int32_t definitionsFindTerrainClass(const GameDefinitions* definitions, const char* name) {
+    for (uint32_t index = 0; index < definitions->terrainClassCount; index++) {
+        if (strcmp(definitions->terrainClasses[index].name, name) == 0) {
+            return (int32_t)index;
+        }
+    }
+    return -1;
+}
+
+static void hashName(StateHash* hash, const char* name) {
+    stateHashBytes(hash, name, strlen(name) + 1);
+}
+
+static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
+    hashName(hash, type->name);
+    stateHashUint32(hash, type->components);
+    stateHashUint32(hash, (uint32_t)type->radius);
+    stateHashUint32(hash, type->movement.movementClass);
+    stateHashUint32(hash, (uint32_t)type->movement.speed);
+    stateHashUint32(hash, type->movement.turnRate);
+    stateHashUint32(hash, (uint32_t)type->weapon.range);
+    stateHashUint32(hash, (uint32_t)type->weapon.damage);
+    stateHashUint32(hash, type->weapon.cooldownTicks);
+    stateHashUint32(hash, (uint32_t)type->health.maximum);
+    stateHashUint32(hash, (uint32_t)type->sight.range);
+    stateHashUint32(hash, type->building.width);
+    stateHashUint32(hash, type->building.height);
+}
+
+/*
+ * The hash covers everything that the simulation reads. The title and
+ * the view settings only change how the game looks, so they are left out.
+ */
+uint64_t definitionsHash(const GameDefinitions* definitions) {
+    StateHash hash = stateHashBegin();
+    stateHashUint32(&hash, definitions->ticksPerSecond);
+    stateHashUint32(&hash, definitions->terrainClassCount);
+    for (uint32_t index = 0; index < definitions->terrainClassCount; index++) {
+        hashName(&hash, definitions->terrainClasses[index].name);
+    }
+    stateHashUint32(&hash, definitions->movementClassCount);
+    for (uint32_t index = 0; index < definitions->movementClassCount; index++) {
+        const MovementClass* movementClass = &definitions->movementClasses[index];
+        hashName(&hash, movementClass->name);
+        for (uint32_t terrain = 0; terrain < definitions->terrainClassCount; terrain++) {
+            stateHashUint32(&hash, (uint32_t)movementClass->costs[terrain]);
+        }
+    }
+    stateHashUint32(&hash, definitions->entityTypeCount);
+    for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
+        hashEntityType(&hash, &definitions->entityTypes[index]);
+    }
+    return hash.value;
+}

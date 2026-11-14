@@ -1,9 +1,13 @@
 # Every test is a small program that returns a non-zero status when one of
-# its checks fails.
+# its checks fails. The tests that load data find the test game and the
+# fixtures through the two folders defined here.
 
 function(phantomTest name)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE ${ARGN} phantomWarnings)
+    target_compile_definitions(${name} PRIVATE
+        PHANTOM_GAME_FOLDER="${PROJECT_SOURCE_DIR}/games/proving"
+        PHANTOM_FIXTURE_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
@@ -17,6 +21,8 @@ phantomTest(stateHashTest phantomCore)
 phantomTest(determinismTest phantomSimulation)
 phantomTest(luaDeterministicTest lua)
 phantomTest(scriptSandboxTest phantomScript)
+phantomTest(definitionsTest phantomData)
+phantomTest(mapTest phantomData)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)

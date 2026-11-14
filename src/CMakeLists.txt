@@ -26,6 +26,14 @@ add_library(phantomScript STATIC
     script/script.c)
 target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnings)
 
+# The data layer loads game definitions and maps through the script host
+# and converts them into the C structures of the simulation.
+add_library(phantomData STATIC
+    data/definitionsLoader.c
+    data/loader.c
+    data/mapLoader.c)
+target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE phantomWarnings)
+
 # The platform layer is the only part of the engine that sees SDL.
 add_library(phantomPlatform STATIC
     platform/platform.c)
