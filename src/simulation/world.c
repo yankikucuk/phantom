@@ -569,4 +569,6 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
         }
     }
     publishEconomy(world, snapshot);
+    snapshot->eventCount = world->eventCount;
+    memcpy(snapshot->events, world->events, sizeof(WorldEvent) * world->eventCount);
 }

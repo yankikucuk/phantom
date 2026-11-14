@@ -176,8 +176,10 @@ static void handleWorldEvents(Mission* mission) {
                 setInside(&mission->areas[area], handleIndex(event->entity), false);
             }
             call.kind = HANDLER_DESTROYED;
-        } else {
+        } else if (event->kind == WORLD_EVENT_BUILDING_FINISHED) {
             call.kind = HANDLER_FINISHED;
+        } else {
+            continue;
         }
         dispatch(mission, call);
     }

@@ -552,7 +552,45 @@ static void testEventsAndDirectActions(void) {
     worldDestroy(world);
 }
 
+/* Ticks until an event of the kind happens, at most the limit, and returns it or NULL. */
+static const WorldEvent* tickUntilEvent(World* world, WorldEventKind kind, uint32_t limit) {
+    for (uint32_t tick = 0; tick < limit; tick++) {
+        worldTick(world, NULL, 0);
+        const WorldEvent* event = findEvent(world, kind);
+        if (event != NULL) {
+            return event;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * A unit that leaves its factory, a building that waits to be placed and a
+ * weapon that fires are reported as events for the audio.
+ */
+static void testEventsForSounds(void) {
+    Base base;
+    createBase(&base, true);
+    World* world = &base.world;
+    Handle barracks = worldSpawn(world, TEST_BARRACKS, 0, testPosition(14, 5), 0);
+    give(world, orderFor(COMMAND_PRODUCE, barracks, TEST_DUMMY));
+    const WorldEvent* produced = tickUntilEvent(world, WORLD_EVENT_UNIT_PRODUCED, 60);
+    CHECK(produced != NULL && produced->entityType == TEST_DUMMY && produced->owner == 0);
+    CHECK(worldEntity(world, produced->entity) != NULL);
+
+    give(world, orderFor(COMMAND_PRODUCE, base.yard, TEST_PLANT));
+    const WorldEvent* ready = tickUntilEvent(world, WORLD_EVENT_BUILDING_READY, 60);
+    CHECK(ready != NULL && handleEquals(ready->entity, base.yard));
+
+    Handle shooter = worldSpawn(world, TEST_SHOOTER, 0, testPosition(20, 20), 0);
+    worldSpawn(world, TEST_DUMMY, 1, testPosition(22, 20), 0);
+    const WorldEvent* shot = tickUntilEvent(world, WORLD_EVENT_SHOT, 60);
+    CHECK(shot != NULL && handleEquals(shot->entity, shooter) && shot->entityType == TEST_SHOOTER);
+    worldDestroy(world);
+}
+
 int main(void) {
+    testEventsForSounds();
     testStagedCostAndRefund();
     testProductionWaitsForMoney();
     testQueueLimit();

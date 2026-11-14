@@ -218,6 +218,7 @@ static void releaseUnit(World* world, uint32_t index) {
         requestRoute(world, (uint32_t)unit, factory->rally);
     }
     factoryRemoveOrder(factory, 0);
+    recordEvent(world, WORLD_EVENT_UNIT_PRODUCED, (uint32_t)unit);
 }
 
 /* Returns the steps that production advances per tick for the player, given its power. */
@@ -261,7 +262,9 @@ static void advanceFactory(World* world, uint32_t index) {
     factory->progress = next;
     if (next == total) {
         factory->ready = true;
-        if (!isBuilding) {
+        if (isBuilding) {
+            recordEvent(world, WORLD_EVENT_BUILDING_READY, index);
+        } else {
             releaseUnit(world, index);
         }
     }

@@ -181,12 +181,22 @@ typedef struct EntityRecord {
     bool sold;
 } EntityRecord;
 
-/* The kinds of things that happen in a tick and that a mission can react to. */
+/*
+ * The kinds of things that happen in a tick, which missions react to and
+ * the audio turns into sounds. They are only reported; nothing in the
+ * simulation reads them.
+ */
 typedef enum WorldEventKind {
     /* An entity was removed from the world, because it died or was sold. */
     WORLD_EVENT_REMOVED = 1,
     /* A building was placed on the map, which finishes it. */
     WORLD_EVENT_BUILDING_FINISHED = 2,
+    /* An entity fired its weapon; the event describes the entity that fired. */
+    WORLD_EVENT_SHOT = 3,
+    /* A factory let a finished unit out; the event describes the new unit. */
+    WORLD_EVENT_UNIT_PRODUCED = 4,
+    /* A building finished in a factory and waits to be placed; the event describes the factory. */
+    WORLD_EVENT_BUILDING_READY = 5,
 } WorldEventKind;
 
 /*
@@ -254,6 +264,9 @@ typedef struct WorldSnapshot {
     FactoryView factories[WORLD_MAX_ENTITIES];
     uint32_t resourceCount;
     uint16_t resourceAmounts[WORLD_MAX_RESOURCE_CELLS];
+    /* The events of the tick, which the audio plays; the handles of removed entities are stale. */
+    uint32_t eventCount;
+    WorldEvent events[WORLD_MAX_EVENTS];
 } WorldSnapshot;
 
 /* The neighbour grid links the entities of each square of cells into a list. */

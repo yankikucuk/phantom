@@ -18,7 +18,8 @@
 
 enum {
     GAME_TICKS = 9000,
-    /* A careful opponent waits until it is stronger, so the idle player is watched for ten minutes. */
+    /* A careful opponent waits until it is stronger, so the idle player is watched for ten minutes.
+     */
     IDLE_TICKS = 18000,
     SAVE_COUNT = 2,
 };
@@ -68,7 +69,7 @@ static void readStory(const Match* match, Story* story) {
         const WorldEvent* event = &world->events[number];
         if (event->kind == WORLD_EVENT_BUILDING_FINISHED) {
             story->buildingsFinished[event->owner]++;
-        } else {
+        } else if (event->kind == WORLD_EVENT_REMOVED) {
             story->removed[event->owner]++;
         }
     }

@@ -123,6 +123,7 @@ static void fireAt(World* world, uint32_t index, uint32_t target) {
     weapon->cooldown = typeOf(world, index)->weapon.cooldownTicks;
     weapon->lastShotTick = world->tick;
     weapon->shotAt = world->positions[target];
+    recordEvent(world, WORLD_EVENT_SHOT, index);
 }
 
 static Angle angleToTarget(const World* world, uint32_t index, uint32_t target) {
