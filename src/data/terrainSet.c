@@ -68,6 +68,61 @@ static bool readMaterials(Loader* loader, const GameDefinitions* definitions, Te
     return valid;
 }
 
+static bool readDecal(Loader* loader, uint32_t position, TerrainDecal* decal) {
+    char place[PLACE_CAPACITY];
+    snprintf(place, sizeof place, "decal %u", position);
+    bool valid = loaderText(loader, place, "name", decal->name, sizeof decal->name) &&
+                 loaderText(loader, place, "texture", decal->texture, sizeof decal->texture) &&
+                 loaderPositive(loader, place, "width", &decal->width) &&
+                 loaderPositive(loader, place, "length", &decal->length);
+    if (valid && !staysInsideFolder(decal->texture)) {
+        return loaderFail(loader, "%s: the texture must lie inside the game folder", place);
+    }
+    return valid;
+}
+
+/* Reads the optional list of decals, whose names must differ. */
+static bool readDecals(Loader* loader, TerrainSet* set) {
+    if (!scriptHasField(loader->script, "decals")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "terrain set", "decals")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count <= TERRAIN_SET_MAX_DECALS;
+    if (!valid) {
+        loaderFail(loader, "terrain set: decals must list at most %d decals",
+                   TERRAIN_SET_MAX_DECALS);
+    }
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        valid = scriptOpenElement(loader->script, position);
+        if (!valid) {
+            loaderFail(loader, "terrain set: decal %u must be a table", position);
+            break;
+        }
+        valid = readDecal(loader, position, &set->decals[position - 1]);
+        scriptClose(loader->script);
+        set->decalCount = position;
+        if (valid &&
+            terrainSetFindDecal(set, set->decals[position - 1].name) != (int32_t)position - 1) {
+            valid = loaderFail(loader, "terrain set: the decal %s is listed twice",
+                               set->decals[position - 1].name);
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
+int32_t terrainSetFindDecal(const TerrainSet* set, const char* name) {
+    for (uint32_t index = 0; index < set->decalCount; index++) {
+        if (strcmp(set->decals[index].name, name) == 0) {
+            return (int32_t)index;
+        }
+    }
+    return -1;
+}
+
 /* Every terrain class needs a material, or some cells would have no appearance. */
 static bool coversEveryClass(Loader* loader, const GameDefinitions* definitions,
                              const TerrainSet* set) {
@@ -89,7 +144,7 @@ static bool readTerrainSet(Loader* loader, const GameDefinitions* definitions, T
         return false;
     }
     bool valid = loaderPositive(loader, "terrain set", "borderNoise", &set->borderNoise) &&
-                 readMaterials(loader, definitions, set);
+                 readMaterials(loader, definitions, set) && readDecals(loader, set);
     scriptClose(loader->script);
     if (valid && set->borderNoise > FIXED_ONE) {
         return loaderFail(loader, "terrain set: borderNoise must not be greater than 1");

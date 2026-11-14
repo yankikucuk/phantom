@@ -29,7 +29,29 @@ enum {
     MAP_MAX_CELL_RESOURCES = 65535,
     /* A map names at most this many areas for its mission. */
     MAP_MAX_AREAS = 64,
+    /* A map lays at most this many decals and props, of at most this many kinds each. */
+    MAP_MAX_DECALS = 1024,
+    MAP_MAX_PROPS = 1024,
+    MAP_MAX_LOOK_KINDS = 32,
 };
+
+/*
+ * Something that only changes how a map looks: a decal on the ground, such
+ * as a piece of road or a crater, or a prop, a decorative object such as a
+ * rock or a wreck, as terrain.md describes. Its kind numbers the map's own
+ * list of decal or prop names, which the renderer matches to the decals of
+ * the terrain set or the props of the game. The angle turns a decal's
+ * length, or a prop's front, away from east, and the scale multiplies its
+ * size. Decals are drawn in the order of the map's list, later ones over
+ * earlier ones; props are sorted with the units by depth.
+ */
+typedef struct MapLook {
+    uint8_t kind;
+    Angle angle;
+    Fixed x;
+    Fixed y;
+    Fixed scale;
+} MapLook;
 
 /* A named rectangle of cells, which a mission finds by its name. */
 typedef struct MapArea {
@@ -90,6 +112,15 @@ typedef struct GameMap {
     MapUnit units[MAP_MAX_START_UNITS];
     uint32_t areaCount;
     MapArea areas[MAP_MAX_AREAS];
+    /* Only the renderer reads the decals and props; the simulation never sees them. */
+    uint32_t decalKindCount;
+    char decalKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t decalCount;
+    MapLook decals[MAP_MAX_DECALS];
+    uint32_t propKindCount;
+    char propKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t propCount;
+    MapLook props[MAP_MAX_PROPS];
     /*
      * The painted material weights, laid out as terrainWeights.h describes
      * with weightLayers layers of four materials, or NULL when the map has
@@ -135,6 +166,13 @@ char* mapReadFile(const char* gameFolder, const char* mapName, const char* fileN
 
 /* Reads a text file of a map's folder, or returns NULL when there is none. */
 char* mapReadFolderFile(const char* folder, const char* fileName);
+
+/*
+ * Returns the number of a decal or prop kind in the map's list of the
+ * names, adding the name when the list lacks it, or -1 when the list is
+ * full.
+ */
+int32_t mapKindOf(char (*kinds)[DEFINITIONS_NAME_CAPACITY], uint32_t* kindCount, const char* name);
 
 /* Frees the arrays of a loaded map. */
 void mapRelease(GameMap* map);

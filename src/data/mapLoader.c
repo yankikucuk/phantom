@@ -528,6 +528,19 @@ char* mapReadFolderFile(const char* folder, const char* fileName) {
     return readTextFile(path);
 }
 
+int32_t mapKindOf(char (*kinds)[DEFINITIONS_NAME_CAPACITY], uint32_t* kindCount, const char* name) {
+    for (uint32_t kind = 0; kind < *kindCount; kind++) {
+        if (strcmp(kinds[kind], name) == 0) {
+            return (int32_t)kind;
+        }
+    }
+    if (*kindCount == MAP_MAX_LOOK_KINDS || strlen(name) >= DEFINITIONS_NAME_CAPACITY) {
+        return -1;
+    }
+    snprintf(kinds[*kindCount], DEFINITIONS_NAME_CAPACITY, "%s", name);
+    return (int32_t)(*kindCount)++;
+}
+
 void mapRelease(GameMap* map) {
     free(map->weights);
     map->weights = NULL;

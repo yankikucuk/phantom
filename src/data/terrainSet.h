@@ -18,7 +18,21 @@
 enum {
     TERRAIN_SET_MAX_MATERIALS = 8,
     TERRAIN_SET_PATH_CAPACITY = 128,
+    TERRAIN_SET_MAX_DECALS = 16,
 };
+
+/*
+ * A kind of decal that maps of the set may lay on the ground, such as a
+ * road, tracks or a crater, as terrain.md describes. Its texture is a PNG
+ * with alpha, stretched over a rectangle of the given size in cells, the
+ * length along the decal's angle and the width across it.
+ */
+typedef struct TerrainDecal {
+    char name[DEFINITIONS_NAME_CAPACITY];
+    char texture[TERRAIN_SET_PATH_CAPACITY];
+    Fixed width;
+    Fixed length;
+} TerrainDecal;
 
 typedef struct TerrainMaterial {
     char name[DEFINITIONS_NAME_CAPACITY];
@@ -35,6 +49,8 @@ typedef struct TerrainSet {
     Fixed borderNoise;
     uint32_t materialCount;
     TerrainMaterial materials[TERRAIN_SET_MAX_MATERIALS];
+    uint32_t decalCount;
+    TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
 } TerrainSet;
 
 /*
@@ -46,6 +62,9 @@ typedef struct TerrainSet {
  */
 bool terrainSetLoad(const char* gameFolder, const char* name, const GameDefinitions* definitions,
                     TerrainSet* set, char* error, size_t errorCapacity);
+
+/* Returns the decal of the name, or -1 when the set has none of that name. */
+int32_t terrainSetFindDecal(const TerrainSet* set, const char* name);
 
 /* Returns the material that stands for a terrain class. The set has one for every class. */
 uint32_t terrainSetMaterialOf(const TerrainSet* set, uint8_t terrainClass);

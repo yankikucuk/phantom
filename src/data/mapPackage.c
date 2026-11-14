@@ -27,6 +27,12 @@
  *     HEIG     the height of every corner of every cell (i32, Q16.16)
  *     WEIG     the painted material weights, layer after layer, four bytes
  *              per sample, as terrainWeights.h lays them out
+ *     DECA     the decals, only when the map has some: the names of their
+ *              kinds like CLAS, then the count (u32) and, for each decal in
+ *              drawing order, its kind (u8), x and y (i32, Q16.16), angle
+ *              (u16, steps of a whole turn of 65536) and scale (i32, Q16.16)
+ *     PROP     the props, only when the map has some, laid out as DECA with
+ *              the facing in place of the angle
  *
  * Classes and resources are stored by name and matched to the definitions
  * when the map loads, so a map survives definitions that list them in
@@ -200,6 +206,30 @@ static void writeNames(ByteWriter* writer, const char tag[4], const char* names,
     byteWriterRelease(&section);
 }
 
+/* Writes a section of decals or props: the names of their kinds, then each one. */
+static void writeLooks(ByteWriter* writer, const char tag[4],
+                       const char (*kinds)[DEFINITIONS_NAME_CAPACITY], uint32_t kindCount,
+                       const MapLook* looks, uint32_t count) {
+    ByteWriter section = {0};
+    byteWriteNumber(&section, kindCount, 4);
+    for (uint32_t kind = 0; kind < kindCount; kind++) {
+        byteWriteText(&section, kinds[kind]);
+    }
+    byteWriteNumber(&section, count, 4);
+    for (uint32_t number = 0; number < count; number++) {
+        const MapLook* look = &looks[number];
+        byteWriteNumber(&section, look->kind, 1);
+        byteWriteNumber(&section, (uint32_t)look->x, 4);
+        byteWriteNumber(&section, (uint32_t)look->y, 4);
+        byteWriteNumber(&section, look->angle, 2);
+        byteWriteNumber(&section, (uint32_t)look->scale, 4);
+    }
+    beginSection(writer, tag, section.size);
+    byteWrite(writer, section.bytes, section.size);
+    writer->failed |= section.failed;
+    byteWriterRelease(&section);
+}
+
 static size_t weightBytes(const GameMap* map) {
     size_t samples = (size_t)map->width * map->weightsPerCell * map->height * map->weightsPerCell;
     return samples * 4 * map->weightLayers;
@@ -236,6 +266,13 @@ static void encodeTerrain(const GameMap* map, const GameDefinitions* definitions
     if (map->weights != NULL) {
         beginSection(writer, "WEIG", weightBytes(map));
         byteWrite(writer, map->weights, weightBytes(map));
+    }
+    if (map->decalCount > 0) {
+        writeLooks(writer, "DECA", map->decalKinds, map->decalKindCount, map->decals,
+                   map->decalCount);
+    }
+    if (map->propCount > 0) {
+        writeLooks(writer, "PROP", map->propKinds, map->propKindCount, map->props, map->propCount);
     }
 }
 
@@ -392,6 +429,37 @@ static bool readWeights(ByteReader* reader, GameMap* map, uint32_t layers) {
     return true;
 }
 
+/* Reads a section of decals or props, refusing kinds the section does not name. */
+static bool readLooks(ByteReader* reader, char (*kinds)[DEFINITIONS_NAME_CAPACITY],
+                      uint32_t* kindCount, MapLook* looks, uint32_t* count, uint32_t capacity) {
+    uint64_t names = byteReadNumber(reader, 4);
+    if (reader->broken || names > MAP_MAX_LOOK_KINDS) {
+        return false;
+    }
+    for (uint32_t kind = 0; kind < names; kind++) {
+        byteReadText(reader, kinds[kind], DEFINITIONS_NAME_CAPACITY);
+    }
+    *kindCount = (uint32_t)names;
+    uint64_t total = byteReadNumber(reader, 4);
+    if (reader->broken || total > capacity) {
+        return false;
+    }
+    for (uint32_t number = 0; number < total; number++) {
+        MapLook* look = &looks[number];
+        uint64_t kind = byteReadNumber(reader, 1);
+        look->x = (Fixed)byteReadNumber(reader, 4);
+        look->y = (Fixed)byteReadNumber(reader, 4);
+        look->angle = (Angle)byteReadNumber(reader, 2);
+        look->scale = (Fixed)byteReadNumber(reader, 4);
+        if (reader->broken || kind >= names || look->scale <= 0) {
+            return false;
+        }
+        look->kind = (uint8_t)kind;
+    }
+    *count = (uint32_t)total;
+    return true;
+}
+
 /* Reads one section of terrain.bin into the map, and skips a section it does not know. */
 static bool readSection(ByteReader* reader, const GameDefinitions* definitions,
                         NameMatches* matches, uint32_t layers, GameMap* map) {
@@ -415,6 +483,12 @@ static bool readSection(ByteReader* reader, const GameDefinitions* definitions,
         valid = readHeights(&section, map);
     } else if (memcmp(tag, "WEIG", 4) == 0) {
         valid = layers > 0 && readWeights(&section, map, layers);
+    } else if (memcmp(tag, "DECA", 4) == 0) {
+        valid = readLooks(&section, map->decalKinds, &map->decalKindCount, map->decals,
+                          &map->decalCount, MAP_MAX_DECALS);
+    } else if (memcmp(tag, "PROP", 4) == 0) {
+        valid = readLooks(&section, map->propKinds, &map->propKindCount, map->props,
+                          &map->propCount, MAP_MAX_PROPS);
     } else {
         return true;
     }

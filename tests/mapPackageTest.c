@@ -75,8 +75,8 @@ static uint8_t* readFile(const char* path, size_t* size) {
 }
 
 /*
- * The crossing gains an area, odd facings and decimals, heights and painted
- * weights, so the package must carry all of them.
+ * The crossing gains an area, odd facings and decimals, heights, painted
+ * weights, decals and props, so the package must carry all of them.
  */
 static void decorate(GameMap* map) {
     map->areas[0] = (MapArea){"pass", 20, 10, 8, 12};
@@ -92,6 +92,41 @@ static void decorate(GameMap* map) {
     for (size_t index = 0; index < size; index++) {
         map->weights[index] = (uint8_t)(index * 7);
     }
+    int32_t road = mapKindOf(map->decalKinds, &map->decalKindCount, "road");
+    int32_t crater = mapKindOf(map->decalKinds, &map->decalKindCount, "crater");
+    CHECK(road == 0 && crater == 1 &&
+          mapKindOf(map->decalKinds, &map->decalKindCount, "road") == 0);
+    map->decals[0] = (MapLook){(uint8_t)road, 16384, 5 * FIXED_ONE, 7 * FIXED_ONE, FIXED_ONE};
+    map->decals[1] = (MapLook){(uint8_t)crater, 3, FIXED_ONE / 3, -1, FIXED_ONE * 3 / 2};
+    map->decalCount = 2;
+    int32_t rock = mapKindOf(map->propKinds, &map->propKindCount, "rock");
+    map->props[0] = (MapLook){(uint8_t)rock, 40000, 30 * FIXED_ONE, 2 * FIXED_ONE, FIXED_ONE / 2};
+    map->propCount = 1;
+}
+
+/* Compares looks field by field, since the padding inside them holds no value. */
+static bool sameLooks(const MapLook* first, const MapLook* second, uint32_t count) {
+    for (uint32_t number = 0; number < count; number++) {
+        const MapLook* one = &first[number];
+        const MapLook* other = &second[number];
+        if (one->kind != other->kind || one->angle != other->angle || one->x != other->x ||
+            one->y != other->y || one->scale != other->scale) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The decals and props come back with their kinds' names, in their order. */
+static void checkSameLooks(const GameMap* first, const GameMap* second) {
+    CHECK(first->decalKindCount == second->decalKindCount &&
+          memcmp(first->decalKinds, second->decalKinds, sizeof first->decalKinds) == 0);
+    CHECK(first->decalCount == second->decalCount &&
+          sameLooks(first->decals, second->decals, first->decalCount));
+    CHECK(first->propKindCount == second->propKindCount &&
+          strcmp(second->propKinds[0], "rock") == 0);
+    CHECK(first->propCount == second->propCount &&
+          sameLooks(first->props, second->props, first->propCount));
 }
 
 static void testRoundTrip(const GameDefinitions* definitions) {
@@ -104,6 +139,7 @@ static void testRoundTrip(const GameDefinitions* definitions) {
     GameMap loaded;
     loadPackage(PACKAGE, definitions, &loaded);
     checkSameMap(&original, &loaded);
+    checkSameLooks(&original, &loaded);
     CHECK(loaded.weights != NULL && loaded.weightLayers == 1);
     CHECK(memcmp(loaded.weights, original.weights, (size_t)48 * 4 * 32 * 4 * 4) == 0);
     char* mission = mapPackageReadFile(PACKAGE, "mission.lua");
