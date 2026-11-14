@@ -54,6 +54,11 @@ table.
 The fourth section holds the state of the interface, such as the camera
 position, the selection and the control groups.
 
+The engine also writes the commands that wait in the queue for a later
+tick and, with the computer opponent, the state of each opponent, each in
+a section of its own. The sections are described in
+`fifthMilestoneFirstPart.md`.
+
 Every section has its own version number. When a game saved with an
 older version of the engine is loaded, its sections are upgraded, so
 old saved games keep working. Autosaves use the same format.

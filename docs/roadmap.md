@@ -207,12 +207,30 @@ in a milestone:
   scripts and a single-channel glyph atlas.
 - An end screen for missions beyond the banner.
 
-## Later milestones
+## The fifth milestone
 
 The fifth milestone adds the computer opponent in Lua, saved games, audio
-and video. Saved games will write the mission section that the second part
-of the fourth milestone already provides. A map editor and multiplayer
-follow after that.
+and video. It is split into two parts: the first builds saved games and the
+computer opponent, and the second audio and cinematic video.
+
+### Status
+
+Saved games, the first half of the first part, are complete. A game is
+saved into a `.phs` file of checked, versioned sections: the header, the
+simulation with its half-done route searches, the queued commands, the
+mission and the interface. A loaded game continues exactly like the game
+that was saved, which the tests check tick by tick on the test map, on a
+large busy map and in the test mission. `--load` and `--save` work from the
+command line, F5 and F9 save and load quickly in the window, and the game
+saves itself every five minutes into three autosaves in the player's
+folder. The choices, the measurements and the postponed parts are
+described in `docs/decisions/fifthMilestoneFirstPart.md`.
+
+The computer opponent comes next.
+
+## Later milestones
+
+A map editor and multiplayer follow the fifth milestone.
 
 ## Platforms
 

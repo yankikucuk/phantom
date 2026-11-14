@@ -38,8 +38,10 @@ window from which the player builds. Its second part added Lua missions,
 which run sandboxed and deterministic inside the simulation, react to
 events, ask about the world, act on it and keep a state that can be saved,
 together with text in real fonts, primary factories and buildings that
-stop without power. The planned order of work is described in
-`docs/roadmap.md`.
+stop without power. The fifth milestone has begun with saved games: a
+game, a mission included, can be saved into a `.phs` file and continued
+exactly where it stood, from the command line, with F5 and F9, or from the
+autosaves. The planned order of work is described in `docs/roadmap.md`.
 
 ## Requirements
 
@@ -142,6 +144,19 @@ to a loss, plays the win twice to identical hashes, records it and plays
 the replay back, and restores a mission halfway through from its saved
 section, which must then continue exactly like the original.
 
+The world state test saves the scripted game's simulation after every tick,
+restores it into a second world and requires the same bytes and the same
+cluster map, continues a dozen restored worlds to the end of the script on
+the reference run's hashes, and feeds damaged and truncated sections to
+the restore, which must refuse them or run on without harm. The large
+world state test does the same on a map of 256 by 256 cells whose route
+searches and flow fields are caught half done. The saved game test saves
+the scripted game with orders waiting in the queue and the test mission
+with its timers running into `.phs` files, loads them as `--load` does and
+requires the same hashes to the end and the same outcome; the save file
+and interface state tests cover the file's sections, checksums and
+refusals and the interface's section.
+
 The test `floatCheck` fails if any file in `src/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
 the shaders no longer match their sources. Some tests read the test game,
@@ -201,6 +216,8 @@ drawn at the refresh rate of the display, between the last two ticks.
 | Right click on the ground with a factory selected | Sets the factory's rally point |
 | Right click on a red unit | Attacks it, shown by a red marker |
 | Arrow keys, or the mouse at the window's edge | Scroll the view |
+| F5 | Saves the game into the quick save |
+| F9 | Loads the quick save |
 
 Selected units show a white frame and a health bar, and damaged units
 always show their health bar. Harvesters show their load in an orange bar,
@@ -239,7 +256,7 @@ giving orders work the same way in both views.
 | Option | Meaning |
 |---|---|
 | `--headless` | Runs the game without a window and prints the final state hash |
-| `--ticks count` | Stops after this many ticks; a headless run without a replay defaults to 600 |
+| `--ticks count` | Stops when the game reaches this tick; a headless run without a replay defaults to 600 ticks after its start |
 | `--seed number` | Sets the seed of the simulation's random numbers, which defaults to 1 |
 | `--game folder` | Loads the game from this folder, which defaults to `games/proving` |
 | `--map name` | Plays the map in the game's `maps` folder with this name, which defaults to `crossing` |
@@ -247,6 +264,8 @@ giving orders work the same way in both views.
 | `--view front` or `--view isometric` | Shows the game in this view instead of the one its `game.lua` chooses |
 | `--record file.phr` | Records the game into a replay file |
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
+| `--load file.phs` | Continues a saved game, which brings its own map, mission and seed |
+| `--save file.phs` | With `--headless`, saves the game it ends with |
 | `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map and the sidebar |
 
 For example, `phantom --headless --ticks 600` prints a line such as
@@ -257,6 +276,29 @@ the state after ten seconds as a picture. A game recorded with
 `phantom --replay game.phr`. A playback prints whether every stored
 hash matched, and `phantom --headless --replay game.phr` does the same
 without a window and fails when the replay was not reproduced.
+
+## Saved games
+
+A saved game holds everything needed to continue exactly where the game
+stood: the simulation with its route searches, the commands that wait for
+their tick, the mission's state and the camera and selection. The game
+continues as if it had never stopped, so a game saved and loaded ends with
+the same state hash as one played straight through:
+
+```sh
+phantom --headless --ticks 300 --save half.phs
+phantom --headless --load half.phs --ticks 600   # the same hash as --ticks 600 alone
+```
+
+In the window, F5 writes the quick save and F9 loads it, and the game saves
+itself after every five minutes of play into `autosave1.phs` to
+`autosave3.phs` in turn. These files lie in the player's own folder for the
+game, which SDL chooses per system: on macOS it is
+`~/Library/Application Support/Phantom/Proving Ground/`. A saved game
+written with other definitions, another version of its map or its mission,
+or by a newer engine is refused with a message, and so is a damaged file.
+A loaded game cannot be recorded as a replay yet, and a replay cannot be
+saved.
 
 ## Playing the test mission
 
@@ -378,6 +420,7 @@ The decisions below are listed in the order in which they were made.
 18. [Decisions of the second part of the third milestone](docs/decisions/thirdMilestoneSecondPart.md)
 19. [Decisions of the first part of the fourth milestone](docs/decisions/fourthMilestoneFirstPart.md)
 20. [Decisions of the second part of the fourth milestone](docs/decisions/fourthMilestoneSecondPart.md)
+21. [Decisions of the first part of the fifth milestone](docs/decisions/fifthMilestoneFirstPart.md)
 
 ## Layout
 
@@ -390,7 +433,8 @@ The decisions below are listed in the order in which they were made.
 | `src/data` | The loaders of game definitions, maps, terrain sets and sprite frame indexes, and the generated material weights |
 | `src/simulation` | The deterministic game simulation with its entities, systems, commands and route finding, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
-| `src/match` | A running game, which ties the definitions, the map, the world and the replays together |
+| `src/save` | Writing and reading saved game files and their checked sections |
+| `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
