@@ -71,6 +71,12 @@ add_library(phantomReplay STATIC
     replay/replay.c)
 target_link_libraries(phantomReplay PUBLIC phantomSimulation PRIVATE phantomWarnings)
 
+# Saved game files, which store the sections that the other layers write.
+add_library(phantomSave STATIC
+    save/saveFile.c)
+target_link_libraries(phantomSave PUBLIC phantomCore PRIVATE phantomWarnings)
+target_compile_definitions(phantomSave PRIVATE PHANTOM_ENGINE_VERSION="${PROJECT_VERSION}")
+
 # A match ties the definitions, the map, the world, the mission and the
 # replays together.
 add_library(phantomMatch STATIC
