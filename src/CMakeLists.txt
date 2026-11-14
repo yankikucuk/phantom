@@ -44,6 +44,7 @@ add_library(phantomData STATIC
     data/definitionsLoader.c
     data/loader.c
     data/mapLoader.c
+    data/spriteIndex.c
     data/terrainSet.c
     data/terrainWeights.c)
 target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE phantomWarnings)
@@ -87,7 +88,8 @@ add_library(phantomRender STATIC
     render/atlas.c
     render/camera.c
     render/renderer.c
-    render/spriteBatch.c)
+    render/spriteBatch.c
+    render/spriteSheet.c)
 target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData PRIVATE phantomWarnings)
 
 add_library(phantomInterface STATIC
@@ -100,3 +102,18 @@ endif()
 
 add_executable(phantom main.c)
 target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomWarnings)
+
+# The art pipeline turns the models of a game into sprites: it reads the
+# render recipes, keeps the render cache, packs atlases and writes the
+# frame index. The program phantomArt drives Blender and the packer; the
+# engine itself never links this library.
+add_library(phantomArt STATIC
+    art/packer.c
+    art/recipe.c
+    art/renderCache.c
+    art/spritePackage.c)
+target_link_libraries(phantomArt PUBLIC phantomData phantomPlatform PRIVATE phantomWarnings)
+
+add_executable(phantomArtTool art/artTool.c)
+set_target_properties(phantomArtTool PROPERTIES OUTPUT_NAME phantomArt)
+target_link_libraries(phantomArtTool PRIVATE phantomArt phantomWarnings)
