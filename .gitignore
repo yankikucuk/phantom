@@ -6,3 +6,8 @@ build/
 # repository until it does (docs/decisions/thirdMilestoneSecondPart.md).
 games/*/sprites/*/normalPage*.png
 games/*/sprites/*/emissivePage*.png
+
+# The packaging tool writes a game's Opus files from its sound masters into
+# packed/. They are made again from the masters at release, so they stay
+# out of the repository (docs/decisions/fifthMilestoneSecondPart.md).
+games/*/packed/

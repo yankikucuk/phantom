@@ -120,19 +120,34 @@ add_library(phantomPlatform STATIC
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 
-# The audio layer decodes sounds, streams music, mixes them and plays the
-# sounds of a game's events through the platform's audio output. It uses
-# floating point freely, because it lies outside the simulation.
-add_library(phantomAudio STATIC
-    audio/gameAudio.c
+# The sound library decodes sounds, streams music and mixes them, and the
+# audio layer plays the sounds of a game's events through the platform's
+# audio output. The packaging tool needs only the first, so it stays free of
+# SDL. Both use floating point freely, because they lie outside the
+# simulation.
+add_library(phantomSound STATIC
     audio/mixer.c
     audio/musicStream.c
     audio/sound.c)
-target_link_libraries(phantomAudio PUBLIC phantomData phantomPlatform drAudio opusfile
-    PRIVATE phantomWarnings)
+target_include_directories(phantomSound PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(phantomSound PUBLIC drAudio opusfile PRIVATE phantomWarnings)
 if(UNIX AND NOT APPLE)
-    target_link_libraries(phantomAudio PUBLIC m)
+    target_link_libraries(phantomSound PUBLIC m)
 endif()
+
+add_library(phantomAudio STATIC
+    audio/gameAudio.c)
+target_link_libraries(phantomAudio PUBLIC phantomSound phantomData phantomPlatform
+    PRIVATE phantomWarnings)
+
+# The packaging tool turns a game's FLAC and WAV masters into the Opus files
+# of a released game, as audio.md decides.
+add_library(phantomPack STATIC
+    pack/soundPacking.c)
+target_link_libraries(phantomPack PUBLIC phantomSound phantomCore opusenc PRIVATE phantomWarnings)
+add_executable(phantomPackTool pack/packTool.c)
+set_target_properties(phantomPackTool PROPERTIES OUTPUT_NAME phantomPack)
+target_link_libraries(phantomPackTool PRIVATE phantomPack phantomWarnings)
 
 # The renderer draws the snapshots on the graphics card through the camera,
 # and the interface layer turns the local player's input into commands.

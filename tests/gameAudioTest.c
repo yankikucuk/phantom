@@ -10,12 +10,12 @@
 #include "audio/gameAudio.h"
 #include "check.h"
 #include "scriptedGame.h"
+#include "testFiles.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 enum {
     /* One tick of the test game lasts this many frames at 48 kHz. */
@@ -123,7 +123,7 @@ static void writeText(const char* path, const char* text) {
 static void expectAudioRefusal(const GameDefinitions* definitions, const char* text,
                                const char* reason) {
     const char* folder = PHANTOM_TEST_OUTPUT "/audioGame";
-    mkdir(folder, 0755);
+    makeTestFolder(folder);
     writeText(PHANTOM_TEST_OUTPUT "/audioGame/audio.lua", text);
     AudioDefinitions* audio = malloc(sizeof *audio);
     CHECK(audio != NULL);
