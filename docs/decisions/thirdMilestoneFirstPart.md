@@ -224,7 +224,7 @@ preset; other machines will differ.
 
 | Measurement | Result |
 |---|---|
-| Crowd test, 524 units on the crossing | 0.52 ms per tick on average, 1.07 ms at most |
+| Crowd test, 524 units on the crossing | 0.52 to 0.54 ms per tick on average, 1.1 ms at most |
 | Group test, 100 units through a gap while it narrows | all arrive after 632 ticks |
 | Building the clusters of 512 by 512 cells, two classes | 113 to 130 ms |
 | 100 random routes on that map, plain A* | 14157 nodes and 1.4 ms per route |
