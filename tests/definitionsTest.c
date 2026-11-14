@@ -169,6 +169,56 @@ static void testHashIsStable(void) {
     CHECK(definitionsHash(&first) != definitionsHash(&second));
 }
 
+/*
+ * Units inherit from their bases: tables of named fields merge field by
+ * field, lists replace the base's whole, and the abstract template is no
+ * unit of the game.
+ */
+static void testInheritance(void) {
+    static GameDefinitions definitions;
+    char error[256];
+    bool loaded =
+        definitionsLoad(PHANTOM_FIXTURE_FOLDER "/inherited", &definitions, error, sizeof error);
+    if (!loaded) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(loaded);
+    CHECK(definitionsFindEntityType(&definitions, "soldier") < 0);
+    int32_t archer = definitionsFindEntityType(&definitions, "archer");
+    int32_t scout = definitionsFindEntityType(&definitions, "scoutArcher");
+    CHECK(archer >= 0 && scout >= 0);
+    const EntityDefinition* archerType = &definitions.entityTypes[archer];
+    const EntityDefinition* scoutType = &definitions.entityTypes[scout];
+    CHECK(archerType->weapon.damage == 7 * FIXED_ONE && archerType->weapon.range == 2 * FIXED_ONE);
+    CHECK(archerType->health.maximum == 50 * FIXED_ONE && archerType->radius > 0);
+    CHECK(scoutType->weapon.damage == 7 * FIXED_ONE && scoutType->weapon.range == 4 * FIXED_ONE);
+    /* The scout's cost merges with the archer's, and its producers replace the archer's. */
+    CHECK(scoutType->build.cost[0] == 10 && scoutType->build.cost[1] == 5);
+    int32_t camp = definitionsFindEntityType(&definitions, "camp");
+    int32_t hut = definitionsFindEntityType(&definitions, "hut");
+    CHECK(camp >= 0 && hut >= 0);
+    CHECK(scoutType->build.producers == (EntityTypeSet)1 << camp);
+    CHECK(archerType->build.producers == (EntityTypeSet)1 << hut);
+
+    static const struct {
+        const char* game;
+        const char* reason;
+    } refusals[] = {
+        {"/inheritanceCycle", "lead back"},
+        {"/inheritanceMissing", "does not exist"},
+        {"/inheritanceAcross", "one of the buildings"},
+    };
+    for (size_t index = 0; index < sizeof refusals / sizeof refusals[0]; index++) {
+        char folder[512];
+        snprintf(folder, sizeof folder, "%s%s", PHANTOM_FIXTURE_FOLDER, refusals[index].game);
+        CHECK(!definitionsLoad(folder, &definitions, error, sizeof error));
+        if (strstr(error, refusals[index].reason) == NULL) {
+            fprintf(stderr, "expected \"%s\", got \"%s\"\n", refusals[index].reason, error);
+        }
+        CHECK(strstr(error, refusals[index].reason) != NULL);
+    }
+}
+
 static void testBrokenGameIsRejected(void) {
     GameDefinitions definitions;
     char error[256];
@@ -190,6 +240,7 @@ int main(void) {
     testUnitConversion();
     testEconomy();
     testHashIsStable();
+    testInheritance();
     testBrokenGameIsRejected();
     return EXIT_SUCCESS;
 }

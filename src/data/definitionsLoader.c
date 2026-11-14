@@ -434,8 +434,107 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
     return valid;
 }
 
+/*
+ * Resolves the inheritance of the units and buildings, in Lua before they
+ * are read, as decision 47 settled. A definition with base = "name"
+ * starts as a copy of the definition of that name in the same list and
+ * overrides what it gives itself: tables of named fields, such as the
+ * weapon or the cost, are merged field by field, while lists, such as the
+ * producers, replace the parent's whole. Definitions marked abstract = true
+ * are templates for others and leave the list. A missing parent, a parent
+ * of the other list and a cycle of parents are refused. Merging gives the
+ * same tables in any order of traversal, so the result is deterministic.
+ */
+static const char INHERITANCE_SOURCE[] =
+    "local function isList(value)\n"
+    "    return type(value) == 'table' and #value > 0\n"
+    "end\n"
+    "local function copy(value)\n"
+    "    if type(value) ~= 'table' then return value end\n"
+    "    local result = {}\n"
+    "    for key, inner in pairs(value) do result[key] = copy(inner) end\n"
+    "    return result\n"
+    "end\n"
+    "local function merge(parent, child)\n"
+    "    local result = copy(parent)\n"
+    "    for key, value in pairs(child) do\n"
+    "        local inherited = result[key]\n"
+    "        if type(value) == 'table' and type(inherited) == 'table'\n"
+    "                and not isList(value) and not isList(inherited) then\n"
+    "            result[key] = merge(inherited, value)\n"
+    "        else\n"
+    "            result[key] = copy(value)\n"
+    "        end\n"
+    "    end\n"
+    "    return result\n"
+    "end\n"
+    "local function namesOf(list)\n"
+    "    local names = {}\n"
+    "    for _, definition in ipairs(list or {}) do\n"
+    "        if type(definition) == 'table' and type(definition.name) == 'string' then\n"
+    "            names[definition.name] = definition\n"
+    "        end\n"
+    "    end\n"
+    "    return names\n"
+    "end\n"
+    "local function resolveList(listName, otherName)\n"
+    "    local list = _ENV[listName]\n"
+    "    if type(list) ~= 'table' then return end\n"
+    "    local names = namesOf(list)\n"
+    "    local others = namesOf(_ENV[otherName])\n"
+    "    local resolved = {}\n"
+    "    local resolving = {}\n"
+    "    local function resolve(definition)\n"
+    "        local name = definition.name\n"
+    "        if resolved[name] then return resolved[name] end\n"
+    "        if resolving[name] then\n"
+    "            error(listName .. ': the bases of ' .. name .. ' lead back to it', 0)\n"
+    "        end\n"
+    "        local result = definition\n"
+    "        local base = definition.base\n"
+    "        if base ~= nil then\n"
+    "            local parent = names[base]\n"
+    "            if parent == nil and others[base] ~= nil then\n"
+    "                error(listName .. ': ' .. name .. ' cannot be based on ' .. base ..\n"
+    "                      ', which is one of the ' .. otherName, 0)\n"
+    "            elseif parent == nil then\n"
+    "                error(listName .. ': the base ' .. tostring(base) .. ' of ' .. name ..\n"
+    "                      ' does not exist', 0)\n"
+    "            end\n"
+    "            resolving[name] = true\n"
+    "            local child = copy(definition)\n"
+    "            child.abstract = nil\n"
+    "            result = merge(resolve(parent), child)\n"
+    "            resolving[name] = nil\n"
+    "        end\n"
+    "        result = copy(result)\n"
+    "        result.base = nil\n"
+    "        result.abstract = definition.abstract\n"
+    "        resolved[name] = result\n"
+    "        return result\n"
+    "    end\n"
+    "    local kept = {}\n"
+    "    for _, definition in ipairs(list) do\n"
+    "        if type(definition) == 'table' and type(definition.name) == 'string' then\n"
+    "            local result = resolve(definition)\n"
+    "            if not result.abstract then\n"
+    "                result.abstract = nil\n"
+    "                kept[#kept + 1] = result\n"
+    "            end\n"
+    "        else\n"
+    "            kept[#kept + 1] = definition\n"
+    "        end\n"
+    "    end\n"
+    "    _ENV[listName] = kept\n"
+    "end\n"
+    "resolveList('units', 'buildings')\n"
+    "resolveList('buildings', 'units')\n";
+
 /* Reads the entity types: the units first and the buildings after them. */
 static bool readEntityTypes(Loader* loader, GameDefinitions* definitions) {
+    if (!loaderRunText(loader, "=inheritance", INHERITANCE_SOURCE)) {
+        return false;
+    }
     bool valid = readList(loader, definitions, "units", DEFINITIONS_MAX_ENTITY_TYPES,
                           &definitions->entityTypeCount, definitions->entityTypes,
                           sizeof(EntityDefinition), readEntityElement);

@@ -62,7 +62,8 @@ These parts were postponed and are not yet scheduled in a milestone:
   exists, and their cell layer is written as text. (Done in the sixth
   milestone.)
 - The inheritance of definitions, where one definition builds on
-  another.
+  another. (Done after the first part of the seventh milestone; see
+  `docs/decisions/gameDefinitions.md`.)
 - The sight system and the fog of war. The sight component is already
   loaded.
 - Projectiles. Weapons hit their target at once.

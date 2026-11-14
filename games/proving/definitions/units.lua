@@ -12,6 +12,11 @@
 -- seconds it takes to produce at full speed, which buildings produce it
 -- and which buildings its owner must have first. The label names the unit
 -- on the buttons of the sidebar.
+--
+-- A unit with base = "name" starts as a copy of that unit and changes
+-- what it gives itself: tables such as movement are merged field by
+-- field, while lists such as producedBy replace the base's whole. A unit
+-- marked abstract = true is only a template for others.
 units = {
     {
         name = "rifleman",
@@ -25,51 +30,51 @@ units = {
         build = { cost = { ore = 100 }, time = 4, producedBy = { "barracks" } },
     },
     {
+        -- The template of the vehicles: what they share and what most of
+        -- them have. It is abstract, so it is no unit of the game itself;
+        -- each vehicle names it as its base and gives what differs.
+        name = "vehicle",
+        abstract = true,
+        radius = 0.5,
+        movement = { class = "tracked", turnRate = 120 },
+        sight = { range = 7 },
+        build = { producedBy = { "vehicleFactory" } },
+    },
+    {
         name = "scout",
+        base = "vehicle",
         label = "Scout",
         radius = 0.45,
         placeholder = "body",
         health = { maximum = 150 },
         movement = { class = "wheeled", speed = 3.5, turnRate = 240 },
         weapon = { range = 4, damage = 10, cooldown = 0.8 },
-        sight = { range = 7 },
-        build = { cost = { ore = 400 }, time = 8, producedBy = { "vehicleFactory" } },
+        build = { cost = { ore = 400 }, time = 8 },
     },
     {
         -- The tank aims with its turret, so its hull keeps its course.
         name = "tank",
+        base = "vehicle",
         label = "Tank",
-        radius = 0.5,
         sprite = "tank",
         health = { maximum = 300 },
-        movement = { class = "tracked", speed = 2, turnRate = 120 },
+        movement = { speed = 2 },
         turret = { turnRate = 150 },
         weapon = { range = 5, damage = 25, cooldown = 2 },
-        sight = { range = 7 },
-        build = {
-            cost = { ore = 800 },
-            time = 12,
-            producedBy = { "vehicleFactory" },
-            requires = { "barracks" },
-        },
+        build = { cost = { ore = 800 }, time = 12, requires = { "barracks" } },
     },
     {
         -- The harvester gathers ore from the fields, carries up to its
         -- capacity and unloads at the nearest refinery of its owner. The
         -- rates are units of ore per second.
         name = "harvester",
+        base = "vehicle",
         label = "Harvester",
-        radius = 0.5,
         placeholder = "body",
         health = { maximum = 450 },
-        movement = { class = "tracked", speed = 1.6, turnRate = 120 },
+        movement = { speed = 1.6 },
         harvester = { resource = "ore", capacity = 500, gatherRate = 50, unloadRate = 250 },
         sight = { range = 5 },
-        build = {
-            cost = { ore = 1200 },
-            time = 15,
-            producedBy = { "vehicleFactory" },
-            requires = { "refinery" },
-        },
+        build = { cost = { ore = 1200 }, time = 15, requires = { "refinery" } },
     },
 }
