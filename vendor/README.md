@@ -264,3 +264,25 @@ library by `vendor/nestegg/CMakeLists.txt`, which belongs to Phantom.
 
 The copy holds `src/nestegg.c`, `include/nestegg/nestegg.h`, `LICENSE`,
 `AUTHORS` and `README.md`, unchanged.
+
+## miniz 3.1.2
+
+miniz reads and writes the zip packages of maps and missions, `.phx`, with
+deflate compression, as `docs/decisions/fileFormats.md` decides; the
+compression of a package's `terrain.bin` is the zip's own. It is built from
+its single source file by `vendor/miniz/CMakeLists.txt`, which belongs to
+Phantom, with `MINIZ_NO_TIME`, so packages carry no file times and the same
+map always gives the same bytes.
+
+| Item | Value |
+|---|---|
+| Version | 3.1.2, tag `3.1.2`, commit `77d0dce8627735138c51770d1799a1ef48f2117d` of <https://github.com/richgel999/miniz> |
+| Archive | <https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip> |
+| SHA-256 of the archive | `f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a` |
+| SHA-256 of `miniz.c` | `e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30` |
+| SHA-256 of `miniz.h` | `b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f` |
+| Licence | MIT licence, see `miniz/LICENSE` |
+
+The checksum of the archive matches the digest that GitHub publishes for the
+release asset. The copy holds `miniz.c`, `miniz.h`, `LICENSE` and
+`readme.md` of the release, unchanged.
