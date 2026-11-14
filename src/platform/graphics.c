@@ -340,9 +340,12 @@ static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
     uint32_t* indices = malloc(sizeof(uint32_t) * terrain->indexCount);
     bool built = corners != NULL && indices != NULL;
     for (uint32_t corner = 0; built && corner < cornerCount; corner++) {
-        corners[corner * 3] = (float)(corner % columns);
-        corners[corner * 3 + 1] = (float)(corner / columns);
-        corners[corner * 3 + 2] = info->cornerHeights[corner];
+        uint32_t column = corner % columns;
+        uint32_t row = corner / columns;
+        float* position = corners + (size_t)corner * 3;
+        position[0] = (float)column;
+        position[1] = (float)row;
+        position[2] = info->cornerHeights[corner];
     }
     for (uint32_t cell = 0; built && cell < info->width * info->height; cell++) {
         uint32_t southWest = (cell / info->width) * columns + cell % info->width;
@@ -554,8 +557,9 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
     if (target != NULL) {
         SDL_GPUColorTargetInfo targetInfo = {
             .texture = target,
-            .clear_color = {frame->clearColor[0] / 255.0F, frame->clearColor[1] / 255.0F,
-                            frame->clearColor[2] / 255.0F, 1.0F},
+            .clear_color = {(float)frame->clearColor[0] / 255.0F,
+                            (float)frame->clearColor[1] / 255.0F,
+                            (float)frame->clearColor[2] / 255.0F, 1.0F},
             .load_op = SDL_GPU_LOADOP_CLEAR,
             .store_op = SDL_GPU_STOREOP_STORE,
         };

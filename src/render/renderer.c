@@ -207,8 +207,8 @@ static void projectRectangle(const Camera* camera, float x, float y, float along
 static void encloseEntity(const Camera* camera, DrawnEntity* entity) {
     if (entity->type->components & COMPONENT_BUILDING) {
         ScreenPoint corners[4];
-        projectRectangle(camera, entity->x, entity->y, entity->type->building.width / 2.0F, 0.0F,
-                         0.0F, entity->type->building.height / 2.0F, corners);
+        projectRectangle(camera, entity->x, entity->y, (float)entity->type->building.width / 2.0F,
+                         0.0F, 0.0F, (float)entity->type->building.height / 2.0F, corners);
         entity->left = entity->right = corners[0].x;
         entity->top = entity->bottom = corners[0].y;
         for (int corner = 1; corner < 4; corner++) {
@@ -279,8 +279,8 @@ static void placeEntities(Renderer* renderer, const Camera* camera, const Render
 static void drawBuilding(Renderer* renderer, const Camera* camera, const DrawnEntity* entity,
                          Color owner) {
     const Atlas* atlas = &renderer->atlas;
-    float halfWidth = entity->type->building.width / 2.0F;
-    float halfHeight = entity->type->building.height / 2.0F;
+    float halfWidth = (float)entity->type->building.width / 2.0F;
+    float halfHeight = (float)entity->type->building.height / 2.0F;
     float edge = 2.0F / camera->pixelsPerCell;
     ScreenPoint corners[4];
     projectRectangle(camera, entity->x, entity->y, halfWidth, 0.0F, 0.0F, halfHeight, corners);

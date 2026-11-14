@@ -78,8 +78,8 @@ static bool isUnderPoint(const Camera* camera, const InterfaceView* view, const 
         float x = 0.0F;
         float y = 0.0F;
         cameraPickGround(camera, point, &x, &y);
-        return fabsf(x - fixedToFloat(entity->position.x)) <= type->building.width / 2.0F &&
-               fabsf(y - fixedToFloat(entity->position.y)) <= type->building.height / 2.0F;
+        return fabsf(x - fixedToFloat(entity->position.x)) <= (float)type->building.width / 2.0F &&
+               fabsf(y - fixedToFloat(entity->position.y)) <= (float)type->building.height / 2.0F;
     }
     ScreenPoint centre = screenPosition(camera, entity);
     float radius = fmaxf(fixedToFloat(type->radius) * camera->pixelsPerCell, SMALLEST_HIT_RADIUS);

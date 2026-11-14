@@ -29,8 +29,10 @@ static Camera makeCamera(ViewProjection projection) {
 static void testPickingFindsDrawnPoints(ViewProjection projection) {
     Camera camera = makeCamera(projection);
     cameraScroll(&camera, 37.0F, -21.0F);
-    for (float y = 0.25F; y < 32.0F; y += 1.5F) {
-        for (float x = 0.25F; x < 48.0F; x += 1.75F) {
+    for (int row = 0; row < 21; row++) {
+        for (int column = 0; column < 27; column++) {
+            float x = 0.25F + 1.75F * (float)column;
+            float y = 0.25F + 1.5F * (float)row;
             float pickedX = 0.0F;
             float pickedY = 0.0F;
             CHECK(
