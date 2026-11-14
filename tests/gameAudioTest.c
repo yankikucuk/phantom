@@ -16,12 +16,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum {
     /* One tick of the test game lasts this many frames at 48 kHz. */
     FRAMES_PER_TICK = SOUND_RATE / 30,
     BATTLE_TICKS = 900,
 };
+
+static double secondsNow(void) {
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+}
 
 static float peakOf(const float* frames, uint32_t count) {
     float peak = 0.0F;
@@ -62,6 +69,7 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
     Listener listener = {24.0F, 16.0F, 30.0F};
     gameAudioListen(audio, &listener);
     uint32_t sequence = 0;
+    double mixing = 0.0;
     while (match->world.tick < BATTLE_TICKS) {
         queueScriptedOrders(match, &sequence);
         matchStep(match);
@@ -72,9 +80,12 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
         gameAudioHandleTick(audio, snapshot);
         uint32_t playing = gameAudioMixer(audio)->voiceCount;
         busiest = playing > busiest ? playing : busiest;
+        double start = secondsNow();
         gameAudioRender(audio, frames, FRAMES_PER_TICK);
+        mixing += secondsNow() - start;
     }
-    printf("shots %u, most sounds playing at once %u\n", shots, busiest);
+    printf("shots %u, most sounds playing at once %u, mixing %.2f ms per second of sound\n", shots,
+           busiest, 1000.0 * mixing / ((double)BATTLE_TICKS / 30.0));
     CHECK(shots > 0 && busiest >= 3);
 }
 

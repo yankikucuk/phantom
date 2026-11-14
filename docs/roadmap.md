@@ -238,7 +238,20 @@ defends and attacks in waves at three levels of difficulty, and its state
 is kept in saved games. `--opponent` chooses opponents on the command
 line.
 
-The second part, audio and cinematic video, comes next.
+The second part adds audio and cinematic video, audio first. The audio is
+complete. libopus, libogg, opusfile, libopusenc, dr_flac and dr_wav are
+vendored. The simulation reports shots, produced units and buildings ready
+to place as events, and the audio plays the sounds that a game's
+`audio.lua` names for them, the answers of units to the interface and the
+music, mixed at 48 kHz on the main thread, at most 32 sounds heard by
+priority and distance, panned and faded by the view. The volumes come from
+`settings.lua` in the player's folder. Missions play sounds and choose
+their music, which saved games keep, and the packaging tool `phantomPack`
+encodes changed masters into Opus for release. The choices, the
+measurements and the postponed parts are described in
+`docs/decisions/fifthMilestoneSecondPart.md`.
+
+The cinematic video comes next.
 
 ## Later milestones
 

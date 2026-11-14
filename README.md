@@ -43,7 +43,11 @@ game, a mission included, can be saved into a `.phs` file and continued
 exactly where it stood, from the command line, with F5 and F9, or from the
 autosaves. Computer opponents written in Lua play any player of a map,
 with three levels of difficulty, and two of them can play each other. The
-planned order of work is described in `docs/roadmap.md`.
+second part of the fifth milestone has given the games sound: shots,
+deaths, buildings, the answers of units and music, mixed at 48 kHz and
+placed in stereo, from FLAC masters during development and from Opus in
+released games. The planned order of work is described in
+`docs/roadmap.md`.
 
 ## Requirements
 
@@ -159,6 +163,30 @@ requires the same hashes to the end and the same outcome; the save file
 and interface state tests cover the file's sections, checksums and
 refusals and the interface's section.
 
+The world queries test asks the opponent's C helpers where buildings fit,
+which field is nearest, how strong the enemy stands around a cell and how
+long a route is. The opponent test runs small scripts against the test
+map and covers every question and order of the opponent's Lua interface,
+the cadence of its thoughts, the limit of commands per thought, failing and
+endless scripts and the round trip of `opponent.state`. The opponent run
+test lets two standard opponents play each other for five minutes, which
+must build bases, train armies and destroy units, plays the game again to
+the same hashes, plays its replay back without any opponent, continues it
+from saves to the same hashes, and lets one opponent attack a player who
+does nothing.
+
+The audio test decodes FLAC, WAV at another rate and Opus made by
+libopusenc, streams and loops music, and checks the mixer's panning,
+fading, volumes, limit of audible sounds, merging of repeated sounds and
+giving way. The game audio test decodes every sound of the proving ground,
+listens to the scripted battle, whose shots and deaths must start sounds,
+plays the units' answers through the interface's cues, and refuses
+malformed `audio.lua` and `settings.lua` files. The sound packing test packs
+a small game folder, skips unchanged masters, encodes a changed one again
+and plays the Opus file once the master is gone. The production test checks
+the new events, and the mission test the mission's sounds and music and the
+upgrade of a mission section of the first version.
+
 The test `floatCheck` fails if any file in `src/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
 the shaders no longer match their sources. Some tests read the test game,
@@ -220,6 +248,10 @@ drawn at the refresh rate of the display, between the last two ticks.
 | Arrow keys, or the mouse at the window's edge | Scroll the view |
 | F5 | Saves the game into the quick save |
 | F9 | Loads the quick save |
+
+Units answer with a short sound when they are selected or given an order,
+the sidebar clicks, and a refusal buzzes, for example when a building does
+not fit where it is placed.
 
 Selected units show a white frame and a health bar, and damaged units
 always show their health bar. Harvesters show their load in an orange bar,
@@ -302,6 +334,34 @@ written with other definitions, another version of its map or its mission,
 or by a newer engine is refused with a message, and so is a damaged file.
 A loaded game cannot be recorded as a replay yet, and a replay cannot be
 saved.
+
+## Sound
+
+The audio plays the sounds that a game's `audio.lua` names: shots, deaths
+and placed buildings where they happen, the answers of units, the
+announcements of finished production and the music. The proving ground's
+sounds and music are synthesized by `tools/audio/makeTestSounds.py`, which
+writes them as FLAC masters into `games/proving/assets`.
+
+The volumes are kept in `settings.lua` in the player's folder for the game,
+beside the saved games, which the first start writes with defaults:
+
+```lua
+settings = {
+    volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100 },
+}
+```
+
+During development the engine plays the FLAC and WAV masters directly. A
+released game holds Opus files instead, which the packaging tool makes from
+the masters, encoding only those that changed:
+
+```sh
+phantomPack sounds                 # writes games/proving/packed/...opus
+```
+
+The engine plays a master while it exists and its Opus file in `packed/`
+otherwise, so a release copies the game without its masters.
 
 ## Computer opponents
 
@@ -444,6 +504,7 @@ The decisions below are listed in the order in which they were made.
 19. [Decisions of the first part of the fourth milestone](docs/decisions/fourthMilestoneFirstPart.md)
 20. [Decisions of the second part of the fourth milestone](docs/decisions/fourthMilestoneSecondPart.md)
 21. [Decisions of the first part of the fifth milestone](docs/decisions/fifthMilestoneFirstPart.md)
+22. [Decisions of the second part of the fifth milestone](docs/decisions/fifthMilestoneSecondPart.md)
 
 ## Layout
 
@@ -457,16 +518,17 @@ The decisions below are listed in the order in which they were made.
 | `src/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, saved state and the questions that opponents ask, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
 | `src/save` | Writing and reading saved game files and their checked sections |
+| `src/audio` | Decoding sounds, streaming music, the mixer and the sound of a game's events |
+| `src/pack` | The packaging tool `phantomPack`, which encodes sound masters into Opus for release |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
-| `vendor` | The pinned sources of SDL3, Lua and stb_truetype, described in `vendor/README.md` |
+| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc and dr_libs, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
-| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, and in `blender` the scripts that render sprites, described in `tools/README.md` |
+| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |
 
-Later milestones add `src/audio` for mixing and positional sound.

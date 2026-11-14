@@ -11,6 +11,7 @@ build itself never runs them.
 | `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
 | `blender/renderSprites.py` | Renders the sprite frames of one model in Blender; the art tool `phantomArt` runs it |
 | `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
+| `audio/makeTestSounds.py` | Synthesizes the test sounds and music of the proving ground and writes them as FLAC masters with the `flac` program |
 
 ## Translating shaders
 
