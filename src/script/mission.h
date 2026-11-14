@@ -48,6 +48,22 @@ typedef struct MissionBytes {
 Mission* missionCreate(World* world, const char* chunkName, const char* source, uint64_t seed,
                        char* error, size_t errorCapacity);
 
+/* A named rectangle of cells of the mission's map, which the script finds by its name. */
+typedef struct MissionPlace {
+    char name[64];
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} MissionPlace;
+
+/*
+ * Gives the mission the named areas of its map, which world.area and
+ * mission.watchArea find by name. The mission copies them; at most 64 are
+ * kept.
+ */
+void missionSetPlaces(Mission* mission, const MissionPlace* places, uint32_t count);
+
 /* Releases the runtime and its Lua state. */
 void missionDestroy(Mission* mission);
 

@@ -21,6 +21,7 @@ enum {
     MISSION_NAME_CAPACITY = 32,
     /* An area remembers one bit for every entity slot: whether it stood inside. */
     MISSION_AREA_BYTES = WORLD_MAX_ENTITIES / 8,
+    MISSION_MAX_PLACES = 64,
 };
 
 /*
@@ -59,6 +60,9 @@ struct Mission {
     uint32_t areaCount;
     MissionArea areas[MISSION_MAX_AREAS];
     MissionStatus status;
+    /* The named areas of the map, which never change during the mission. */
+    uint32_t placeCount;
+    MissionPlace places[MISSION_MAX_PLACES];
     uint32_t errorCount;
     char lastError[MISSION_TEXT_CAPACITY * 2];
 };

@@ -85,6 +85,12 @@ map = {
 
     -- Positions are in cells from the south-western corner, and a
     -- building's position is the centre of its footprint.
+    -- The named areas that the mission finds by name: the pass is the open
+    -- gap in the middle of the ridge.
+    areas = {
+        { name = "pass", x = 18, y = 10, width = 4, height = 4 },
+    },
+
     units = {
         { player = 1, type = "constructionYard", x = 4.5, y = 4.5, facing = 0 },
         { player = 1, type = "powerPlant", x = 9, y = 4, facing = 0 },

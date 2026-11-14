@@ -524,6 +524,29 @@ static void testFirstVersionIsUpgraded(void) {
     closeStage(stage);
 }
 
+/* The map's named areas are found by name, and a missing one gives nil or an error. */
+static void testNamedAreas(void) {
+    Stage* stage = calloc(1, sizeof *stage);
+    CHECK(stage != NULL);
+    createWorld(&stage->world);
+    char error[512];
+    stage->mission = missionCreate(&stage->world, "=test",
+                                   "function mission.onStart()\n"
+                                   "  local x, y, width, height = world.area('pass')\n"
+                                   "  assert(x == 18 and y == 10 and width == 4 and height == 4)\n"
+                                   "  assert(world.area('nowhere') == nil)\n"
+                                   "  mission.watchArea('pass')\n"
+                                   "  assert(not pcall(mission.watchArea, 'nowhere'))\n"
+                                   "end\n",
+                                   9, error, sizeof error);
+    CHECK(stage->mission != NULL);
+    MissionPlace places[1] = {{"pass", 18, 10, 4, 4}};
+    missionSetPlaces(stage->mission, places, 1);
+    missionStart(stage->mission);
+    checkNoErrors(stage);
+    closeStage(stage);
+}
+
 int main(void) {
     testSandbox();
     testBudgetAndMemory();
@@ -534,5 +557,6 @@ int main(void) {
     testStateRefusesFunctions();
     testSoundsAndMusic();
     testFirstVersionIsUpgraded();
+    testNamedAreas();
     return EXIT_SUCCESS;
 }

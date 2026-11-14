@@ -135,6 +135,11 @@ Mission* missionCreate(World* world, const char* chunkName, const char* source, 
     return mission;
 }
 
+void missionSetPlaces(Mission* mission, const MissionPlace* places, uint32_t count) {
+    mission->placeCount = count < MISSION_MAX_PLACES ? count : MISSION_MAX_PLACES;
+    memcpy(mission->places, places, sizeof(MissionPlace) * mission->placeCount);
+}
+
 void missionDestroy(Mission* mission) {
     if (mission != NULL) {
         scriptDestroy(mission->script);

@@ -14,9 +14,6 @@
 local PLAYER = 1
 local ENEMY = 2
 
--- The pass is the open gap in the middle of the ridge.
-local PASS = { x = 18, y = 10, width = 4, height = 4 }
-
 -- Reinforcements come on the western road, and raiders from the north-east.
 local REINFORCEMENT_SECONDS = 45
 local FIRST_RAID_SECONDS = 75
@@ -38,7 +35,8 @@ function mission.onStart()
     mission.setObjective("pass", "Lead your forces through the pass in the ridge.")
     mission.setObjective("outpost", "Destroy the enemy outpost beyond the ridge.")
     mission.setObjective("yard", "Keep your construction yard standing.")
-    mission.watchArea("pass", PASS.x, PASS.y, PASS.width, PASS.height)
+    -- The map names the open gap in the middle of the ridge "pass".
+    mission.watchArea("pass")
     mission.startTimer("reinforcements", REINFORCEMENT_SECONDS)
     mission.startTimer("firstRaid", FIRST_RAID_SECONDS)
     mission.showMessage("The enemy holds the hills beyond the ridge. Take the pass.", 8)

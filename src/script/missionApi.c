@@ -20,7 +20,8 @@
  *   mission.startInterval(name, seconds)  calls mission.onInterval(name) every period
  *   mission.stopTimer(name)               stops a timer or an interval
  *   mission.watchArea(name, x, y, width, height)
- *                                         calls mission.onUnitEntersArea(name, unit)
+ *                                         calls mission.onUnitEntersArea(name, unit); without
+ *                                         a rectangle, the map's area of the name is watched
  *   mission.setTitle(text)                names the mission above its objectives
  *   mission.showMessage(text, seconds)    shows a message, for six seconds by default
  *   mission.setObjective(key, text)       adds an open objective or changes its text
@@ -41,6 +42,8 @@
  *   world.buildings(player)               the player's buildings
  *   world.resources(player)               the player's stock, by resource name
  *   world.cell(x, y)                      the terrain, resources and building of a cell
+ *   world.area(name)                      the x, y, width and height of the map's area of the
+ *                                         name, which the map editor placed, or nil
  *   world.createUnits(player, type, x, y, count, facing)
  *                                         new units near the cell; returns their ids
  *   world.move(units, x, y)               sends the units to the middle of the cell
@@ -219,15 +222,33 @@ static int missionStopTimer(lua_State* state) {
 }
 
 /* Watches an area of cells, replacing one of the same name, which forgets who stood inside. */
+/* Returns the map's area of the name, or NULL. */
+static const MissionPlace* findPlace(const Mission* mission, const char* name) {
+    for (uint32_t number = 0; number < mission->placeCount; number++) {
+        if (strcmp(mission->places[number].name, name) == 0) {
+            return &mission->places[number];
+        }
+    }
+    return NULL;
+}
+
 static int missionWatchArea(lua_State* state) {
     Mission* mission = missionOf(state);
     const char* name = checkName(state, 1);
-    MissionArea area = {
-        .x = checkCoordinate(state, 2, mission->world->grid.width),
-        .y = checkCoordinate(state, 3, mission->world->grid.height),
-        .width = (int32_t)luaL_checkinteger(state, 4),
-        .height = (int32_t)luaL_checkinteger(state, 5),
-    };
+    MissionArea area = {0};
+    if (lua_isnoneornil(state, 2)) {
+        const MissionPlace* place = findPlace(mission, name);
+        luaL_argcheck(state, place != NULL, 1, "the map has no area of this name");
+        area = (MissionArea){
+            .x = place->x, .y = place->y, .width = place->width, .height = place->height};
+    } else {
+        area = (MissionArea){
+            .x = checkCoordinate(state, 2, mission->world->grid.width),
+            .y = checkCoordinate(state, 3, mission->world->grid.height),
+            .width = (int32_t)luaL_checkinteger(state, 4),
+            .height = (int32_t)luaL_checkinteger(state, 5),
+        };
+    }
     luaL_argcheck(state, area.width > 0 && area.height > 0, 4, "an area needs a size");
     missionCopyText(area.name, sizeof area.name, name);
     uint32_t slot = 0;
@@ -496,6 +517,19 @@ static int32_t fieldOfCell(const ResourceFields* fields, uint32_t cell) {
     return low < fields->count && fields->cells[low] == cell ? (int32_t)low : -1;
 }
 
+static int worldArea(lua_State* state) {
+    const MissionPlace* place = findPlace(missionOf(state), luaL_checkstring(state, 1));
+    if (place == NULL) {
+        lua_pushnil(state);
+        return 1;
+    }
+    lua_pushinteger(state, place->x);
+    lua_pushinteger(state, place->y);
+    lua_pushinteger(state, place->width);
+    lua_pushinteger(state, place->height);
+    return 4;
+}
+
 static int worldCell(lua_State* state) {
     Mission* mission = missionOf(state);
     const World* world = mission->world;
@@ -650,6 +684,7 @@ static const luaL_Reg WORLD_FUNCTIONS[] = {
     {"buildings", worldBuildings},
     {"resources", worldResources},
     {"cell", worldCell},
+    {"area", worldArea},
     {"createUnits", worldCreateUnits},
     {"move", worldMove},
     {"attack", worldAttack},

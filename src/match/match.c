@@ -69,7 +69,18 @@ static bool createMission(Match* match, const char* gameFolder, const char* mapN
     match->mission =
         missionCreate(&match->world, chunkName, source, seed, match->error, sizeof match->error);
     free(source);
-    return match->mission != NULL;
+    if (match->mission == NULL) {
+        return false;
+    }
+    MissionPlace places[MAP_MAX_AREAS];
+    for (uint32_t number = 0; number < match->map.areaCount; number++) {
+        const MapArea* area = &match->map.areas[number];
+        places[number] = (MissionPlace){
+            .x = area->x, .y = area->y, .width = area->width, .height = area->height};
+        snprintf(places[number].name, sizeof places[number].name, "%s", area->name);
+    }
+    missionSetPlaces(match->mission, places, match->map.areaCount);
+    return true;
 }
 
 /* An opponent's script name may only hold letters and digits, so it cannot leave its folder. */
