@@ -140,11 +140,47 @@ in a milestone:
 - Picking units by the pixels of their sprites.
 - Rendering several models at once, and only the view a game uses.
 
-## Later milestones
+## The fourth milestone
 
 The fourth milestone adds production, the economy, buildings and Lua
-missions. The fifth adds the computer opponent in Lua, saved games,
-audio and video. A map editor and multiplayer follow after that.
+missions. It is split into two parts: the first builds the economy,
+production and the sidebar, and the second the Lua missions.
+
+### Status
+
+The first part of the fourth milestone is complete. Resource types, the
+rules of placement, selling, repairing and power, and the harvester,
+refinery, factory and build definitions are written in Lua, and maps have
+a resource layer. Harvesters gather from the nearest field and unload at
+their owner's nearest refinery through the generic ability command.
+Factories work through queues whose cost is paid step by step and refunded
+on cancel, wait for missing prerequisites, slow down without enough power
+and send finished units to a free cell or the rally point. Buildings are
+placed by the footprint, buildable cells and the distance rule of the
+game, and they can be sold and repaired. The sidebar on the right shows the
+stock, the power, tabs, production buttons with icons, progress and queue
+counts, and the placement preview in both views. Text is drawn in a bitmap
+font of the engine's own. The choices, the measurements and the postponed
+parts are described in `docs/decisions/fourthMilestoneFirstPart.md`.
+
+These parts of the first part were postponed and are not yet scheduled:
+
+- Power that also stops defences, and power plants that make less when
+  damaged.
+- Harvesters that spread over the cells of a field, a spatial index for
+  very many fields, fields that grow back, and maps with more than 16384
+  cells of resources.
+- A primary factory chosen by the player, keyboard shortcuts, tooltips and
+  scrolling for the sidebar.
+- Animations for placing and selling buildings.
+- A real font with proportional letters and other alphabets, which would
+  be a new dependency and needs the owner's decision.
+
+## Later milestones
+
+The second part of the fourth milestone adds Lua missions. The fifth
+milestone adds the computer opponent in Lua, saved games, audio and video.
+A map editor and multiplayer follow after that.
 
 ## Platforms
 
