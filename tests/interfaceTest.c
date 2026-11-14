@@ -56,8 +56,8 @@ static bool endsWithEllipsis(const char* text) {
 static void testLabelsFit(const Game* game) {
     Sidebar sidebar = {0};
     uint32_t checked = 0;
-    for (uint8_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
-        sidebar.tab = tab;
+    for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
+        sidebar.tab = (uint8_t)tab;
         sidebarLayout(&sidebar, &game->definitions, 1280.0F, 720.0F);
         for (uint32_t number = 0; number < sidebar.buttonCount; number++) {
             const char* label = game->definitions.entityTypes[sidebar.buttonTypes[number]].label;

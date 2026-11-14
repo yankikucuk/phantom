@@ -69,8 +69,12 @@ static Mission* missionOf(lua_State* state) {
 /* Reads a player's number, counted from 1, and returns it counted from 0. */
 static uint8_t checkPlayer(lua_State* state, int argument, const Mission* mission) {
     lua_Integer player = luaL_checkinteger(state, argument);
-    luaL_argcheck(state, player >= 1 && player <= (lua_Integer)mission->world->playerCount,
-                  argument, "the player does not exist");
+    if (player < 1 || player > (lua_Integer)mission->world->playerCount ||
+        player > WORLD_MAX_PLAYERS) {
+        /* The error never returns; the zero only satisfies the compiler. */
+        luaL_argerror(state, argument, "the player does not exist");
+        return 0;
+    }
     return (uint8_t)(player - 1);
 }
 
