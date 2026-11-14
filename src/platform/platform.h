@@ -18,6 +18,7 @@ typedef enum PlatformKey {
     PLATFORM_KEY_UP,
     PLATFORM_KEY_DOWN,
     PLATFORM_KEY_SHIFT,
+    PLATFORM_KEY_ESCAPE,
     PLATFORM_KEY_COUNT,
 } PlatformKey;
 

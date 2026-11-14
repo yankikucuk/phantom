@@ -51,7 +51,9 @@ typedef struct MapUnit {
  * same order, and they are all zero until maps can describe heights. The
  * resource arrays hold, in the order of the cells, the resource type of
  * every cell and how many units of it the cell holds at the start, where
- * zero means that the cell holds none. The map owns all of its arrays and
+ * zero means that the cell holds none. The list of field cells names the
+ * cells that hold resources, in rising order, which is also the order in
+ * which the world numbers its fields. The map owns all of its arrays and
  * mapRelease frees them.
  */
 typedef struct GameMap {
@@ -62,6 +64,8 @@ typedef struct GameMap {
     Fixed* cornerHeights;
     uint8_t* resourceTypes;
     uint16_t* resourceAmounts;
+    uint32_t fieldCount;
+    uint32_t* fieldCells;
     /* The terrain set gives the materials that the renderer paints the cells with. */
     char terrainSet[DEFINITIONS_NAME_CAPACITY];
     /* Each cell has this many material weights along each edge, either two or four. */
@@ -83,6 +87,12 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
 
 /* Frees the arrays of a loaded map. */
 void mapRelease(GameMap* map);
+
+/*
+ * Returns the number of the field in a cell, which is its position in the
+ * list of field cells, or -1 when the cell held no resources at the start.
+ */
+int32_t mapFieldOfCell(const GameMap* map, uint32_t cell);
 
 /* Returns a hash of everything in the map that can change how the game plays. */
 uint64_t mapHash(const GameMap* map);

@@ -1,12 +1,11 @@
 #pragma once
 
 #include "core/handle.h"
+#include "interface/interfaceView.h"
+#include "interface/sidebar.h"
 #include "platform/platform.h"
 #include "render/camera.h"
 #include "render/renderer.h"
-#include "simulation/commands.h"
-#include "simulation/definitions.h"
-#include "simulation/world.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -18,11 +17,20 @@
  * and never enters the simulation, and commands reach the simulation only
  * through the command queue.
  *
- * The controls are: a left click selects one of the player's entities, a
- * left drag selects every unit inside the box, Shift adds to the
- * selection, a right click on an enemy attacks it and a right click on the
- * ground moves there, and the arrow keys or the edges of the window scroll
- * the view.
+ * On the map, a left click selects one of the player's entities, a left
+ * drag selects every unit inside the box, and Shift adds to the selection.
+ * A right click on an enemy attacks it. A right click on the ground moves
+ * the selected units there, sends selected harvesters to harvest when the
+ * ground holds resources, and sets the rally point of selected factories.
+ * The arrow keys or the edges of the window scroll the view.
+ *
+ * On the sidebar, a left click on a button queues the entity type in a
+ * factory and a right click cancels the last order of it. A left click on
+ * a finished building starts placing it: its footprint follows the mouse,
+ * green where it fits and red where it does not, a left click on the map
+ * places it, and a right click or Escape stops placing. The tabs switch
+ * between buildings and units, and the last two buttons sell or repair the
+ * selected buildings.
  */
 
 enum {
@@ -45,26 +53,34 @@ typedef struct Interface {
     float markerAge;
     /* This is the sequence number of the player's next command. */
     uint32_t nextSequence;
+    /* While placing, the finished building of this type waits in this factory. */
+    bool placing;
+    Handle placingFactory;
+    uint16_t placingType;
+    RenderPlacement preview;
+    Sidebar sidebar;
 } Interface;
-
-/* The view holds what the interface looks at in one frame. */
-typedef struct InterfaceView {
-    const GameDefinitions* definitions;
-    const WorldSnapshot* snapshot;
-    /* The queue takes the player's commands, and it is NULL when none may be given. */
-    CommandQueue* queue;
-} InterfaceView;
 
 /* Starts the interface of the given player with nothing selected. */
 void interfaceCreate(Interface* interface, uint8_t localPlayer);
 
 /*
  * Handles the input of one frame that lasted the given number of seconds.
- * It scrolls the camera, changes the selection and queues commands for the
- * tick after the snapshot's tick.
+ * It lays out the sidebar for the window, scrolls the camera, changes the
+ * selection and queues commands for the tick after the snapshot's tick.
+ * The camera's view is the map area left of the sidebar.
  */
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds);
 
-/* Describes the selection, the box and the marker for the renderer. */
+/* Describes the selection, the box, the marker and the placement preview for the renderer. */
 void interfaceOverlay(const Interface* interface, RenderOverlay* overlay);
+
+/* Describes the sidebar as it was laid out by the last update, for the renderer. */
+void interfacePanel(const Interface* interface, RenderPanel* panel);
+
+/*
+ * Lays out and describes the sidebar for a window of the given size
+ * without handling any input, as a headless frame dump needs it.
+ */
+void interfaceDescribe(Interface* interface, const InterfaceView* view);

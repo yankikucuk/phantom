@@ -3,6 +3,7 @@
 #include "data/terrainWeights.h"
 #include "platform/graphics.h"
 #include "render/atlas.h"
+#include "render/bitmapFont.h"
 #include "render/spriteSheet.h"
 
 #include <math.h>
@@ -32,6 +33,25 @@ static const Color ATTACK_MARKER = {250, 80, 70, 255};
 /* The middle ring of a building is the owner's colour at three fifths of its brightness. */
 static const Color DARKER = {153, 153, 153, 255};
 static const uint8_t BACKGROUND[3] = {18, 20, 24};
+
+static const Color PLACEMENT_FITS = {90, 230, 100, 120};
+static const Color PLACEMENT_BLOCKED = {240, 70, 60, 130};
+static const Color RALLY = {245, 240, 150, 255};
+static const Color CARGO_BACK = {20, 20, 20, 220};
+
+/* Icons face south-east, toward the viewer's right, which shows their side and front. */
+static const Angle ICON_FACING = (Angle)(65536 - ANGLE_QUARTER_TURN / 2);
+
+/*
+ * A resource field is drawn as four crystals in its cell. These are their
+ * places inside the cell, before each cell moves them a little of its own.
+ */
+static const float CRYSTAL_SPOTS[4][2] = {
+    {0.28F, 0.30F},
+    {0.70F, 0.26F},
+    {0.30F, 0.72F},
+    {0.72F, 0.70F},
+};
 
 /* A shot stays visible for this many ticks after it was fired. */
 static const uint32_t SHOT_TICKS = 2;
@@ -76,6 +96,16 @@ struct Renderer {
     SpriteBatch batch;
     DrawnEntity* drawn;
     uint32_t drawnCount;
+    /*
+     * The cells of the map that hold resources at the start, in the order of
+     * their cells, which is the order of the snapshot's amounts, with their
+     * types and their starting amounts.
+     */
+    uint32_t fieldCount;
+    uint32_t* fieldCells;
+    uint8_t* fieldTypes;
+    uint16_t* fieldStarts;
+    uint32_t mapWidth;
 };
 
 static float fixedToFloat(Fixed value) {
@@ -179,6 +209,27 @@ static void matchSprites(Renderer* renderer, const GameDefinitions* definitions)
     }
 }
 
+/* Copies the types and starting amounts of the map's fields, in the order of their cells. */
+static bool listFields(Renderer* renderer, const GameMap* map) {
+    renderer->mapWidth = map->width;
+    renderer->fieldCount = map->fieldCount;
+    size_t count = map->fieldCount > 0 ? map->fieldCount : 1;
+    renderer->fieldCells = malloc(sizeof(uint32_t) * count);
+    renderer->fieldTypes = malloc(count);
+    renderer->fieldStarts = malloc(sizeof(uint16_t) * count);
+    if (renderer->fieldCells == NULL || renderer->fieldTypes == NULL ||
+        renderer->fieldStarts == NULL) {
+        return false;
+    }
+    for (uint32_t field = 0; field < map->fieldCount; field++) {
+        uint32_t cell = map->fieldCells[field];
+        renderer->fieldCells[field] = cell;
+        renderer->fieldTypes[field] = map->resourceTypes[cell];
+        renderer->fieldStarts[field] = map->resourceAmounts[cell];
+    }
+    return true;
+}
+
 Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
                          const TerrainSet* terrainSet, const char* gameFolder) {
@@ -189,7 +240,8 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     renderer->platform = platform;
     renderer->drawn = malloc(sizeof(DrawnEntity) * WORLD_MAX_ENTITIES);
     bool ready = renderer->drawn != NULL && spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) &&
-                 uploadAtlas(renderer) && uploadTerrain(renderer, map, terrainSet, gameFolder) &&
+                 listFields(renderer, map) && uploadAtlas(renderer) &&
+                 uploadTerrain(renderer, map, terrainSet, gameFolder) &&
                  spriteSheetLoad(&renderer->sheet, platform, gameFolder, view);
     if (ready) {
         matchSprites(renderer, definitions);
@@ -209,6 +261,9 @@ void rendererDestroy(Renderer* renderer) {
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
+    free(renderer->fieldCells);
+    free(renderer->fieldTypes);
+    free(renderer->fieldStarts);
     free(renderer);
 }
 
@@ -473,9 +528,12 @@ static const SpriteImage* frameImage(const SpriteIndex* index, const Sprite* spr
     return &index->images[first + facing * animation->frameCount + frame];
 }
 
-/* Adds a quad that shows an image of the sprite sheet with its anchor on the given point. */
-static void addSpriteImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
-                           Color owner) {
+/*
+ * Adds a quad that shows an image of the sprite sheet with its anchor on
+ * the given point, at the given screen size of one pixel of the index.
+ */
+static void addScaledImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
+                           float scale, Color tint, Color owner) {
     if (image->width == 0 || image->height == 0) {
         return;
     }
@@ -490,10 +548,15 @@ static void addSpriteImage(Renderer* renderer, const SpriteImage* image, ScreenP
         (float)(image->x + image->width) / pageWidth,
         (float)(image->y + image->height) / pageHeight,
     };
-    float scale = renderer->spriteScale;
     spriteBatchAddRectangle(&renderer->batch, anchor.x - (float)image->anchorX * scale,
                             anchor.y - (float)image->anchorY * scale, (float)image->width * scale,
-                            (float)image->height * scale, region, WHITE, owner);
+                            (float)image->height * scale, region, tint, owner);
+}
+
+/* Adds a quad that shows an image of the sprite sheet at the scale of the frame. */
+static void addSpriteImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
+                           Color owner) {
+    addScaledImage(renderer, image, anchor, renderer->spriteScale, WHITE, owner);
 }
 
 /* The shadow belongs to the first part, which is rendered with the whole model casting it. */
@@ -584,6 +647,22 @@ static void drawHealthBar(Renderer* renderer, const DrawnEntity* entity) {
                             WHITE);
 }
 
+/* A harvester shows how much it carries in a bar of its resource's colour below its health. */
+static void drawCargoBar(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
+    const HarvesterDefinition* harvester = &entity->type->harvester;
+    const ResourceType* resource = &scene->definitions->resources[harvester->resource];
+    float fraction = (float)entity->view->cargo / (float)harvester->capacity;
+    float width = fmaxf(entity->right - entity->left, 16.0F);
+    float left = entity->centre.x - width / 2.0F;
+    float top = entity->top - 3.0F;
+    Color fill = {resource->red, resource->green, resource->blue, 255};
+    AtlasRegion plain = renderer->atlas.plain;
+    spriteBatchAddRectangle(&renderer->batch, left - 1.0F, top - 1.0F, width + 2.0F, 4.0F, plain,
+                            CARGO_BACK, WHITE);
+    spriteBatchAddRectangle(&renderer->batch, left, top, width * fraction, 2.0F, plain, fill,
+                            WHITE);
+}
+
 static bool isSelected(const RenderOverlay* overlay, Handle entity) {
     for (uint32_t index = 0; index < overlay->selectionCount; index++) {
         if (handleEquals(overlay->selection[index], entity)) {
@@ -604,6 +683,119 @@ static void drawMarks(Renderer* renderer, const RenderScene* scene, const DrawnE
     bool damaged = entity->view->health < entity->type->health.maximum;
     if ((entity->type->components & COMPONENT_HEALTH) && (selected || damaged)) {
         drawHealthBar(renderer, entity);
+    }
+    if ((entity->type->components & COMPONENT_HARVESTER) && (selected || entity->view->cargo > 0)) {
+        drawCargoBar(renderer, scene, entity);
+    }
+}
+
+/* A selected factory with a rally point shows a line to it and a dot on it. */
+static void drawRallies(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const WorldSnapshot* snapshot = scene->current;
+    for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
+        const FactoryView* factory = &snapshot->factories[number];
+        if (!factory->hasRally || !isSelected(scene->overlay, factory->entity)) {
+            continue;
+        }
+        for (uint32_t index = 0; index < snapshot->entityCount; index++) {
+            const EntityView* entity = &snapshot->entities[index];
+            if (!handleEquals(entity->entity, factory->entity)) {
+                continue;
+            }
+            ScreenPoint from = cameraToScreen(camera, fixedToFloat(entity->position.x),
+                                              fixedToFloat(entity->position.y), 0.0F);
+            ScreenPoint to = cameraToScreen(camera, fixedToFloat(factory->rally.x),
+                                            fixedToFloat(factory->rally.y), 0.0F);
+            spriteBatchAddLine(&renderer->batch, from, to, 1.5F, renderer->atlas.plain, RALLY);
+            spriteBatchAddRectangle(&renderer->batch, to.x - 4.0F, to.y - 4.0F, 8.0F, 8.0F,
+                                    renderer->atlas.dot, RALLY, WHITE);
+        }
+    }
+}
+
+/* Draws the footprint of a building being placed, cell by cell, green where it fits. */
+static void drawPlacement(Renderer* renderer, const Camera* camera,
+                          const RenderPlacement* placement) {
+    const float inset = 0.06F;
+    for (uint32_t row = 0; row < placement->height; row++) {
+        for (uint32_t column = 0; column < placement->width; column++) {
+            uint32_t bit = row * placement->width + column;
+            bool fits = placement->near && (placement->freeCells >> bit & 1U) != 0;
+            float x = (float)(placement->x + (int32_t)column);
+            float y = (float)(placement->y + (int32_t)row);
+            ScreenPoint corners[4] = {
+                cameraToScreen(camera, x + inset, y + 1.0F - inset, 0.0F),
+                cameraToScreen(camera, x + 1.0F - inset, y + 1.0F - inset, 0.0F),
+                cameraToScreen(camera, x + 1.0F - inset, y + inset, 0.0F),
+                cameraToScreen(camera, x + inset, y + inset, 0.0F),
+            };
+            spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain,
+                               fits ? PLACEMENT_FITS : PLACEMENT_BLOCKED, WHITE);
+        }
+    }
+}
+
+/* Returns a number from 0 to 1 that belongs to the cell and the crystal, for the jitter. */
+static float cellJitter(uint32_t cell, uint32_t crystal) {
+    uint32_t value = cell * 2654435761U + crystal * 40503U;
+    value ^= value >> 15;
+    value *= 2246822519U;
+    value ^= value >> 13;
+    return (float)(value & 0xFFFFU) / 65535.0F;
+}
+
+/* Multiplies the channels of a colour by a factor and moves them toward white by another. */
+static Color shade(Color color, float factor, float whiten) {
+    float channels[3] = {(float)color.red, (float)color.green, (float)color.blue};
+    for (int index = 0; index < 3; index++) {
+        channels[index] = channels[index] * factor + (255.0F - channels[index] * factor) * whiten;
+    }
+    return (Color){(uint8_t)channels[0], (uint8_t)channels[1], (uint8_t)channels[2], color.alpha};
+}
+
+/* Adds a diamond on the ground around a point, with half diagonals of the given size. */
+static void addGroundDiamond(Renderer* renderer, const Camera* camera, float x, float y, float size,
+                             Color color) {
+    ScreenPoint corners[4] = {
+        cameraToScreen(camera, x, y + size, 0.0F),
+        cameraToScreen(camera, x + size, y, 0.0F),
+        cameraToScreen(camera, x, y - size, 0.0F),
+        cameraToScreen(camera, x - size, y, 0.0F),
+    };
+    spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, color, WHITE);
+}
+
+/*
+ * Draws the resource fields from the amounts of the current snapshot. Each
+ * field is four crystals with a dark rim and a light core, which shrink
+ * with the square root of what is left, so a field fades out as it is
+ * harvested and an empty one is gone.
+ */
+static void drawFields(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const WorldSnapshot* snapshot = scene->current;
+    uint32_t count = snapshot->resourceCount < renderer->fieldCount ? snapshot->resourceCount
+                                                                    : renderer->fieldCount;
+    for (uint32_t slot = 0; slot < count; slot++) {
+        uint16_t amount = snapshot->resourceAmounts[slot];
+        if (amount == 0) {
+            continue;
+        }
+        const ResourceType* resource = &scene->definitions->resources[renderer->fieldTypes[slot]];
+        Color color = {resource->red, resource->green, resource->blue, 255};
+        float share = sqrtf((float)amount / (float)renderer->fieldStarts[slot]);
+        uint32_t cell = renderer->fieldCells[slot];
+        float cellX = (float)(cell % renderer->mapWidth);
+        float cellY = (float)(cell / renderer->mapWidth);
+        for (uint32_t crystal = 0; crystal < 4; crystal++) {
+            float x = cellX + CRYSTAL_SPOTS[crystal][0] + (cellJitter(cell, crystal) - 0.5F) * 0.2F;
+            float y =
+                cellY + CRYSTAL_SPOTS[crystal][1] + (cellJitter(cell, crystal + 4) - 0.5F) * 0.2F;
+            float size = (0.08F + 0.14F * share) * (0.8F + 0.4F * cellJitter(cell, crystal + 8));
+            addGroundDiamond(renderer, camera, x, y, size + 0.03F, shade(color, 0.35F, 0.0F));
+            addGroundDiamond(renderer, camera, x, y, size, color);
+            addGroundDiamond(renderer, camera, x + size * 0.15F, y + size * 0.25F, size * 0.4F,
+                             shade(color, 1.0F, 0.55F));
+        }
     }
 }
 
@@ -628,6 +820,127 @@ static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOv
     }
 }
 
+/* Draws a text in the bitmap font, one rectangle for each run of lit pixels in a row. */
+static void drawText(Renderer* renderer, const char* text, float left, float top, float pixel,
+                     Color color) {
+    AtlasRegion plain = renderer->atlas.plain;
+    for (const char* character = text; *character != '\0'; character++) {
+        const uint8_t* rows = bitmapFontGlyph(*character);
+        for (int row = 0; row < FONT_GLYPH_HEIGHT; row++) {
+            int column = 0;
+            while (column < FONT_GLYPH_WIDTH) {
+                int run = 0;
+                while (column + run < FONT_GLYPH_WIDTH &&
+                       (rows[row] >> (FONT_GLYPH_WIDTH - 1 - column - run) & 1U) != 0) {
+                    run++;
+                }
+                if (run > 0) {
+                    spriteBatchAddRectangle(&renderer->batch, left + (float)column * pixel,
+                                            top + (float)row * pixel, (float)run * pixel, pixel,
+                                            plain, color, WHITE);
+                }
+                column += run > 0 ? run : 1;
+            }
+        }
+        left += FONT_ADVANCE * pixel;
+    }
+}
+
+/*
+ * Draws a sprite as an icon: the first frame of every part at the icon's
+ * facing, scaled so that the facing's selection bounds fill the rectangle.
+ */
+static void drawSpriteIcon(Renderer* renderer, int32_t spriteNumber, const PanelItem* item,
+                           Color owner) {
+    const SpriteIndex* index = &renderer->sheet.index;
+    const Sprite* sprite = &index->sprites[spriteNumber];
+    const SpriteBounds* box =
+        &index->bounds[sprite->firstBounds + spriteFacingIndex(ICON_FACING, sprite->facingCount)];
+    float boxWidth = fmaxf((float)(box->right - box->left), 1.0F);
+    float boxHeight = fmaxf((float)(box->bottom - box->top), 1.0F);
+    float scale = fminf(item->width / boxWidth, item->height / boxHeight);
+    ScreenPoint anchor = {
+        item->left + item->width / 2.0F - (float)(box->left + box->right) / 2.0F * scale,
+        item->top + item->height / 2.0F - (float)(box->top + box->bottom) / 2.0F * scale,
+    };
+    for (uint32_t number = 0; number < sprite->partCount; number++) {
+        const SpritePart* part = &index->parts[sprite->firstPart + number];
+        const SpriteAnimation* animation = pickAnimation(index, part, false);
+        addScaledImage(renderer, frameImage(index, sprite, animation, ICON_FACING, 0, false),
+                       anchor, scale, item->color, owner);
+    }
+}
+
+/* Draws the placeholder shape of an entity type as an icon, flat on the screen. */
+static void drawPlaceholderIcon(Renderer* renderer, const EntityDefinition* type,
+                                const PanelItem* item, Color owner) {
+    const Atlas* atlas = &renderer->atlas;
+    SpriteBatch* batch = &renderer->batch;
+    usePlaceholderAtlas(renderer);
+    float size = fminf(item->width, item->height) * 0.8F;
+    float left = item->left + (item->width - size) / 2.0F;
+    float top = item->top + (item->height - size) / 2.0F;
+    if (type->placeholder == PLACEHOLDER_DISC) {
+        spriteBatchAddRectangle(batch, left, top, size, size, atlas->disc, item->color, owner);
+        return;
+    }
+    if (type->placeholder == PLACEHOLDER_BLOCK) {
+        Color darker = {(uint8_t)(item->color.red * 3 / 5), (uint8_t)(item->color.green * 3 / 5),
+                        (uint8_t)(item->color.blue * 3 / 5), 255};
+        spriteBatchAddRectangle(batch, left, top, size, size, atlas->plain, OUTLINE, WHITE);
+        spriteBatchAddRectangle(batch, left + 2.0F, top + 2.0F, size - 4.0F, size - 4.0F,
+                                atlas->owned, darker, owner);
+        spriteBatchAddRectangle(batch, left + size / 4.0F, top + size / 4.0F, size / 2.0F,
+                                size / 2.0F, atlas->owned, item->color, owner);
+        return;
+    }
+    float bodyHeight = size * 0.6F;
+    float bodyTop = top + (size - bodyHeight) / 2.0F;
+    spriteBatchAddRectangle(batch, left, bodyTop, size, bodyHeight, atlas->plain, OUTLINE, WHITE);
+    spriteBatchAddRectangle(batch, left + 1.5F, bodyTop + 1.5F, size - 3.0F, bodyHeight - 3.0F,
+                            atlas->owned, item->color, owner);
+    ScreenPoint wedge[4] = {
+        {left + size * 0.95F, bodyTop + bodyHeight / 2.0F},
+        {left + size * 0.55F, bodyTop + bodyHeight * 0.85F},
+        {left + size * 0.55F, bodyTop + bodyHeight * 0.15F},
+        {left + size * 0.55F, bodyTop + bodyHeight * 0.15F},
+    };
+    spriteBatchAddQuad(batch, wedge, atlas->plain, FACING_MARK, WHITE);
+}
+
+static void drawIcon(Renderer* renderer, const RenderScene* scene, const PanelItem* item) {
+    if (item->entityType >= scene->definitions->entityTypeCount) {
+        return;
+    }
+    Color owner = playerColor(scene->map, item->owner);
+    int32_t sprite = renderer->spriteOfType[item->entityType];
+    if (sprite >= 0) {
+        drawSpriteIcon(renderer, sprite, item, owner);
+    } else {
+        drawPlaceholderIcon(renderer, &scene->definitions->entityTypes[item->entityType], item,
+                            owner);
+    }
+}
+
+/* Draws the items of the panel in their order, over everything else. */
+static void drawPanel(Renderer* renderer, const RenderScene* scene) {
+    const RenderPanel* panel = scene->panel;
+    for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
+        const PanelItem* item = &panel->items[number];
+        if (item->kind == PANEL_ICON) {
+            drawIcon(renderer, scene, item);
+            continue;
+        }
+        usePlaceholderAtlas(renderer);
+        if (item->kind == PANEL_BOX) {
+            spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,
+                                    item->height, renderer->atlas.plain, item->color, WHITE);
+        } else {
+            drawText(renderer, item->text, item->left, item->top, item->height, item->color);
+        }
+    }
+}
+
 /*
  * Chooses the level of the sprite sheet for this frame. The pixel scale
  * is how many pixels of the drawable a pixel of the game's art covers, so
@@ -648,6 +961,8 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     spriteBatchClear(&renderer->batch);
     chooseSpriteLevel(renderer, camera);
     placeEntities(renderer, camera, scene);
+    usePlaceholderAtlas(renderer);
+    drawFields(renderer, camera, scene);
     /* Every shadow lies on the ground, so all of them go below every entity. */
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         if (renderer->drawn[index].sprite >= 0) {
@@ -664,12 +979,22 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawMarks(renderer, scene, &renderer->drawn[index]);
     }
+    drawRallies(renderer, camera, scene);
+    if (scene->overlay->placement.visible) {
+        drawPlacement(renderer, camera, &scene->overlay->placement);
+    }
     drawOverlay(renderer, camera, scene->overlay);
+    drawPanel(renderer, scene);
 
+    int windowWidth = 0;
+    int windowHeight = 0;
+    platformWindowSize(renderer->platform, &windowWidth, &windowHeight);
     GraphicsFrame frame = {
         .clearColor = {BACKGROUND[0], BACKGROUND[1], BACKGROUND[2]},
-        .viewWidth = camera->viewWidth,
-        .viewHeight = camera->viewHeight,
+        .viewWidth = (float)windowWidth,
+        .viewHeight = (float)windowHeight,
+        .mapWidth = camera->viewWidth,
+        .mapHeight = camera->viewHeight,
         .terrain = renderer->terrain,
         .vertices = renderer->batch.vertices,
         .quadCount = renderer->batch.quadCount,

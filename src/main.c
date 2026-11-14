@@ -201,8 +201,39 @@ static bool saveFrame(Platform* platform, Renderer* renderer, const Camera* came
 }
 
 /*
+ * Draws the scene of a frame dump: the last tick of the match, with the
+ * sidebar of the local player along the right edge of the image.
+ */
+static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camera,
+                     const Match* match, const char* path) {
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    Interface* interface = malloc(sizeof *interface);
+    bool saved = false;
+    if (snapshot != NULL && interface != NULL) {
+        worldPublish(&match->world, snapshot);
+        interfaceCreate(interface, LOCAL_PLAYER);
+        InterfaceView view = {
+            &match->definitions, &match->map, snapshot, NULL, camera->viewWidth + SIDEBAR_WIDTH,
+            camera->viewHeight,
+        };
+        interfaceDescribe(interface, &view);
+        RenderOverlay overlay = {0};
+        RenderPanel panel;
+        interfacePanel(interface, &panel);
+        RenderScene scene = {
+            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, &panel,
+        };
+        saved = saveFrame(platform, renderer, camera, &scene, path);
+    }
+    free(interface);
+    free(snapshot);
+    return saved;
+}
+
+/*
  * Draws the last tick of a headless run into a PNG file, in an image just
- * large enough to show the whole map in the chosen view.
+ * large enough to show the whole map in the chosen view, with the sidebar
+ * beside it.
  */
 static bool dumpFrame(const Match* match, const Settings* settings) {
     ViewDefinition view = chosenView(match, settings);
@@ -211,22 +242,13 @@ static bool dumpFrame(const Match* match, const Settings* settings) {
     float width = 0.0F;
     float height = 0.0F;
     cameraMapExtent(&camera, &width, &height);
-    int imageWidth = (int)ceilf(width + 2.0F * DUMP_MARGIN);
+    int mapWidth = (int)ceilf(width + 2.0F * DUMP_MARGIN);
     int imageHeight = (int)ceilf(height + 2.0F * DUMP_MARGIN);
-    cameraSetViewSize(&camera, (float)imageWidth, (float)imageHeight);
-    Platform* platform = platformCreateOffscreen(imageWidth, imageHeight);
+    cameraSetViewSize(&camera, (float)mapWidth, (float)imageHeight);
+    Platform* platform = platformCreateOffscreen(mapWidth + SIDEBAR_WIDTH, imageHeight);
     Renderer* renderer = platform == NULL ? NULL : createRenderer(platform, match, settings);
-    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
-    bool saved = false;
-    if (renderer != NULL && snapshot != NULL) {
-        worldPublish(&match->world, snapshot);
-        RenderOverlay overlay = {0};
-        RenderScene scene = {
-            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay,
-        };
-        saved = saveFrame(platform, renderer, &camera, &scene, settings->dumpPath);
-    }
-    free(snapshot);
+    bool saved =
+        renderer != NULL && drawDump(platform, renderer, &camera, match, settings->dumpPath);
     if (renderer != NULL) {
         rendererDestroy(renderer);
     }
@@ -277,18 +299,33 @@ static void advanceTick(Match* match, Screen* screen) {
     worldPublish(&match->world, screen->current);
 }
 
+/*
+ * Draws one frame. The map fills the window left of the sidebar, so the
+ * camera's view is that area, and the sidebar covers the rest.
+ */
 static void drawFrame(Match* match, Screen* screen, float blend, float seconds) {
     int width = 0;
     int height = 0;
     platformWindowSize(screen->platform, &width, &height);
-    cameraSetViewSize(&screen->camera, (float)width, (float)height);
+    float mapWidth = fmaxf((float)width - SIDEBAR_WIDTH, 1.0F);
+    cameraSetViewSize(&screen->camera, mapWidth, (float)height);
     CommandQueue* queue = match->replaying ? NULL : &match->queue;
-    InterfaceView view = {&match->definitions, screen->current, queue};
+    InterfaceView view = {
+        &match->definitions, &match->map, screen->current, queue, (float)width, (float)height,
+    };
     interfaceUpdate(&screen->interface, &screen->input, &screen->camera, &view, seconds);
     RenderOverlay overlay;
     interfaceOverlay(&screen->interface, &overlay);
+    RenderPanel panel;
+    interfacePanel(&screen->interface, &panel);
     RenderScene scene = {
-        &match->definitions, &match->map, screen->previous, screen->current, blend, &overlay,
+        &match->definitions,
+        &match->map,
+        screen->previous,
+        screen->current,
+        blend,
+        &overlay,
+        &panel,
     };
     renderFrame(screen->renderer, &screen->camera, &scene);
 }

@@ -130,6 +130,7 @@ static void readKeys(PlatformInput* input) {
     input->keys[PLATFORM_KEY_UP] = keys[SDL_SCANCODE_UP];
     input->keys[PLATFORM_KEY_DOWN] = keys[SDL_SCANCODE_DOWN];
     input->keys[PLATFORM_KEY_SHIFT] = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    input->keys[PLATFORM_KEY_ESCAPE] = keys[SDL_SCANCODE_ESCAPE];
 }
 
 static void handleEvent(const SDL_Event* event, PlatformInput* input) {

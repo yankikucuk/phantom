@@ -1,0 +1,113 @@
+#pragma once
+
+#include "core/handle.h"
+#include "interface/interfaceView.h"
+#include "render/renderer.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * The sidebar on the right side of the window, as classic strategy games
+ * have it. From the top down it shows the stock of every resource, the
+ * power that the player's buildings make and use, two tabs for buildings
+ * and units, a button for every entity type that can be built, and the
+ * buttons that sell and repair the selected buildings. The sidebar lays
+ * itself out for the size of the window, answers which part of it lies
+ * under a point, and describes itself as the items of a panel, which the
+ * renderer draws without knowing what they mean.
+ */
+
+enum {
+    SIDEBAR_WIDTH = 240,
+    SIDEBAR_MAX_BUTTONS = 24,
+    SIDEBAR_MAX_ITEMS = 512,
+};
+
+typedef enum SidebarTab {
+    SIDEBAR_TAB_BUILDINGS,
+    SIDEBAR_TAB_UNITS,
+    SIDEBAR_TAB_COUNT,
+} SidebarTab;
+
+/* The parts of the sidebar that a point can lie on. */
+typedef enum SidebarTarget {
+    /* The point lies on the map, outside the sidebar. */
+    SIDEBAR_OUTSIDE,
+    /* The point lies on the sidebar, but on nothing that reacts. */
+    SIDEBAR_PANEL,
+    SIDEBAR_TAB,
+    SIDEBAR_BUTTON,
+    SIDEBAR_SELL,
+    SIDEBAR_REPAIR,
+} SidebarTarget;
+
+/* What lies under a point: the part, and the tab or the entity type of a button. */
+typedef struct SidebarHit {
+    SidebarTarget target;
+    uint32_t value;
+} SidebarHit;
+
+/* A rectangle of the sidebar in window coordinates. */
+typedef struct SidebarBox {
+    float left;
+    float top;
+    float width;
+    float height;
+} SidebarBox;
+
+/* The layout of the sidebar for one frame, and its description as items of a panel. */
+typedef struct Sidebar {
+    SidebarBox panel;
+    SidebarBox tabs[SIDEBAR_TAB_COUNT];
+    SidebarBox sell;
+    SidebarBox repair;
+    float stockTop;
+    float powerTop;
+    uint8_t tab;
+    uint32_t buttonCount;
+    uint16_t buttonTypes[SIDEBAR_MAX_BUTTONS];
+    SidebarBox buttons[SIDEBAR_MAX_BUTTONS];
+    uint32_t itemCount;
+    PanelItem items[SIDEBAR_MAX_ITEMS];
+} Sidebar;
+
+/*
+ * How the production of one entity type stands for a player, as the
+ * snapshot shows it. An available type has its prerequisites and a
+ * factory that produces it. The free factory is the one with room in its
+ * queue that holds the fewest orders, the ready factory holds a finished
+ * order of the type at its head, and the last factory holds the last
+ * order of the type, which a cancel takes away first.
+ */
+typedef struct ProductionStatus {
+    bool available;
+    bool affordable;
+    uint32_t queued;
+    bool producing;
+    Fixed progress;
+    bool ready;
+    Handle freeFactory;
+    Handle readyFactory;
+    Handle lastFactory;
+} ProductionStatus;
+
+/*
+ * Lays out the sidebar along the right edge of a window of the given size,
+ * with a button for every entity type of the open tab that can be built.
+ */
+void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float windowWidth,
+                   float windowHeight);
+
+/* Tells which part of the sidebar lies under the point. */
+SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y);
+
+/* Finds how the production of the entity type stands for the player. */
+ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16_t entityType);
+
+/*
+ * Describes the laid out sidebar for the player as the items of a panel:
+ * the stock, the power, the tabs, the buttons with their icons, progress,
+ * queue counts and dimming, and the buttons for selling and repairing.
+ */
+void sidebarDescribe(Sidebar* sidebar, const InterfaceView* view, uint8_t player);

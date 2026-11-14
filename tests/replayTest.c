@@ -1,6 +1,8 @@
 /*
  * Records a scripted game on the test map into a replay, plays the replay
- * back and requires the same state hash on every tick. A replay whose seed
+ * back and requires the same state hash on every tick. The game fights,
+ * harvests, produces and places buildings, so the replay covers the
+ * economy and production as well. A replay whose seed
  * was changed must be caught by its stored hashes, and a replay recorded
  * with other definitions must be refused.
  */
@@ -56,6 +58,14 @@ static void recordGame(void) {
     }
     /* The script makes the two sides fight, so some units must have died. */
     CHECK(deaths > 0);
+    /* Both players placed their power plants, and the first player its barracks too. */
+    CHECK(!handleIsNone(scriptedFactory(match, 0, "powerPlant")));
+    CHECK(!handleIsNone(scriptedFactory(match, 0, "barracks")));
+    CHECK(!handleIsNone(scriptedFactory(match, 1, "powerPlant")));
+    CHECK(handleIsNone(scriptedFactory(match, 1, "barracks")));
+    /* The harvesters have unloaded, so both stocks grew beyond what the buildings cost. */
+    CHECK(match->world.players[0].stock[0] > 5000 - 300 - 400 - 200);
+    CHECK(match->world.players[1].stock[0] > 5000 - 300);
     CHECK(matchEnd(match));
     free(match);
 }

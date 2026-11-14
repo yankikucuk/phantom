@@ -77,7 +77,8 @@ static bool drawFrame(const Match* match, ViewProjection projection, Camera* cam
     static WorldSnapshot snapshot;
     worldPublish(&match->world, &snapshot);
     RenderOverlay overlay = {0};
-    RenderScene scene = {&match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay};
+    RenderScene scene = {
+        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, NULL};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
     CHECK(image->width == width && image->height == height);

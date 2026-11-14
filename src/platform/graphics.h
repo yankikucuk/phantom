@@ -117,16 +117,20 @@ typedef struct GraphicsDraw {
 
 /*
  * A complete frame. The terrain is drawn first through the world-to-clip
- * matrix, whose sixteen numbers are stored column by column, and the quads
- * follow in their order, four vertices per quad, each blended over what
+ * matrix, whose sixteen numbers are stored column by column, into the map
+ * area at the top left of the window, and the quads follow in their order
+ * over the whole window, four vertices per quad, each blended over what
  * lies below it according to its premultiplied alpha. The draws cover the
  * quads in order and say which textures each run of them samples.
  */
 typedef struct GraphicsFrame {
     uint8_t clearColor[3];
-    /* The size of the view in window coordinates, which the quads use. */
+    /* The size of the whole window in window coordinates, which the quads use. */
     float viewWidth;
     float viewHeight;
+    /* The size of the map area in window coordinates, which the terrain fills. */
+    float mapWidth;
+    float mapHeight;
     const GraphicsTerrain* terrain;
     float worldToClip[16];
     const GraphicsVertex* vertices;

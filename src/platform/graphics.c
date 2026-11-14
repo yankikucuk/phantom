@@ -490,9 +490,20 @@ static bool uploadQuads(Platform* platform, SDL_GPUCommandBuffer* commands,
     return true;
 }
 
+/*
+ * Draws the terrain into the map area. The viewport is given in pixels of
+ * the target, which may be denser than window coordinates, and it is set
+ * back to the whole target for the quads that follow.
+ */
 static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
-                        const Platform* platform, const GraphicsFrame* frame) {
+                        const Platform* platform, const GraphicsFrame* frame,
+                        const float targetSize[2]) {
     const GraphicsTerrain* terrain = frame->terrain;
+    float scaleX = targetSize[0] / frame->viewWidth;
+    float scaleY = targetSize[1] / frame->viewHeight;
+    SDL_GPUViewport mapArea = {0.0F, 0.0F, frame->mapWidth * scaleX, frame->mapHeight * scaleY,
+                               0.0F, 1.0F};
+    SDL_SetGPUViewport(pass, &mapArea);
     SDL_BindGPUGraphicsPipeline(pass, platform->terrainPipeline);
     SDL_GPUBufferBinding vertices = {.buffer = terrain->vertices};
     SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
@@ -506,6 +517,8 @@ static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_PushGPUVertexUniformData(commands, 0, frame->worldToClip, sizeof frame->worldToClip);
     SDL_PushGPUFragmentUniformData(commands, 0, &terrain->look, sizeof terrain->look);
     SDL_DrawGPUIndexedPrimitives(pass, terrain->indexCount, 1, 0, 0, 0);
+    SDL_GPUViewport whole = {0.0F, 0.0F, targetSize[0], targetSize[1], 0.0F, 1.0F};
+    SDL_SetGPUViewport(pass, &whole);
 }
 
 static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
@@ -539,13 +552,25 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     }
 }
 
-/* Returns the texture to draw into: the window's next image, or the offscreen image. */
-static SDL_GPUTexture* acquireTarget(Platform* platform, SDL_GPUCommandBuffer* commands) {
+/*
+ * Returns the texture to draw into, the window's next image or the
+ * offscreen image, and writes its size in pixels.
+ */
+static SDL_GPUTexture* acquireTarget(Platform* platform, SDL_GPUCommandBuffer* commands,
+                                     float size[2]) {
     if (platform->window == NULL) {
+        size[0] = (float)platform->offscreenWidth;
+        size[1] = (float)platform->offscreenHeight;
         return platform->offscreenTarget;
     }
     SDL_GPUTexture* target = NULL;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, platform->window, &target, NULL, NULL)) {
+    Uint32 width = 0;
+    Uint32 height = 0;
+    bool acquired =
+        SDL_WaitAndAcquireGPUSwapchainTexture(commands, platform->window, &target, &width, &height);
+    size[0] = (float)width;
+    size[1] = (float)height;
+    if (!acquired) {
         platformPrintError("SDL_WaitAndAcquireGPUSwapchainTexture");
     }
     /* There is no target while the window is minimised. */
@@ -559,7 +584,8 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
         return;
     }
     bool hasQuads = frame->drawCount > 0 && uploadQuads(platform, commands, frame);
-    SDL_GPUTexture* target = acquireTarget(platform, commands);
+    float targetSize[2] = {0.0F, 0.0F};
+    SDL_GPUTexture* target = acquireTarget(platform, commands, targetSize);
     if (target != NULL) {
         SDL_GPUColorTargetInfo targetInfo = {
             .texture = target,
@@ -571,7 +597,7 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
         };
         SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &targetInfo, 1, NULL);
         if (frame->terrain != NULL) {
-            drawTerrain(commands, pass, platform, frame);
+            drawTerrain(commands, pass, platform, frame, targetSize);
         }
         if (hasQuads) {
             drawQuads(commands, pass, platform, frame);

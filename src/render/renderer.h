@@ -13,8 +13,27 @@
 #include <stdint.h>
 
 /*
+ * The preview of a building that waits to be placed: its footprint of
+ * cells, given by its first cell and its size, which cells of it are free
+ * and buildable, and whether it lies near enough to a building of its
+ * owner. A cell is drawn green when it is free and the footprint is near
+ * enough, and red otherwise.
+ */
+typedef struct RenderPlacement {
+    bool visible;
+    int32_t x;
+    int32_t y;
+    uint32_t width;
+    uint32_t height;
+    /* One bit per cell of the footprint, row by row from its first cell. */
+    uint64_t freeCells;
+    bool near;
+} RenderPlacement;
+
+/*
  * What the interface layer wants drawn on top of the world: the selected
- * entities, the box being dragged, and the marker of the last order.
+ * entities, the box being dragged, the marker of the last order and the
+ * preview of a building being placed.
  */
 typedef struct RenderOverlay {
     const Handle* selection;
@@ -28,7 +47,52 @@ typedef struct RenderOverlay {
     float markerY;
     /* The fade runs from 0 when the marker appears to 1 when it is gone. */
     float markerFade;
+    RenderPlacement placement;
 } RenderOverlay;
+
+enum {
+    PANEL_TEXT_CAPACITY = 24,
+};
+
+/* The kinds of the items of a panel. */
+typedef enum PanelItemKind {
+    /* A box is a rectangle filled with its colour. */
+    PANEL_BOX,
+    /* A text is drawn in the bitmap font from the top left corner of the item. */
+    PANEL_TEXT,
+    /*
+     * An icon shows an entity type in its owner's colour, fitted into the
+     * rectangle, from its sprite or as its placeholder shape. The colour
+     * multiplies the icon, so a grey colour dims it.
+     */
+    PANEL_ICON,
+} PanelItemKind;
+
+/*
+ * One item of a panel, in window coordinates. A text uses its height as
+ * the size of one pixel of the font.
+ */
+typedef struct PanelItem {
+    uint8_t kind;
+    float left;
+    float top;
+    float width;
+    float height;
+    Color color;
+    uint16_t entityType;
+    uint8_t owner;
+    char text[PANEL_TEXT_CAPACITY];
+} PanelItem;
+
+/*
+ * A panel is a list of items that the interface lays out, such as the
+ * sidebar. The renderer draws them in their order, over the world, and
+ * knows nothing of what they mean.
+ */
+typedef struct RenderPanel {
+    const PanelItem* items;
+    uint32_t count;
+} RenderPanel;
 
 /* The scene holds everything that one frame shows. */
 typedef struct RenderScene {
@@ -39,6 +103,8 @@ typedef struct RenderScene {
     /* The blend runs from 0 at the previous snapshot to 1 at the current one. */
     float blend;
     const RenderOverlay* overlay;
+    /* The panel is drawn over everything, and it is NULL when there is none. */
+    const RenderPanel* panel;
 } RenderScene;
 
 /*
@@ -64,10 +130,13 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
 void rendererDestroy(Renderer* renderer);
 
 /*
- * Draws the scene through the camera and presents it. The terrain comes
- * first, then the shadows of all sprites, then the entities from the back
- * of the view to the front, and finally the shots, health bars, the
- * selection and the overlay. An entity whose definition names a sprite is
+ * Draws the scene through the camera and presents it. The camera's view is
+ * the map area at the top left of the window, and the panel may cover the
+ * rest. The terrain comes first, then the resource fields, the shadows of
+ * all sprites, the entities from the back of the view to the front, and
+ * finally the shots, health bars, the selection, the overlay and the
+ * panel. A field shows its resource's colour, and it shrinks as it is
+ * harvested. An entity whose definition names a sprite is
  * drawn from the frame of its facing, with a turret by its own angle and
  * its owner's colour through the mask; any other entity is drawn as a
  * simple placeholder shape in its owner's colour that shows its facing.

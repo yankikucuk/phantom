@@ -1,0 +1,29 @@
+#pragma once
+
+#include "core/handle.h"
+#include "data/mapLoader.h"
+#include "simulation/commands.h"
+#include "simulation/definitions.h"
+#include "simulation/world.h"
+
+/*
+ * What the interface looks at in one frame: the definitions, the map, the
+ * latest snapshot of the world, the queue that takes the local player's
+ * commands and the size of the window. The interface never reads the
+ * world itself, only its snapshots, like the renderer.
+ */
+typedef struct InterfaceView {
+    const GameDefinitions* definitions;
+    const GameMap* map;
+    const WorldSnapshot* snapshot;
+    /* The queue takes the player's commands, and it is NULL when none may be given. */
+    CommandQueue* queue;
+    float windowWidth;
+    float windowHeight;
+} InterfaceView;
+
+/*
+ * Finds the entity with the handle in the snapshot, whose entities are in
+ * the order of their index, or returns NULL when it no longer exists.
+ */
+const EntityView* interfaceFindEntity(const WorldSnapshot* snapshot, Handle entity);

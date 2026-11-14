@@ -1,5 +1,7 @@
 #include "interface/interface.h"
 
+#include "interface/placement.h"
+
 #include <math.h>
 
 /* The view scrolls as far per second as eighteen cell edges are long on the screen. */
@@ -38,7 +40,27 @@ void interfaceCreate(Interface* interface, uint8_t localPlayer) {
     *interface = (Interface){.localPlayer = localPlayer};
 }
 
-static void scroll(const PlatformInput* input, Camera* camera, float seconds) {
+const EntityView* interfaceFindEntity(const WorldSnapshot* snapshot, Handle entity) {
+    uint32_t index = handleIndex(entity);
+    uint32_t low = 0;
+    uint32_t high = snapshot->entityCount;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (handleIndex(snapshot->entities[middle].entity) < index) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if (low < snapshot->entityCount && handleEquals(snapshot->entities[low].entity, entity)) {
+        return &snapshot->entities[low];
+    }
+    return NULL;
+}
+
+/* The mouse scrolls the view at the edges of the window, which the sidebar shares on the right. */
+static void scroll(const PlatformInput* input, Camera* camera, const InterfaceView* view,
+                   float seconds) {
     float directionX = 0.0F;
     float directionY = 0.0F;
     for (size_t index = 0; index < sizeof SCROLL_BINDINGS / sizeof SCROLL_BINDINGS[0]; index++) {
@@ -49,9 +71,9 @@ static void scroll(const PlatformInput* input, Camera* camera, float seconds) {
     }
     if (input->mouseInWindow) {
         directionX -= input->mouseX < SCROLL_EDGE ? 1.0F : 0.0F;
-        directionX += input->mouseX > camera->viewWidth - SCROLL_EDGE ? 1.0F : 0.0F;
+        directionX += input->mouseX > view->windowWidth - SCROLL_EDGE ? 1.0F : 0.0F;
         directionY -= input->mouseY < SCROLL_EDGE ? 1.0F : 0.0F;
-        directionY += input->mouseY > camera->viewHeight - SCROLL_EDGE ? 1.0F : 0.0F;
+        directionY += input->mouseY > view->windowHeight - SCROLL_EDGE ? 1.0F : 0.0F;
     }
     float distance = SCROLL_SPEED * camera->pixelsPerCell * seconds;
     cameraScroll(camera, directionX * distance, directionY * distance);
@@ -170,19 +192,51 @@ static void selectByBox(Interface* interface, const Camera* camera, const Interf
     }
 }
 
-/* Queues the order for the selection, split into commands of at most COMMAND_MAX_ENTITIES. */
-static void queueOrder(Interface* interface, const InterfaceView* view, Command order) {
-    order.tick = view->snapshot->tick + 1;
-    order.player = interface->localPlayer;
-    for (uint32_t first = 0; first < interface->selectionCount; first += COMMAND_MAX_ENTITIES) {
-        uint32_t count = interface->selectionCount - first;
-        order.entityCount = (uint16_t)(count < COMMAND_MAX_ENTITIES ? count : COMMAND_MAX_ENTITIES);
-        for (uint16_t number = 0; number < order.entityCount; number++) {
-            order.entities[number] = interface->selection[first + number];
-        }
-        order.sequence = interface->nextSequence++;
-        commandQueuePush(view->queue, &order);
+/* Gives a command the player, the tick and the next sequence number, and queues it. */
+static void queueCommand(Interface* interface, const InterfaceView* view, Command command) {
+    command.tick = view->snapshot->tick + 1;
+    command.player = interface->localPlayer;
+    command.sequence = interface->nextSequence++;
+    commandQueuePush(view->queue, &command);
+}
+
+/* Tells whether the selected entity still exists and has all the required components. */
+static bool hasComponents(const InterfaceView* view, Handle entity, uint32_t required,
+                          uint32_t excluded) {
+    const EntityView* found = interfaceFindEntity(view->snapshot, entity);
+    if (found == NULL) {
+        return false;
     }
+    uint32_t components = view->definitions->entityTypes[found->entityType].components;
+    return (components & required) == required && (components & excluded) == 0;
+}
+
+/*
+ * Queues an order for the selected entities that have all the required
+ * components and none of the excluded ones, split into commands of at most
+ * COMMAND_MAX_ENTITIES. It returns false when no entity was ordered.
+ */
+static bool queueOrderFor(Interface* interface, const InterfaceView* view, Command order,
+                          uint32_t required, uint32_t excluded) {
+    order.entityCount = 0;
+    bool ordered = false;
+    for (uint32_t number = 0; number < interface->selectionCount; number++) {
+        Handle entity = interface->selection[number];
+        if (!hasComponents(view, entity, required, excluded)) {
+            continue;
+        }
+        order.entities[order.entityCount++] = entity;
+        if (order.entityCount == COMMAND_MAX_ENTITIES) {
+            queueCommand(interface, view, order);
+            order.entityCount = 0;
+            ordered = true;
+        }
+    }
+    if (order.entityCount > 0) {
+        queueCommand(interface, view, order);
+        ordered = true;
+    }
+    return ordered;
 }
 
 static void showMarker(Interface* interface, float x, float y, bool attack) {
@@ -193,6 +247,38 @@ static void showMarker(Interface* interface, float x, float y, bool attack) {
     interface->markerAge = 0.0F;
 }
 
+/* Tells whether the cell at the ground point holds resources now. */
+static bool holdsResources(const InterfaceView* view, float x, float y) {
+    const GameMap* map = view->map;
+    uint32_t cell = (uint32_t)floorf(y) * map->width + (uint32_t)floorf(x);
+    int32_t field = mapFieldOfCell(map, cell);
+    return field >= 0 && (uint32_t)field < view->snapshot->resourceCount &&
+           view->snapshot->resourceAmounts[field] > 0;
+}
+
+/*
+ * Orders the selection to the ground point: harvesters harvest when it
+ * holds resources, every other unit moves there, and factories take it as
+ * their rally point.
+ */
+static void orderToGround(Interface* interface, const InterfaceView* view, float x, float y) {
+    Fixed fixedX = (Fixed)lroundf(x * (float)FIXED_ONE);
+    Fixed fixedY = (Fixed)lroundf(y * (float)FIXED_ONE);
+    WorldPosition target = {fixedX, fixedY, 0};
+    uint32_t notMoving = 0;
+    if (holdsResources(view, x, y)) {
+        Command harvest = {
+            .type = COMMAND_USE_ABILITY, .parameter = ABILITY_HARVEST, .targetPosition = target};
+        queueOrderFor(interface, view, harvest, COMPONENT_HARVESTER, 0);
+        notMoving = COMPONENT_HARVESTER;
+    }
+    Command move = {.type = COMMAND_MOVE, .targetPosition = target};
+    queueOrderFor(interface, view, move, COMPONENT_MOVEMENT, notMoving);
+    Command rally = {.type = COMMAND_RALLY, .targetPosition = target};
+    queueOrderFor(interface, view, rally, COMPONENT_FACTORY, 0);
+    showMarker(interface, x, y, false);
+}
+
 static void giveOrder(Interface* interface, const Camera* camera, const InterfaceView* view,
                       ScreenPoint point) {
     if (interface->selectionCount == 0 || view->queue == NULL) {
@@ -200,29 +286,131 @@ static void giveOrder(Interface* interface, const Camera* camera, const Interfac
     }
     const EntityView* enemy = entityUnderPoint(camera, view, point, interface->localPlayer, false);
     if (enemy != NULL) {
-        queueOrder(interface, view,
-                   (Command){.type = COMMAND_ATTACK, .targetEntity = enemy->entity});
+        Command attack = {.type = COMMAND_ATTACK, .targetEntity = enemy->entity};
+        queueOrderFor(interface, view, attack, 0, 0);
         showMarker(interface, fixedToFloat(enemy->position.x), fixedToFloat(enemy->position.y),
                    true);
         return;
     }
     float x = 0.0F;
     float y = 0.0F;
-    if (!cameraPickGround(camera, point, &x, &y)) {
-        return;
+    if (cameraPickGround(camera, point, &x, &y)) {
+        orderToGround(interface, view, x, y);
     }
-    Fixed fixedX = (Fixed)lroundf(x * (float)FIXED_ONE);
-    Fixed fixedY = (Fixed)lroundf(y * (float)FIXED_ONE);
-    queueOrder(interface, view,
-               (Command){.type = COMMAND_MOVE, .targetPosition = {fixedX, fixedY, 0}});
-    showMarker(interface, x, y, false);
 }
 
-static void handleMouse(Interface* interface, const PlatformInput* input, const Camera* camera,
-                        const InterfaceView* view) {
+static void startPlacing(Interface* interface, Handle factory, uint16_t entityType) {
+    interface->placing = true;
+    interface->placingFactory = factory;
+    interface->placingType = entityType;
+    interface->preview.visible = false;
+}
+
+/*
+ * A left click on a button queues its type in the free factory, or starts
+ * placing a finished building. A right click cancels the last order of the
+ * type, and stops placing it.
+ */
+static void clickButton(Interface* interface, const InterfaceView* view, uint16_t entityType,
+                        bool cancel) {
+    ProductionStatus status = sidebarStatus(view, interface->localPlayer, entityType);
+    bool building =
+        (view->definitions->entityTypes[entityType].components & COMPONENT_BUILDING) != 0;
+    if (cancel) {
+        if (!handleIsNone(status.lastFactory)) {
+            Command order = {.type = COMMAND_CANCEL, .parameter = entityType, .entityCount = 1};
+            order.entities[0] = status.lastFactory;
+            queueCommand(interface, view, order);
+        }
+        interface->placing = interface->placing && interface->placingType != entityType;
+        return;
+    }
+    if (status.ready && building) {
+        startPlacing(interface, status.readyFactory, entityType);
+    } else if (status.available && !handleIsNone(status.freeFactory)) {
+        Command order = {.type = COMMAND_PRODUCE, .parameter = entityType, .entityCount = 1};
+        order.entities[0] = status.freeFactory;
+        queueCommand(interface, view, order);
+    }
+}
+
+static void clickSidebar(Interface* interface, const InterfaceView* view, SidebarHit hit,
+                         bool right) {
+    if (hit.target == SIDEBAR_TAB && !right) {
+        interface->sidebar.tab = (uint8_t)hit.value;
+        return;
+    }
+    if (view->queue == NULL) {
+        return;
+    }
+    if (hit.target == SIDEBAR_BUTTON) {
+        clickButton(interface, view, (uint16_t)hit.value, right);
+    } else if (hit.target == SIDEBAR_SELL && !right) {
+        queueOrderFor(interface, view, (Command){.type = COMMAND_SELL}, COMPONENT_BUILDING, 0);
+    } else if (hit.target == SIDEBAR_REPAIR && !right) {
+        queueOrderFor(interface, view, (Command){.type = COMMAND_REPAIR}, COMPONENT_BUILDING, 0);
+    }
+}
+
+/* Tells whether the factory still holds the finished building of the type at its head. */
+static bool buildingWaits(const InterfaceView* view, Handle factory, uint16_t entityType) {
+    const WorldSnapshot* snapshot = view->snapshot;
+    for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
+        const FactoryView* found = &snapshot->factories[number];
+        if (handleEquals(found->entity, factory)) {
+            return found->queueCount > 0 && found->ready && found->queue[0] == entityType;
+        }
+    }
+    return false;
+}
+
+/*
+ * While placing, the footprint follows the mouse over the map. A left
+ * click there places the building where the preview shows it fitting,
+ * and a right click or Escape stops placing.
+ */
+static void place(Interface* interface, const PlatformInput* input, const Camera* camera,
+                  const InterfaceView* view, bool overMap) {
+    interface->preview.visible = false;
+    if (!buildingWaits(view, interface->placingFactory, interface->placingType) ||
+        input->keys[PLATFORM_KEY_ESCAPE] || (overMap && input->rightPressed) ||
+        view->queue == NULL) {
+        interface->placing = false;
+        return;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    if (!overMap ||
+        !cameraPickGround(camera, (ScreenPoint){input->mouseX, input->mouseY}, &x, &y)) {
+        return;
+    }
+    const EntityDefinition* type = &view->definitions->entityTypes[interface->placingType];
+    int32_t cornerX = 0;
+    int32_t cornerY = 0;
+    placementCorner(type, x, y, &cornerX, &cornerY);
+    placementPreview(view, interface->localPlayer, interface->placingType, cornerX, cornerY,
+                     &interface->preview);
+    if (input->leftPressed && placementFits(&interface->preview)) {
+        Command order = {.type = COMMAND_PLACE, .parameter = interface->placingType};
+        order.targetPosition = (WorldPosition){
+            fixedFromInt(cornerX) + fixedFromRatio(type->building.width, 2),
+            fixedFromInt(cornerY) + fixedFromRatio(type->building.height, 2),
+            0,
+        };
+        order.entityCount = 1;
+        order.entities[0] = interface->placingFactory;
+        queueCommand(interface, view, order);
+        interface->placing = false;
+        interface->preview.visible = false;
+    }
+}
+
+/* Selects with clicks and boxes on the map, and gives orders with the right button. */
+static void handleMap(Interface* interface, const PlatformInput* input, const Camera* camera,
+                      const InterfaceView* view, bool overMap) {
     ScreenPoint mouse = {input->mouseX, input->mouseY};
     bool adding = input->keys[PLATFORM_KEY_SHIFT];
-    if (input->leftPressed) {
+    if (input->leftPressed && overMap) {
         interface->dragging = true;
         interface->dragStart = mouse;
     }
@@ -237,20 +425,45 @@ static void handleMouse(Interface* interface, const PlatformInput* input, const 
             selectByBox(interface, camera, view, adding);
         }
     }
-    if (input->rightPressed) {
+    if (input->rightPressed && overMap) {
         giveOrder(interface, camera, view, mouse);
     }
 }
 
+static void handleMouse(Interface* interface, const PlatformInput* input, const Camera* camera,
+                        const InterfaceView* view) {
+    SidebarHit hit = sidebarHitTest(&interface->sidebar, input->mouseX, input->mouseY);
+    bool overMap = hit.target == SIDEBAR_OUTSIDE;
+    if (!overMap && (input->leftPressed || input->rightPressed)) {
+        clickSidebar(interface, view, hit, input->rightPressed);
+    }
+    if (interface->placing) {
+        place(interface, input, camera, view, overMap);
+        return;
+    }
+    handleMap(interface, input, camera, view, overMap);
+}
+
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds) {
-    scroll(input, camera, seconds);
+    sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
+    scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
     handleMouse(interface, input, camera, view);
     interface->markerAge += seconds;
     if (interface->markerAge >= MARKER_SECONDS) {
         interface->markerVisible = false;
     }
+    sidebarDescribe(&interface->sidebar, view, interface->localPlayer);
+}
+
+void interfaceDescribe(Interface* interface, const InterfaceView* view) {
+    sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
+    sidebarDescribe(&interface->sidebar, view, interface->localPlayer);
+}
+
+void interfacePanel(const Interface* interface, RenderPanel* panel) {
+    *panel = (RenderPanel){interface->sidebar.items, interface->sidebar.itemCount};
 }
 
 void interfaceOverlay(const Interface* interface, RenderOverlay* overlay) {
@@ -268,5 +481,7 @@ void interfaceOverlay(const Interface* interface, RenderOverlay* overlay) {
         .markerX = interface->markerX,
         .markerY = interface->markerY,
         .markerFade = interface->markerAge / MARKER_SECONDS,
+        .placement = interface->preview,
     };
+    overlay->placement.visible = interface->placing && interface->preview.visible;
 }

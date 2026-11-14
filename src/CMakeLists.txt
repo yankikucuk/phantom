@@ -90,6 +90,7 @@ target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 # Both use floating point, which is why they stay outside the simulation.
 add_library(phantomRender STATIC
     render/atlas.c
+    render/bitmapFont.c
     render/camera.c
     render/renderer.c
     render/spriteBatch.c
@@ -97,7 +98,9 @@ add_library(phantomRender STATIC
 target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData PRIVATE phantomWarnings)
 
 add_library(phantomInterface STATIC
-    interface/interface.c)
+    interface/interface.c
+    interface/placement.c
+    interface/sidebar.c)
 target_link_libraries(phantomInterface PUBLIC phantomRender PRIVATE phantomWarnings)
 
 if(UNIX AND NOT APPLE)

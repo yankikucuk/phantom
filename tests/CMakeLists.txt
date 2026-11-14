@@ -38,14 +38,15 @@ phantomTest(terrainTest phantomData)
 phantomTest(cameraTest phantomRender)
 phantomTest(renderTest phantomRender phantomMatch)
 phantomTest(spriteTest phantomRender phantomMatch)
+phantomTest(sidebarTest phantomInterface phantomMatch)
 phantomTest(spriteIndexTest phantomArt)
 phantomTest(packerTest phantomArt)
 phantomTest(renderCacheTest phantomArt)
 
-# The render and sprite tests need a graphics card, and they exit with 77
+# The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in games/proving/sprites.
-set_tests_properties(renderTest spriteTest PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(renderTest spriteTest sidebarTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)

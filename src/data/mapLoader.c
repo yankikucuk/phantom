@@ -184,6 +184,25 @@ static bool readResourceRow(Loader* loader, const GameDefinitions* definitions, 
     return valid;
 }
 
+/* Lists the cells that hold resources, in rising order. */
+static bool listFields(Loader* loader, GameMap* map) {
+    uint32_t cellCount = map->width * map->height;
+    for (uint32_t cell = 0; cell < cellCount; cell++) {
+        map->fieldCount += map->resourceAmounts[cell] > 0;
+    }
+    map->fieldCells = malloc(sizeof(uint32_t) * (map->fieldCount > 0 ? map->fieldCount : 1));
+    if (map->fieldCells == NULL) {
+        return loaderFail(loader, "map: the fields do not fit in memory");
+    }
+    uint32_t field = 0;
+    for (uint32_t cell = 0; cell < cellCount; cell++) {
+        if (map->resourceAmounts[cell] > 0) {
+            map->fieldCells[field++] = cell;
+        }
+    }
+    return true;
+}
+
 /* Reads the optional resource layer, which has the same rows as the cell layer. */
 static bool readResources(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
     if (!scriptHasField(loader->script, "resources")) {
@@ -343,7 +362,8 @@ static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap*
                 loaderFail(loader, "map: the cells do not fit in memory");
     }
     valid = valid && readPlayers(loader, map) && readTerrain(loader, definitions, map) &&
-            readResources(loader, definitions, map) && readUnits(loader, definitions, map);
+            readResources(loader, definitions, map) && listFields(loader, map) &&
+            readUnits(loader, definitions, map);
     scriptClose(loader->script);
     return valid;
 }
@@ -368,10 +388,27 @@ void mapRelease(GameMap* map) {
     free(map->cornerHeights);
     free(map->resourceTypes);
     free(map->resourceAmounts);
+    free(map->fieldCells);
+    map->fieldCells = NULL;
+    map->fieldCount = 0;
     map->terrain = NULL;
     map->cornerHeights = NULL;
     map->resourceTypes = NULL;
     map->resourceAmounts = NULL;
+}
+
+int32_t mapFieldOfCell(const GameMap* map, uint32_t cell) {
+    uint32_t low = 0;
+    uint32_t high = map->fieldCount;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (map->fieldCells[middle] < cell) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low < map->fieldCount && map->fieldCells[low] == cell ? (int32_t)low : -1;
 }
 
 uint64_t mapHash(const GameMap* map) {

@@ -32,7 +32,7 @@ buildings = {
         label = "Yard",
         radius = 1.5,
         health = { maximum = 1500 },
-        building = { width = 3, height = 3, power = 10 },
+        building = { width = 3, height = 3, power = 50 },
         factory = { queueLength = 5 },
         sight = { range = 6 },
         build = { cost = { ore = 3000 }, time = 30 },

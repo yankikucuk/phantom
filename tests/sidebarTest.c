@@ -1,0 +1,212 @@
+/*
+ * Plays the scripted game on the crossing until the first player's power
+ * plant waits to be placed, then drives the interface in this process: a
+ * click on the plant's button of the sidebar starts placing it, and the
+ * mouse over the map shows its footprint. The frames are drawn offscreen
+ * in both views and saved as PNG files in build/<preset>/tests. The
+ * sidebar must show its panel and the stock, the footprint must be green
+ * beside the yard and red far from it, and the ore fields must show their
+ * colour.
+ *
+ * The test needs a graphics card. Without one it reports itself as
+ * skipped, which CTest reads from the exit status 77.
+ */
+
+#include "check.h"
+#include "data/terrainSet.h"
+#include "interface/interface.h"
+#include "interface/placement.h"
+#include "platform/graphics.h"
+#include "scriptedGame.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+enum {
+    SKIPPED = 77,
+    MARGIN = 32,
+    /* The plant is finished on tick 309 and placed by the script on tick 330. */
+    PLANT_WAITS_TICK = 320,
+};
+
+typedef struct Pixel {
+    int red;
+    int green;
+    int blue;
+} Pixel;
+
+static Pixel pixelAt(const GraphicsImage* image, float x, float y) {
+    const uint8_t* bytes =
+        image->pixels + ((size_t)(int)y * (size_t)image->width + (size_t)(int)x) * 4;
+    return (Pixel){bytes[0], bytes[1], bytes[2]};
+}
+
+/* The drawing state of one view: the camera over the map area, the platform and the renderer. */
+typedef struct Stage {
+    Camera camera;
+    Platform* platform;
+    Renderer* renderer;
+    InterfaceView view;
+} Stage;
+
+static bool openStage(Stage* stage, const Match* match, ViewProjection projection,
+                      const WorldSnapshot* snapshot) {
+    ViewDefinition view = match->definitions.view;
+    view.projection = projection;
+    cameraCreate(&stage->camera, &view, (float)match->map.width, (float)match->map.height);
+    float mapWidth = 0.0F;
+    float mapHeight = 0.0F;
+    cameraMapExtent(&stage->camera, &mapWidth, &mapHeight);
+    int width = (int)mapWidth + 2 * MARGIN;
+    int height = (int)mapHeight + 2 * MARGIN;
+    cameraSetViewSize(&stage->camera, (float)width, (float)height);
+    stage->platform = platformCreateOffscreen(width + SIDEBAR_WIDTH, height);
+    if (stage->platform == NULL) {
+        return false;
+    }
+    TerrainSet set;
+    char error[256];
+    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions, &set,
+                         error, sizeof error));
+    stage->renderer = rendererCreate(stage->platform, &match->definitions, &view, &match->map, &set,
+                                     PHANTOM_GAME_FOLDER);
+    CHECK(stage->renderer != NULL);
+    stage->view = (InterfaceView){
+        &match->definitions, &match->map, snapshot, NULL, (float)(width + SIDEBAR_WIDTH),
+        (float)height,
+    };
+    return true;
+}
+
+static void closeStage(Stage* stage) {
+    rendererDestroy(stage->renderer);
+    platformDestroy(stage->platform);
+}
+
+/* Lets the interface handle one frame of input, with the mouse at the screen point. */
+static void handleInput(Interface* interface, Stage* stage, ScreenPoint mouse, bool click) {
+    PlatformInput input = {.mouseX = mouse.x, .mouseY = mouse.y, .leftPressed = click};
+    interfaceUpdate(interface, &input, &stage->camera, &stage->view, 0.0F);
+}
+
+static void drawStage(Stage* stage, const Match* match, const Interface* interface,
+                      GraphicsImage* image) {
+    RenderOverlay overlay;
+    interfaceOverlay(interface, &overlay);
+    RenderPanel panel;
+    interfacePanel(interface, &panel);
+    RenderScene scene = {&match->definitions,
+                         &match->map,
+                         stage->view.snapshot,
+                         stage->view.snapshot,
+                         1.0F,
+                         &overlay,
+                         &panel};
+    renderFrame(stage->renderer, &stage->camera, &scene);
+    CHECK(graphicsReadFrame(stage->platform, image));
+}
+
+/* Clicks the sidebar's button of the entity type. */
+static void clickButton(Interface* interface, Stage* stage, uint16_t entityType) {
+    const Sidebar* sidebar = &interface->sidebar;
+    for (uint32_t number = 0; number < sidebar->buttonCount; number++) {
+        if (sidebar->buttonTypes[number] == entityType) {
+            SidebarBox button = sidebar->buttons[number];
+            ScreenPoint centre = {button.left + button.width / 2.0F,
+                                  button.top + button.height / 2.0F};
+            handleInput(interface, stage, centre, true);
+            return;
+        }
+    }
+    CHECK(false);
+}
+
+/* Tells whether the middle of the cell shows the preview's green or its red. */
+static bool showsPreview(const GraphicsImage* image, const Camera* camera, float x, float y,
+                         bool green) {
+    ScreenPoint point = cameraToScreen(camera, x + 0.5F, y + 0.5F, 0.0F);
+    Pixel pixel = pixelAt(image, point.x, point.y);
+    return green ? pixel.green > pixel.red + 40 && pixel.green > pixel.blue + 40
+                 : pixel.red > pixel.green + 40 && pixel.red > pixel.blue + 40;
+}
+
+/* Tells whether a pixel of the cell shows the ore's colour, a bright orange. */
+static bool showsOre(const GraphicsImage* image, const Camera* camera, int32_t x, int32_t y) {
+    for (float offsetY = 0.1F; offsetY < 1.0F; offsetY += 0.1F) {
+        for (float offsetX = 0.1F; offsetX < 1.0F; offsetX += 0.1F) {
+            ScreenPoint point =
+                cameraToScreen(camera, (float)x + offsetX, (float)y + offsetY, 0.0F);
+            Pixel pixel = pixelAt(image, point.x, point.y);
+            if (pixel.red > 190 && pixel.green > 140 && pixel.blue < 110) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void checkView(Match* match, ViewProjection projection, const char* name,
+                      const WorldSnapshot* snapshot) {
+    Stage stage;
+    CHECK(openStage(&stage, match, projection, snapshot));
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    stage.view.queue = &match->queue;
+    handleInput(&interface, &stage, (ScreenPoint){0.0F, 0.0F}, false);
+    int32_t plant = definitionsFindEntityType(&match->definitions, "powerPlant");
+    clickButton(&interface, &stage, (uint16_t)plant);
+    CHECK(interface.placing);
+
+    /* The mouse over the cell (2, 26) puts the plant's footprint at x 1 to 2, beside the yard. */
+    handleInput(&interface, &stage, cameraToScreen(&stage.camera, 2.0F, 26.0F, 0.0F), false);
+    CHECK(interface.preview.visible && placementFits(&interface.preview));
+    GraphicsImage image;
+    drawStage(&stage, match, &interface, &image);
+    CHECK(showsPreview(&image, &stage.camera, 1.0F, 25.0F, true));
+    CHECK(showsOre(&image, &stage.camera, 23, 16));
+    Pixel panel =
+        pixelAt(&image, (float)image.width - SIDEBAR_WIDTH / 2.0F, (float)image.height - 60.0F);
+    CHECK(abs(panel.red - 26) <= 3 && abs(panel.green - 28) <= 3 && abs(panel.blue - 33) <= 3);
+    char path[512];
+    snprintf(path, sizeof path, "%s/sidebar%s.png", PHANTOM_TEST_OUTPUT, name);
+    CHECK(graphicsSaveImage(path, &image));
+    graphicsFreeImage(&image);
+
+    /* Far from every building of the player the footprint is red. */
+    handleInput(&interface, &stage, cameraToScreen(&stage.camera, 20.0F, 16.0F, 0.0F), false);
+    CHECK(interface.preview.visible && !placementFits(&interface.preview));
+    drawStage(&stage, match, &interface, &image);
+    CHECK(showsPreview(&image, &stage.camera, 19.0F, 15.0F, false));
+    graphicsFreeImage(&image);
+    closeStage(&stage);
+}
+
+int main(void) {
+    Match* match = calloc(1, sizeof *match);
+    CHECK(match != NULL);
+    MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER, .mapName = "crossing", .seed = 3};
+    CHECK(matchStart(match, &settings));
+    uint32_t sequence = 0;
+    while (match->world.tick < PLANT_WAITS_TICK) {
+        queueScriptedOrders(match, &sequence);
+        matchStep(match);
+    }
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    CHECK(snapshot != NULL);
+    worldPublish(&match->world, snapshot);
+    Platform* probe = platformCreateOffscreen(16, 16);
+    if (probe == NULL) {
+        fprintf(stderr, "sidebarTest: no graphics card is available, so the test is skipped\n");
+        free(snapshot);
+        matchEnd(match);
+        free(match);
+        return SKIPPED;
+    }
+    platformDestroy(probe);
+    checkView(match, VIEW_FRONT, "Front", snapshot);
+    checkView(match, VIEW_ISOMETRIC, "Isometric", snapshot);
+    free(snapshot);
+    matchEnd(match);
+    free(match);
+    return EXIT_SUCCESS;
+}
