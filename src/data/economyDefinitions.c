@@ -306,7 +306,9 @@ static bool readTypeSet(Loader* loader, const GameDefinitions* definitions, cons
         } else if (valid && (definitions->entityTypes[found].components & required) != required) {
             valid = loaderFail(loader, "%s: %s cannot be listed in %s", place, name, key);
         }
-        *set |= valid ? (EntityTypeSet)1 << found : 0;
+        if (valid && found >= 0) {
+            *set |= (EntityTypeSet)1 << found;
+        }
     }
     scriptClose(loader->script);
     return valid;

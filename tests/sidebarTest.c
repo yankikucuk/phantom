@@ -132,8 +132,10 @@ static bool showsPreview(const GraphicsImage* image, const Camera* camera, float
 
 /* Tells whether a pixel of the cell shows the ore's colour, a bright orange. */
 static bool showsOre(const GraphicsImage* image, const Camera* camera, int32_t x, int32_t y) {
-    for (float offsetY = 0.1F; offsetY < 1.0F; offsetY += 0.1F) {
-        for (float offsetX = 0.1F; offsetX < 1.0F; offsetX += 0.1F) {
+    for (int stepY = 1; stepY < 10; stepY++) {
+        for (int stepX = 1; stepX < 10; stepX++) {
+            float offsetX = (float)stepX / 10.0F;
+            float offsetY = (float)stepY / 10.0F;
             ScreenPoint point =
                 cameraToScreen(camera, (float)x + offsetX, (float)y + offsetY, 0.0F);
             Pixel pixel = pixelAt(image, point.x, point.y);

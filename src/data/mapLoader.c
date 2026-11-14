@@ -195,7 +195,7 @@ static bool listFields(Loader* loader, GameMap* map) {
         return loaderFail(loader, "map: the fields do not fit in memory");
     }
     uint32_t field = 0;
-    for (uint32_t cell = 0; cell < cellCount; cell++) {
+    for (uint32_t cell = 0; cell < cellCount && field < map->fieldCount; cell++) {
         if (map->resourceAmounts[cell] > 0) {
             map->fieldCells[field++] = cell;
         }

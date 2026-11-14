@@ -81,10 +81,10 @@ typedef struct Command {
     uint8_t type;
     uint8_t player;
     uint16_t flags;
-    uint16_t parameter;
     Handle targetEntity;
     WorldPosition targetPosition;
     uint16_t entityCount;
+    uint16_t parameter;
     Handle entities[COMMAND_MAX_ENTITIES];
 } Command;
 

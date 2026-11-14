@@ -784,8 +784,10 @@ static void drawFields(Renderer* renderer, const Camera* camera, const RenderSce
         Color color = {resource->red, resource->green, resource->blue, 255};
         float share = sqrtf((float)amount / (float)renderer->fieldStarts[slot]);
         uint32_t cell = renderer->fieldCells[slot];
-        float cellX = (float)(cell % renderer->mapWidth);
-        float cellY = (float)(cell / renderer->mapWidth);
+        uint32_t column = cell % renderer->mapWidth;
+        uint32_t row = cell / renderer->mapWidth;
+        float cellX = (float)column;
+        float cellY = (float)row;
         for (uint32_t crystal = 0; crystal < 4; crystal++) {
             float x = cellX + CRYSTAL_SPOTS[crystal][0] + (cellJitter(cell, crystal) - 0.5F) * 0.2F;
             float y =
