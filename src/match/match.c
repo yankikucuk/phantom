@@ -1,8 +1,15 @@
 #include "match/match.h"
 
+#include "core/stateHash.h"
 #include "data/definitionsLoader.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    PATH_CAPACITY = 1024,
+};
 
 static bool fail(Match* match, const char* message) {
     snprintf(match->error, sizeof match->error, "%s", message);
@@ -17,6 +24,56 @@ static void spawnStartingUnits(Match* match) {
     }
 }
 
+/* Reads a whole text file into memory that the caller frees, or returns NULL. */
+static char* readText(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    long length = -1;
+    if (fseek(file, 0, SEEK_END) == 0) {
+        length = ftell(file);
+    }
+    char* text = NULL;
+    if (length >= 0 && fseek(file, 0, SEEK_SET) == 0) {
+        text = calloc((size_t)length + 1, 1);
+    }
+    if (text != NULL && fread(text, 1, (size_t)length, file) != (size_t)length) {
+        free(text);
+        text = NULL;
+    }
+    fclose(file);
+    return text;
+}
+
+/*
+ * Reads the map's mission script, creates its runtime and starts it. The
+ * script's hash goes into replays, so a replay is never played back with
+ * another script.
+ */
+static bool startMission(Match* match, const char* gameFolder, const char* mapName, uint64_t seed) {
+    char path[PATH_CAPACITY];
+    snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
+    char* source = readText(path);
+    if (source == NULL) {
+        snprintf(match->error, sizeof match->error, "%s cannot be read", path);
+        return false;
+    }
+    StateHash hash = stateHashBegin();
+    stateHashBytes(&hash, source, strlen(source));
+    match->missionHash = hash.value;
+    char chunkName[PATH_CAPACITY + 1];
+    snprintf(chunkName, sizeof chunkName, "@%s", path);
+    match->mission =
+        missionCreate(&match->world, chunkName, source, seed, match->error, sizeof match->error);
+    free(source);
+    if (match->mission == NULL) {
+        return false;
+    }
+    missionStart(match->mission);
+    return true;
+}
+
 /* Makes sure that a replay was recorded with these definitions and this map. */
 static bool replayFits(Match* match) {
     const ReplayHeader* header = &match->reader.header;
@@ -26,6 +83,9 @@ static bool replayFits(Match* match) {
     }
     if (header->mapHash != mapHash(&match->map)) {
         return fail(match, "the replay was recorded on another version of its map");
+    }
+    if (header->mission && header->missionHash != match->missionHash) {
+        return fail(match, "the replay was recorded with another version of its mission");
     }
     return true;
 }
@@ -45,6 +105,8 @@ static bool startRecording(Match* match, const char* path, const char* mapName, 
         .definitionsHash = definitionsHash(&match->definitions),
         .mapHash = mapHash(&match->map),
         .hashInterval = match->hashInterval,
+        .mission = match->mission != NULL,
+        .missionHash = match->missionHash,
     };
     snprintf(header.mapName, sizeof header.mapName, "%s", mapName);
     if (!replayWriterOpen(&match->writer, path, &header)) {
@@ -59,6 +121,8 @@ static bool abandon(Match* match) {
     if (match->replaying) {
         replayReaderClose(&match->reader);
     }
+    missionDestroy(match->mission);
+    match->mission = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
     return false;
@@ -66,7 +130,8 @@ static bool abandon(Match* match) {
 
 bool matchStart(Match* match, const MatchSettings* settings) {
     *match = (Match){0};
-    const char* mapName = settings->mapName;
+    const char* mapName = settings->missionName != NULL ? settings->missionName : settings->mapName;
+    bool isMission = settings->missionName != NULL;
     uint64_t seed = settings->seed;
     if (settings->replayPath != NULL) {
         if (!replayReaderOpen(&match->reader, settings->replayPath, match->error,
@@ -76,9 +141,9 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         match->replaying = true;
         mapName = match->reader.header.mapName;
         seed = match->reader.header.seed;
+        isMission = match->reader.header.mission;
     }
-    if (!loadGame(match, settings->gameFolder, mapName) ||
-        (match->replaying && !replayFits(match))) {
+    if (!loadGame(match, settings->gameFolder, mapName)) {
         return abandon(match);
     }
     /* A state hash once per second of play catches a drifting replay quickly. */
@@ -94,6 +159,10 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         return abandon(match);
     }
     spawnStartingUnits(match);
+    if ((isMission && !startMission(match, settings->gameFolder, mapName, seed)) ||
+        (match->replaying && !replayFits(match))) {
+        return abandon(match);
+    }
     if (settings->recordPath != NULL &&
         !startRecording(match, settings->recordPath, mapName, seed)) {
         return abandon(match);
@@ -117,8 +186,16 @@ static void checkReplayHashes(Match* match) {
     }
 }
 
+bool matchMissionOver(const Match* match) {
+    return match->mission != NULL && missionStatus(match->mission)->over;
+}
+
+const MissionStatus* matchMissionStatus(const Match* match) {
+    return match->mission != NULL ? missionStatus(match->mission) : NULL;
+}
+
 void matchStep(Match* match) {
-    if (match->replayFinished) {
+    if (match->replayFinished || matchMissionOver(match)) {
         return;
     }
     uint32_t tick = match->world.tick + 1;
@@ -133,6 +210,9 @@ void matchStep(Match* match) {
         replayWriteCommands(&match->writer, tick, commands, count);
     }
     worldTick(&match->world, commands, count);
+    if (match->mission != NULL) {
+        missionTick(match->mission);
+    }
     if (match->recording && match->hashInterval != 0 && tick % match->hashInterval == 0) {
         replayWriteHash(&match->writer, tick, worldHash(&match->world));
     }
@@ -149,6 +229,8 @@ bool matchEnd(Match* match) {
     if (match->replaying) {
         replayReaderClose(&match->reader);
     }
+    missionDestroy(match->mission);
+    match->mission = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
     return written;

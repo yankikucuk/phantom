@@ -18,7 +18,9 @@
  *
  *   header    "PHANTOMR", format version (u32), ticks per second (u32),
  *             seed (u64), definitions hash (u64), map hash (u64),
- *             hash interval (u32), map name length (u16), map name bytes
+ *             hash interval (u32), whether the map's mission runs (u8),
+ *             hash of the mission script (u64), map name length (u16),
+ *             map name bytes
  *   commands  kind 1 (u8), tick (u32), count (u16), the commands in their
  *             binary form
  *   hash      kind 2 (u8), tick (u32), state hash after the tick (u64)
@@ -26,8 +28,11 @@
  */
 
 enum {
-    /* The second version gave every command its parameter. */
-    REPLAY_FORMAT_VERSION = 2,
+    /*
+     * The second version gave every command its parameter, and the third
+     * records whether the map's mission script runs, and which script.
+     */
+    REPLAY_FORMAT_VERSION = 3,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 
@@ -39,6 +44,12 @@ typedef struct ReplayHeader {
     uint64_t mapHash;
     /* A state hash is stored after every tick whose number is a multiple of this. */
     uint32_t hashInterval;
+    /*
+     * A game played as a mission runs the map's mission script, whose text
+     * has this hash, because the script acts inside the simulation.
+     */
+    bool mission;
+    uint64_t missionHash;
     char mapName[REPLAY_MAP_NAME_CAPACITY];
 } ReplayHeader;
 

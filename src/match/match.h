@@ -2,6 +2,7 @@
 
 #include "data/mapLoader.h"
 #include "replay/replay.h"
+#include "script/mission.h"
 #include "simulation/commands.h"
 #include "simulation/definitions.h"
 #include "simulation/world.h"
@@ -11,10 +12,12 @@
 
 /*
  * A match ties one game together: it loads the definitions and the map,
- * creates the world with the starting units, takes the commands of each
- * tick from the command queue or from a replay, and records a replay when
- * asked to. The windowed program, the headless mode and the replay test
- * all run their games through a match, so they share one path.
+ * creates the world with the starting units, starts the map's mission
+ * script when the game is a mission, takes the commands of each tick from
+ * the command queue or from a replay, runs the mission after every tick,
+ * and records a replay when asked to. The windowed program, the headless
+ * mode and the tests all run their games through a match, so they share
+ * one path.
  */
 
 enum {
@@ -26,6 +29,12 @@ typedef struct MatchSettings {
     const char* gameFolder;
     /* This names the map to play, but a replay names its own map, which wins. */
     const char* mapName;
+    /*
+     * This names a mission to play instead of a map. A mission is a map
+     * whose folder also holds the script mission.lua, as fileFormats.md
+     * describes, so the name is the map's name.
+     */
+    const char* missionName;
     /* This is the seed of the simulation, and a replay brings its own seed as well. */
     uint64_t seed;
     /* This names the replay file to write while playing. */
@@ -55,6 +64,9 @@ typedef struct Match {
     uint32_t firstMismatchTick;
     /* This tells whether the playback reached the end of the replay or found it broken. */
     bool replayFinished;
+    /* The mission's runtime, or NULL when the game is not a mission. */
+    Mission* mission;
+    uint64_t missionHash;
     char error[MATCH_ERROR_CAPACITY];
 } Match;
 
@@ -67,11 +79,17 @@ typedef struct Match {
 bool matchStart(Match* match, const MatchSettings* settings);
 
 /*
- * Runs one tick. During a playback the tick's commands come from the
- * replay and its hashes are compared, and once the replay is finished the
- * call does nothing.
+ * Runs one tick, followed by the mission. During a playback the tick's
+ * commands come from the replay and its hashes are compared. Once the
+ * replay is finished or the mission is over, the call does nothing.
  */
 void matchStep(Match* match);
+
+/* Tells whether the match's mission has decided its outcome, which ends the game. */
+bool matchMissionOver(const Match* match);
+
+/* Returns the status of the match's mission, or NULL when the game is not a mission. */
+const MissionStatus* matchMissionStatus(const Match* match);
 
 /*
  * Ends the match. A recording receives its end record here. It returns

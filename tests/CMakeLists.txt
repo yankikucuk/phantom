@@ -34,6 +34,7 @@ phantomTest(combatTest phantomSimulation)
 phantomTest(economyTest phantomSimulation)
 phantomTest(productionTest phantomSimulation)
 phantomTest(replayTest phantomMatch)
+phantomTest(missionRunTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
 phantomTest(cameraTest phantomRender)
@@ -116,3 +117,10 @@ foreach(viewName IN ITEMS Front Isometric)
         PASS_REGULAR_EXPRESSION "frame saved to"
         SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
 endforeach()
+
+# A headless run plays the test mission for ten seconds and reports that its
+# outcome is still open.
+add_test(NAME headlessMission COMMAND phantom --headless --mission foothold --ticks 300
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessMission PROPERTIES
+    PASS_REGULAR_EXPRESSION "tick 300 hash 0x[0-9a-f]+\nmission: undecided")

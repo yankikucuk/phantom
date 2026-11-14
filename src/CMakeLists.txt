@@ -68,10 +68,12 @@ add_library(phantomReplay STATIC
     replay/replay.c)
 target_link_libraries(phantomReplay PUBLIC phantomSimulation PRIVATE phantomWarnings)
 
-# A match ties the definitions, the map, the world and the replays together.
+# A match ties the definitions, the map, the world, the mission and the
+# replays together.
 add_library(phantomMatch STATIC
     match/match.c)
-target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay PRIVATE phantomWarnings)
+target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission
+    PRIVATE phantomWarnings)
 
 # The translated shaders in shaders/compiled are embedded into a generated
 # C file, so the executable carries them. The file is generated again

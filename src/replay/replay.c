@@ -5,8 +5,11 @@
 
 enum {
     MAGIC_SIZE = 8,
-    /* The fixed header holds the magic, six numbers and the length of the map name. */
-    FIXED_HEADER_SIZE = MAGIC_SIZE + 4 + 4 + 8 + 8 + 8 + 4 + 2,
+    /*
+     * The fixed header holds the magic, six numbers, the mission's flag and
+     * hash, and the length of the map name.
+     */
+    FIXED_HEADER_SIZE = MAGIC_SIZE + 4 + 4 + 8 + 8 + 8 + 4 + 1 + 8 + 2,
     RECORD_COMMANDS = 1,
     RECORD_HASH = 2,
     RECORD_END = 3,
@@ -46,6 +49,8 @@ bool replayWriterOpen(ReplayWriter* writer, const char* path, const ReplayHeader
     writeNumber(writer, header->definitionsHash, 8);
     writeNumber(writer, header->mapHash, 8);
     writeNumber(writer, header->hashInterval, 4);
+    writeNumber(writer, header->mission, 1);
+    writeNumber(writer, header->missionHash, 8);
     writeNumber(writer, nameLength, 2);
     writeBytes(writer, header->mapName, nameLength);
     return !writer->failed;
@@ -132,7 +137,9 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     header->definitionsHash = readNumber(bytes + 24, 8);
     header->mapHash = readNumber(bytes + 32, 8);
     header->hashInterval = (uint32_t)readNumber(bytes + 40, 4);
-    size_t nameLength = (size_t)readNumber(bytes + 44, 2);
+    header->mission = bytes[44] != 0;
+    header->missionHash = readNumber(bytes + 45, 8);
+    size_t nameLength = (size_t)readNumber(bytes + 53, 2);
     if (nameLength >= REPLAY_MAP_NAME_CAPACITY || reader->size < FIXED_HEADER_SIZE + nameLength) {
         return failOpen(reader, error, errorCapacity, "the replay header is damaged");
     }

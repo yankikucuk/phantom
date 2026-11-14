@@ -1,9 +1,10 @@
 /*
  * The entry point of Phantom. It reads the settings from the command line
- * and starts a match, which it then either shows in a window with the
- * interface of the local player, or runs headless and reports its final
- * state hash. Both ways can record a replay or play one back, and a
- * headless run can also draw its last tick into a PNG file.
+ * and starts a match, on a map or as a mission, which it then either shows
+ * in a window with the interface of the local player, or runs headless and
+ * reports its final state hash and the mission's outcome. Both ways can
+ * record a replay or play one back, and a headless run can also draw its
+ * last tick into a PNG file.
  */
 
 #include "data/definitionsLoader.h"
@@ -62,7 +63,8 @@ static const float DUMP_MARGIN = 32.0F;
 
 static void printUsage(void) {
     fprintf(stderr, "usage: phantom [--headless] [--ticks count] [--seed number]\n"
-                    "               [--game folder] [--map name] [--view front|isometric]\n"
+                    "               [--game folder] [--map name | --mission name]\n"
+                    "               [--view front|isometric]\n"
                     "               [--record file.phr] [--replay file.phr]\n"
                     "               [--dump file.png]\n");
 }
@@ -108,6 +110,7 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
             match->seed = number;
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
                    !parseText(option, "--map", value, &match->mapName) &&
+                   !parseText(option, "--mission", value, &match->missionName) &&
                    !parseText(option, "--record", value, &match->recordPath) &&
                    !parseText(option, "--replay", value, &match->replayPath) &&
                    !parseText(option, "--dump", value, &settings->dumpPath)) {
@@ -161,7 +164,29 @@ static bool shouldStop(const Match* match, const Settings* settings) {
     if (settings->tickLimit != 0 && match->world.tick >= settings->tickLimit) {
         return true;
     }
-    return match->replaying && match->replayFinished;
+    return (match->replaying && match->replayFinished) || matchMissionOver(match);
+}
+
+/* Prints how the mission ended for every player whose outcome is decided, and its errors. */
+static void reportMission(const Match* match) {
+    const MissionStatus* status = matchMissionStatus(match);
+    if (status == NULL) {
+        return;
+    }
+    printf("mission:");
+    const char* separator = " ";
+    for (uint32_t player = 0; player < match->world.playerCount; player++) {
+        if (status->outcomes[player] != MISSION_UNDECIDED) {
+            printf("%splayer %u %s", separator, player + 1,
+                   status->outcomes[player] == MISSION_WON ? "won" : "lost");
+            separator = ", ";
+        }
+    }
+    printf("%s\n", status->over ? "" : " undecided");
+    if (missionErrorCount(match->mission) > 0) {
+        printf("mission: %u script errors, the last: %s\n", missionErrorCount(match->mission),
+               missionLastError(match->mission));
+    }
 }
 
 /* Returns the game's view, with the projection that the command line chose, if any. */
@@ -279,6 +304,7 @@ static int runHeadless(const Settings* settings) {
         matchStep(match);
     }
     printf("tick %" PRIu32 " hash 0x%016" PRIx64 "\n", match->world.tick, worldHash(&match->world));
+    reportMission(match);
     bool reproduced = !match->replaying || reportReplay(match);
     bool dumped = settings->dumpPath == NULL || dumpFrame(match, settings);
     bool written = endMatch(match);
