@@ -14,9 +14,20 @@ phantomTest(fixedPointTest phantomCore)
 phantomTest(angleTest phantomCore)
 phantomTest(randomTest phantomCore)
 phantomTest(stateHashTest phantomCore)
+phantomTest(determinismTest phantomSimulation)
 phantomTest(luaDeterministicTest lua)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)
     target_link_libraries(angleTest PRIVATE m)
 endif()
+
+# The simulation must not contain floating point. The second test runs the
+# same check on a sample that does, and passes only if the check fails.
+add_test(NAME floatCheck
+    COMMAND ${CMAKE_COMMAND} -D "folder=${PROJECT_SOURCE_DIR}/src/simulation"
+            -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
+add_test(NAME floatCheckDetectsFloats
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
+set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)

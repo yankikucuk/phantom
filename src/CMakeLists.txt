@@ -12,3 +12,9 @@ add_library(phantomCore STATIC
     core/stateHash.c)
 target_include_directories(phantomCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomCore PRIVATE phantomWarnings)
+
+# The simulation must stay free of floating point; the floatCheck test in
+# tests/CMakeLists.txt enforces this for every file in src/simulation.
+add_library(phantomSimulation STATIC
+    simulation/world.c)
+target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
