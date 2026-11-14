@@ -23,6 +23,7 @@ phantomTest(luaDeterministicTest lua)
 phantomTest(scriptSandboxTest phantomScript)
 phantomTest(definitionsTest phantomData)
 phantomTest(mapTest phantomData)
+phantomTest(routeFindingTest phantomSimulation)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)
