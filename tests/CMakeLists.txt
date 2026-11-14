@@ -44,3 +44,22 @@ add_test(NAME floatCheckDetectsFloats
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
 
+# The headless mode must run the test game and print the final state hash.
+# The program finds the game folder relative to the repository root.
+add_test(NAME headlessRun COMMAND phantom --headless --ticks 600
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessRun PROPERTIES
+    PASS_REGULAR_EXPRESSION "^tick 600 hash 0x[0-9a-f]+")
+
+# A headless run records a replay, and a second run plays it back and must
+# report that every stored hash matches.
+add_test(NAME headlessRecord
+    COMMAND phantom --headless --ticks 300 --record "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+add_test(NAME headlessReplay
+    COMMAND phantom --headless --replay "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessRecord PROPERTIES FIXTURES_SETUP headlessReplayFile)
+set_tests_properties(headlessReplay PROPERTIES
+    FIXTURES_REQUIRED headlessReplayFile
+    PASS_REGULAR_EXPRESSION "replay verified: 300 ticks, 11 hashes match")

@@ -56,3 +56,22 @@ add_library(phantomPlatform STATIC
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 
+# The renderer draws the snapshots through the camera, and the interface
+# layer turns the local player's input into commands. Both use floating
+# point, which is why they stay outside the simulation.
+add_library(phantomRender STATIC
+    render/camera.c
+    render/canvas.c
+    render/renderer.c)
+target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData PRIVATE phantomWarnings)
+
+add_library(phantomInterface STATIC
+    interface/interface.c)
+target_link_libraries(phantomInterface PUBLIC phantomRender PRIVATE phantomWarnings)
+
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomRender PUBLIC m)
+endif()
+
+add_executable(phantom main.c)
+target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomWarnings)

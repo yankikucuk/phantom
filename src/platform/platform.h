@@ -10,33 +10,38 @@
  */
 typedef struct Platform Platform;
 
-/* A colour with red, green, blue and alpha channels between 0 and 1. */
-typedef struct PlatformColor {
-    float red;
-    float green;
-    float blue;
-    float alpha;
-} PlatformColor;
-
-/* A filled rectangle in window pixels, measured from the top left corner. */
-typedef struct PlatformRectangle {
-    float x;
-    float y;
-    float width;
-    float height;
-    PlatformColor color;
-} PlatformRectangle;
-
-enum {
-    /* The largest number of rectangles that one frame can draw. */
-    PLATFORM_MAX_RECTANGLES = 256,
-};
+/* The engine reads these keys, and the interface layer binds them to actions. */
+typedef enum PlatformKey {
+    PLATFORM_KEY_LEFT,
+    PLATFORM_KEY_RIGHT,
+    PLATFORM_KEY_UP,
+    PLATFORM_KEY_DOWN,
+    PLATFORM_KEY_SHIFT,
+    PLATFORM_KEY_COUNT,
+} PlatformKey;
 
 /*
- * Opens a resizable window with the given title and size in pixels, and
- * connects it to a GPU device. It returns NULL and prints the reason when
- * that fails. The caller owns the result and releases it with
- * platformDestroy.
+ * The input of one frame. Positions are in window coordinates, measured
+ * from the top left corner, which are the coordinates of
+ * platformWindowSize. The pressed and released flags only describe what
+ * happened since the previous call to platformPollEvents.
+ */
+typedef struct PlatformInput {
+    float mouseX;
+    float mouseY;
+    bool mouseInWindow;
+    bool leftDown;
+    bool leftPressed;
+    bool leftReleased;
+    bool rightPressed;
+    bool keys[PLATFORM_KEY_COUNT];
+} PlatformInput;
+
+/*
+ * Opens a resizable window with the given title and size in window
+ * coordinates, and connects it to a GPU device. It returns NULL and prints
+ * the reason when that fails. The caller owns the result and releases it
+ * with platformDestroy.
  */
 Platform* platformCreate(const char* title, int width, int height);
 
@@ -44,22 +49,21 @@ Platform* platformCreate(const char* title, int width, int height);
 void platformDestroy(Platform* platform);
 
 /*
- * Handles the pending input events. It returns false once the player has
- * asked to close the window.
+ * Handles the pending input events and updates the input. It returns false
+ * once the player has asked to close the window.
  */
-bool platformPollEvents(Platform* platform);
+bool platformPollEvents(Platform* platform, PlatformInput* input);
 
 /* Returns a monotonic clock reading in nanoseconds. */
 uint64_t platformNanoseconds(void);
 
-/* Writes the current size of the window's drawable area in pixels. */
-void platformDrawableSize(const Platform* platform, int* width, int* height);
+/* Writes the current size of the window in window coordinates. */
+void platformWindowSize(const Platform* platform, int* width, int* height);
 
 /*
- * Draws one frame: it clears the window to the given colour and then
- * fills the rectangles in order. Rectangles beyond PLATFORM_MAX_RECTANGLES
- * are ignored. The call waits for the display when the GPU is ahead, so
- * frames are presented at the refresh rate of the display.
+ * Shows an image that fills the window. The pixels are rows of red, green,
+ * blue and alpha bytes from the top left corner, and the image is scaled to
+ * the drawable size of the window. The call waits for the display when the
+ * GPU is ahead, so frames are presented at the refresh rate of the display.
  */
-void platformPresent(Platform* platform, PlatformColor clearColor,
-                     const PlatformRectangle* rectangles, uint32_t rectangleCount);
+void platformPresentImage(Platform* platform, const uint8_t* pixels, int width, int height);
