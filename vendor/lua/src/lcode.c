@@ -1421,6 +1421,10 @@ static int constfolding (FuncState *fs, int op, expdesc *e1,
   TValue v1, v2, res;
   if (!tonumeral(e1, &v1) || !tonumeral(e2, &v2) || !validop(op, &v1, &v2))
     return 0;  /* non-numeric operands or not safe to fold */
+  /* PHANTOM PATCH (deterministic mode): '/' and '^' are left to the
+     virtual machine, which raises the error with a line number */
+  if (G(fs->ls->L)->deterministic && (op == LUA_OPDIV || op == LUA_OPPOW))
+    return 0;
   luaO_rawarith(fs->ls->L, op, &v1, &v2, &res);  /* does operation */
   if (ttisinteger(&res)) {
     e1->k = VKINT;

@@ -380,6 +380,8 @@ LUA_API unsigned lua_numbertocstring (lua_State *L, int idx, char *buff) {
 
 LUA_API size_t lua_stringtonumber (lua_State *L, const char *s) {
   size_t sz = luaO_str2num(s, s2v(L->top.p));
+  if (sz != 0 && ttisfloat(s2v(L->top.p)))  /* PHANTOM PATCH (deterministic mode) */
+    luaCheckFloat(L);
   if (sz != 0)
     api_incr_top(L);
   return sz;
@@ -521,8 +523,17 @@ LUA_API void lua_pushnil (lua_State *L) {
 
 LUA_API void lua_pushnumber (lua_State *L, lua_Number n) {
   lua_lock(L);
+  luaCheckFloat(L);  /* PHANTOM PATCH (deterministic mode) */
   setfltvalue(s2v(L->top.p), n);
   api_incr_top(L);
+  lua_unlock(L);
+}
+
+
+/* PHANTOM PATCH (deterministic mode) */
+LUA_API void luaSetDeterministic (lua_State *L, int enabled) {
+  lua_lock(L);
+  G(L)->deterministic = (enabled != 0);
   lua_unlock(L);
 }
 

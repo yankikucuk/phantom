@@ -164,6 +164,7 @@ int luaO_rawarith (lua_State *L, int op, const TValue *p1, const TValue *p2,
     case LUA_OPDIV: case LUA_OPPOW: {  /* operate only on floats */
       lua_Number n1; lua_Number n2;
       if (tonumberns(p1, n1) && tonumberns(p2, n2)) {
+        luaCheckFloat(L);  /* PHANTOM PATCH (deterministic mode) */
         setfltvalue(res, numarith(L, op, n1, n2));
         return 1;
       }
@@ -176,6 +177,7 @@ int luaO_rawarith (lua_State *L, int op, const TValue *p1, const TValue *p2,
         return 1;
       }
       else if (tonumberns(p1, n1) && tonumberns(p2, n2)) {
+        luaCheckFloat(L);  /* PHANTOM PATCH (deterministic mode) */
         setfltvalue(res, numarith(L, op, n1, n2));
         return 1;
       }

@@ -255,6 +255,7 @@ static int forprep (lua_State *L, StkId ra) {
                             : luai_numlt(init, limit))
       return 1;  /* skip the loop */
     else {
+      luaCheckFloat(L);  /* PHANTOM PATCH (deterministic mode) */
       /* make sure all values are floats */
       setfltvalue(s2v(ra), limit);
       setfltvalue(s2v(ra + 1), step);
@@ -958,6 +959,7 @@ void luaV_finishOp (lua_State *L) {
   else if (ttisfloat(v1)) {  \
     lua_Number nb = fltvalue(v1);  \
     lua_Number fimm = cast_num(imm);  \
+    checkFloat(L);  \
     pc++; setfltvalue(ra, fop(L, nb, fimm)); \
   }}
 
@@ -970,6 +972,7 @@ void luaV_finishOp (lua_State *L) {
   lua_Number n1; lua_Number n2;  \
   if (tonumberns(v1, n1) && tonumberns(v2, n2)) {  \
     StkId ra = RA(i);  \
+    checkFloat(L);  \
     pc++; setfltvalue(s2v(ra), fop(L, n1, n2));  \
   }}
 
@@ -1171,6 +1174,14 @@ void luaV_finishOp (lua_State *L) {
 ** the stack or hooks.)
 */
 #define halfProtect(exp)  (savestate(L,ci), (exp))
+
+/*
+** PHANTOM PATCH (deterministic mode): rejects a float result inside the
+** interpreter loop, after saving the state so that the error
+** reports the right line.
+*/
+#define checkFloat(L)  \
+  { if (l_unlikely(G(L)->deterministic)) halfProtect(luaRejectFloat(L)); }
 
 /*
 ** macro executed during Lua functions at points where the
@@ -1598,6 +1609,7 @@ void luaV_execute (lua_State *L, CallInfo *ci) {
           setivalue(s2v(ra), intop(-, 0, ib));
         }
         else if (tonumberns(rb, nb)) {
+          checkFloat(L);  /* PHANTOM PATCH (deterministic mode) */
           setfltvalue(s2v(ra), luai_numunm(L, nb));
         }
         else

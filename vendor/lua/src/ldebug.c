@@ -854,6 +854,13 @@ l_noret luaG_errormsg (lua_State *L) {
 }
 
 
+/* PHANTOM PATCH (deterministic mode) */
+l_noret luaRejectFloat (lua_State *L) {
+  luaG_runerror(L, "floating-point numbers are not allowed in "
+                  "deterministic mode");
+}
+
+
 l_noret luaG_runerror (lua_State *L, const char *fmt, ...) {
   CallInfo *ci = L->ci;
   const char *msg;

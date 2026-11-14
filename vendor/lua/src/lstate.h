@@ -337,6 +337,7 @@ typedef struct global_State {
   unsigned int seed;  /* randomized seed for hashes */
   lu_byte gcparams[LUA_GCPN];
   lu_byte currentwhite;
+  lu_byte deterministic;  /* PHANTOM PATCH (deterministic mode): floats are forbidden */
   lu_byte gcstate;  /* state of garbage collector */
   lu_byte gckind;  /* kind of GC running */
   lu_byte gcstopem;  /* stops emergency collections */

@@ -267,6 +267,8 @@ static int read_numeral (LexState *ls, SemInfo *seminfo) {
   }
   else {
     lua_assert(ttisfloat(&obj));
+    if (G(ls->L)->deterministic)  /* PHANTOM PATCH (deterministic mode) */
+      lexerror(ls, "floating-point literal in deterministic mode", TK_FLT);
     seminfo->r = fltvalue(&obj);
     return TK_FLT;
   }

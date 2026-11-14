@@ -381,6 +381,12 @@ LUA_API void      (lua_setallocf) (lua_State *L, lua_Alloc f, void *ud);
 LUA_API void (lua_toclose) (lua_State *L, int idx);
 LUA_API void (lua_closeslot) (lua_State *L, int idx);
 
+/*
+** PHANTOM PATCH (deterministic mode): while it is enabled, every attempt
+** to create a floating-point number raises an error.
+*/
+LUA_API void (luaSetDeterministic) (lua_State *L, int enabled);
+
 
 /*
 ** {==============================================================

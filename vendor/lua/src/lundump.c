@@ -223,6 +223,7 @@ static void loadConstants (LoadState *S, Proto *f) {
         setbtvalue(o);
         break;
       case LUA_VNUMFLT:
+        luaCheckFloat(S->L);  /* PHANTOM PATCH (deterministic mode) */
         setfltvalue(o, loadNumber(S));
         break;
       case LUA_VNUMINT:

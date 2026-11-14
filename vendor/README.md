@@ -64,3 +64,49 @@ The checksum matches the one listed for the archive on
 <https://www.lua.org/ftp/>. The folder holds the upstream `src` folder
 and `README`. The stand-alone interpreter (`lua.c`) and the compiler
 (`luac.c`) are kept in the copy, but they are not built.
+
+### The deterministic-mode patch
+
+Phantom adds a deterministic mode to Lua, as decided in
+`docs/decisions/luaScripting.md`. It is controlled by one flag per Lua
+state, which the host sets with `luaSetDeterministic(state, 1)`. While the
+flag is on, every attempt to create a floating-point number raises a Lua
+error, while integer arithmetic and integer division with `//` keep
+working. The flag is off in a new state, so unpatched behaviour is the
+default.
+
+Every change is marked with the comment `PHANTOM PATCH (deterministic
+mode)`, so `grep -rn "PHANTOM PATCH" vendor/lua` lists all of them. The
+patch touches these places:
+
+| File | Change |
+|---|---|
+| `lstate.h`, `lstate.c` | The flag `deterministic` in `global_State`, cleared when a state is created. |
+| `lua.h`, `lapi.c` | The public function `luaSetDeterministic`. |
+| `ldebug.h`, `ldebug.c` | `luaRejectFloat`, which raises the error, and the macro `luaCheckFloat`. |
+| `llex.c` | Float literals such as `1.5`, `1e3` and integers too large for 64 bits are rejected while the chunk is compiled. |
+| `lcode.c` | `/` and `^` on constants are not folded at compile time, so the error is raised at run time with a line number. |
+| `lvm.c` | Every instruction that would produce a float raises the error: `/`, `^`, arithmetic on an existing float, unary minus on a float and a `for` loop with float values. |
+| `lobject.c` | Float results of `lua_arith`, which also serves string arithmetic such as `"3" / 1`. |
+| `lapi.c` | `lua_pushnumber`, which covers every library function that returns a float, such as `math.sqrt` and `math.random()`, and `lua_stringtonumber`, which covers `tonumber("1.5")` and `"1.5" + 1`. |
+| `lundump.c` | Float constants in precompiled chunks. |
+
+The host has to observe three rules for a deterministic state:
+
+- The libraries are opened before the flag is set, because opening the
+  math library creates `math.pi` and `math.huge`. Those two values stay
+  readable afterwards, but any arithmetic on them raises the error. The
+  script host of a later milestone removes them from the sandbox.
+- The state is created with `lua_newstate` and a fixed hash seed instead
+  of `luaL_newstate`, which picks a random seed and would make the order
+  of `pairs` differ between runs.
+- `math.random` keeps its own randomly seeded generator. Scripts in the
+  simulation must use the engine's generator instead, which the script
+  host will provide.
+
+The test `tests/luaDeterministicTest.c` checks that integer code still
+runs, that each kind of float creation listed above is rejected, that the
+error names the right line, and that the mode is off by default.
+
+When Lua is updated, the new sources are copied over the old ones and
+every marked change is applied again.

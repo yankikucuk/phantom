@@ -55,6 +55,11 @@ LUAI_FUNC l_noret luaG_ordererror (lua_State *L, const TValue *p1,
                                                  const TValue *p2);
 LUAI_FUNC l_noret luaG_errnnil (lua_State *L, LClosure *cl, int k);
 LUAI_FUNC l_noret luaG_runerror (lua_State *L, const char *fmt, ...);
+
+/* PHANTOM PATCH (deterministic mode) */
+LUAI_FUNC l_noret luaRejectFloat (lua_State *L);
+#define luaCheckFloat(L)  \
+  { if (l_unlikely(G(L)->deterministic)) luaRejectFloat(L); }
 LUAI_FUNC const char *luaG_addinfo (lua_State *L, const char *msg,
                                                   TString *src, int line);
 LUAI_FUNC l_noret luaG_errormsg (lua_State *L);
