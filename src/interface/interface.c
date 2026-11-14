@@ -136,7 +136,11 @@ static const EntityView* entityUnderPoint(const Camera* camera, const InterfaceV
     const EntityView* found = NULL;
     for (uint32_t index = 0; index < view->snapshot->entityCount; index++) {
         const EntityView* entity = &view->snapshot->entities[index];
-        if ((entity->owner == player) == owned && isUnderPoint(camera, view, entity, point)) {
+        const EntityDefinition* type = &view->definitions->entityTypes[entity->entityType];
+        bool seen = entity->owner == player ||
+                    visibilitySeesEntity(view->visibility, type, entity->position);
+        if ((entity->owner == player) == owned && seen &&
+            isUnderPoint(camera, view, entity, point)) {
             /* Later entities are drawn on top, so the last one found is the one seen. */
             found = entity;
         }

@@ -246,10 +246,15 @@ static void playEvent(GameAudio* audio, const WorldEvent* event) {
     }
 }
 
-void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot) {
+void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot,
+                         const VisibilityView* visibility) {
     for (uint32_t number = 0; number < snapshot->eventCount; number++) {
         const WorldEvent* event = &snapshot->events[number];
-        if (event->entityType < DEFINITIONS_MAX_ENTITY_TYPES) {
+        /* What happens out of the local player's sight is not heard, unless it is the player's own.
+         */
+        bool heard = event->owner == audio->localPlayer ||
+                     visibilitySeenAt(visibility, event->position.x, event->position.y);
+        if (event->entityType < DEFINITIONS_MAX_ENTITY_TYPES && heard) {
             playEvent(audio, event);
         }
     }

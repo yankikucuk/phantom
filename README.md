@@ -433,6 +433,17 @@ tests fail when a folder changes without its package being converted
 again. The choices are described in
 `docs/decisions/sixthMilestoneFirstPart.md`.
 
+## The fog of war
+
+Each player sees only what its units and buildings see. Cells never seen
+are black, cells seen before are dimmed with the enemy buildings where
+they were last seen, and enemies out of sight can be neither picked nor
+attacked; computer opponents see no more than a human would. `--no-fog`
+plays a match without it, and a game can turn it off in `game.lua` with
+`fogOfWar = false`. Missions can reveal a named area with
+`mission.revealArea(name)`. Replays show everything. The choices are
+described in `docs/decisions/fogOfWar.md`.
+
 ## Multiplayer games
 
 One player hosts a game on a port and the others join it at the host's
@@ -606,6 +617,7 @@ The decisions below are listed in the order in which they were made.
 23. [Decisions of the first part of the sixth milestone](docs/decisions/sixthMilestoneFirstPart.md)
 24. [Decisions of the first part of the seventh milestone](docs/decisions/seventhMilestoneFirstPart.md)
 25. [Projectiles](docs/decisions/projectiles.md)
+26. [Sight and the fog of war](docs/decisions/fogOfWar.md)
 
 ## Layout
 

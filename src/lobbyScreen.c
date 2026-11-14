@@ -142,8 +142,14 @@ static void drawLobby(LobbyStage* stage, Platform* platform, LobbyChoice* choice
     widgetsEnd(&stage->widgets);
     RenderOverlay overlay = {0};
     RenderPanel panel = {stage->panel->items, stage->panel->count};
-    RenderScene scene = {stage->definitions, &stage->map, stage->snapshot, stage->snapshot, 1.0F,
-                         &overlay,           &panel};
+    RenderScene scene = {stage->definitions,
+                         &stage->map,
+                         stage->snapshot,
+                         stage->snapshot,
+                         1.0F,
+                         &overlay,
+                         &panel,
+                         NULL};
     renderFrame(stage->renderer, &stage->camera, &scene);
 }
 

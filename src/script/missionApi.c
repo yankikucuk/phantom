@@ -22,6 +22,9 @@
  *   mission.watchArea(name, x, y, width, height)
  *                                         calls mission.onUnitEntersArea(name, unit); without
  *                                         a rectangle, the map's area of the name is watched
+ *   mission.revealArea(name, player)      shows the map's area of the name to the player,
+ *                                         counted from 1, or to every player without one,
+ *                                         for good under the fog of war
  *   mission.setTitle(text)                names the mission above its objectives
  *   mission.showMessage(text, seconds)    shows a message, for six seconds by default
  *   mission.setObjective(key, text)       adds an open objective or changes its text
@@ -230,6 +233,21 @@ static const MissionPlace* findPlace(const Mission* mission, const char* name) {
         }
     }
     return NULL;
+}
+
+static int missionRevealArea(lua_State* state) {
+    Mission* mission = missionOf(state);
+    const MissionPlace* place = findPlace(mission, luaL_checkstring(state, 1));
+    luaL_argcheck(state, place != NULL, 1, "the map has no area of this name");
+    uint8_t player = WORLD_MAX_PLAYERS;
+    if (!lua_isnoneornil(state, 2)) {
+        lua_Integer number = luaL_checkinteger(state, 2);
+        luaL_argcheck(state, number >= 1 && number <= (lua_Integer)mission->world->playerCount, 2,
+                      "the map has no such player");
+        player = (uint8_t)(number - 1);
+    }
+    worldReveal(mission->world, player, place->x, place->y, place->width, place->height);
+    return 0;
 }
 
 static int missionWatchArea(lua_State* state) {
@@ -664,6 +682,7 @@ static const luaL_Reg MISSION_FUNCTIONS[] = {
     {"startInterval", missionStartInterval},
     {"stopTimer", missionStopTimer},
     {"watchArea", missionWatchArea},
+    {"revealArea", missionRevealArea},
     {"setTitle", missionSetTitle},
     {"showMessage", missionShowMessage},
     {"setObjective", missionSetObjective},

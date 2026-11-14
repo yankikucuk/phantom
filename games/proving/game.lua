@@ -14,6 +14,10 @@ game = {
     -- the option --view chooses either one for a single run.
     view = { projection = "front", pitch = 45, pixelsPerCell = 32 },
 
+    -- Each player sees only what its units and buildings see. False lets
+    -- every player see the whole map; --no-fog does so for one match.
+    fogOfWar = true,
+
     -- The sprites are rendered from the models at four times the pixels
     -- per cell and packed in three levels, at the scales four, two and one.
     -- Only the art tool phantomArt reads this table.

@@ -1,0 +1,71 @@
+# Sight and the fog of war
+
+## Context
+
+The sight component was loaded from the first playable slice on, but no
+system used it: every player saw everything. The owner decided how sight
+and the fog of war work, as part of the work that followed the first part
+of the seventh milestone.
+
+## Decision
+
+### In the simulation
+
+The simulation keeps, for every player, a byte of bits for every cell:
+whether one of the player's entities sees it now, whether the player has
+ever seen it, and whether a mission has revealed it for good, which counts
+as seeing it. Once in five ticks, at the end of the tick, the sight system
+clears what every player sees and marks, for each entity with sight, the
+cells whose middle lies within its range as seen and explored for its
+owner. These are plain circles; heights and cliffs hide nothing yet. All
+of it is in whole cells and fixed point, in the order of the entities, so
+every machine of a multiplayer game sees alike.
+
+A player sees its own entities always, and another's when it sees the
+entity's cell or, for a building, any cell of its footprint. An enemy is a
+target only while its shooter's side sees it, so a tower cannot shoot what
+its side does not see. The counts of explored cells stand for the grids in
+the state hash, because they change exactly when the grids do and cost
+nothing to hash; saved games keep the whole grids in the third version of
+the simulation's section, and older saved games load with the fog off, as
+they were played.
+
+### Switching it off
+
+The fog of war is on unless the game's `game.lua` says `fogOfWar = false`
+or the match is started with `--no-fog`. A replay records whether the fog
+was on, in the fourth version of its header, and plays back the same; the
+lobby of a multiplayer game carries the host's choice to every machine.
+
+### Computer opponents
+
+A computer opponent sees only what its player sees, so it plays as fairly
+as a human: the questions about enemies answer only for those in sight,
+and `world.explored(x, y)` and `world.seen(x, y)` tell what the player has
+seen. The standard opponent remembers the enemy buildings it has seen,
+forgets one once it sees the place empty, and sends a wave to the nearest
+remembered building or, knowing none, to the unexplored place farthest
+from its base.
+
+### Missions
+
+`mission.revealArea(name, player)` shows a named area of the map to the
+player, or to every player without one, for good. The test mission shows
+its pass to the player, so the player knows where to go.
+
+### On the screen
+
+The game publishes the local player's grid after every tick for the parts
+that only read snapshots. The renderer draws cells never seen black and
+cells seen before dimmed, hides enemy units and projectiles out of sight,
+and keeps drawing an enemy building where it was last seen until its place
+is in sight again; the interface cannot pick or attack what is out of
+sight; and sounds out of sight are not heard, except the player's own. A
+replay shows everything.
+
+## Postponed
+
+- Soft edges of the fog, drawn from a texture rather than by cells.
+- Sight that heights and cliffs block.
+- A minimap, which would show the explored map.
+- Choosing whose view a replay shows.

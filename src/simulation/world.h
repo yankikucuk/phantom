@@ -456,6 +456,26 @@ void worldReveal(World* world, uint8_t player, int32_t x, int32_t y, int32_t wid
 void worldPublishVisibility(const World* world, uint8_t player, uint8_t* cells);
 
 /*
+ * A player's view as worldPublishVisibility writes it, for the parts of the
+ * engine that only read snapshots: the renderer, the interface and the
+ * audio. Without cells, as in a replay that shows everything, every place
+ * is seen.
+ */
+typedef struct VisibilityView {
+    const uint8_t* cells;
+    uint32_t width;
+    uint32_t height;
+} VisibilityView;
+
+/* Tells whether the view sees the place now. */
+bool visibilitySeenAt(const VisibilityView* view, Fixed x, Fixed y);
+
+/* Tells whether the view sees an entity of the type at the place: a building by any of its cells.
+ */
+bool visibilitySeesEntity(const VisibilityView* view, const EntityDefinition* type,
+                          WorldPosition position);
+
+/*
  * Tells whether the player may place a building of the entity type with
  * the centre of its footprint at the position. Every cell of the footprint
  * must lie on the map, be buildable, hold no resources and be free of

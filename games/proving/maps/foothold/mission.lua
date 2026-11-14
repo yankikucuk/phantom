@@ -35,8 +35,10 @@ function mission.onStart()
     mission.setObjective("pass", "Lead your forces through the pass in the ridge.")
     mission.setObjective("outpost", "Destroy the enemy outpost beyond the ridge.")
     mission.setObjective("yard", "Keep your construction yard standing.")
-    -- The map names the open gap in the middle of the ridge "pass".
+    -- The map names the open gap in the middle of the ridge "pass"; the
+    -- player is shown it through the fog of war, to know where to go.
     mission.watchArea("pass")
+    mission.revealArea("pass", 1)
     mission.startTimer("reinforcements", REINFORCEMENT_SECONDS)
     mission.startTimer("firstRaid", FIRST_RAID_SECONDS)
     mission.showMessage("The enemy holds the hills beyond the ridge. Take the pass.", 8)

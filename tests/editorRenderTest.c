@@ -12,7 +12,10 @@
  * the ground rather than glow, and a decal of a kind that the terrain set
  * lacks must be skipped. A rock placed as a prop must show its grey
  * stone where the grass was, and a prop the game lacks must be skipped. A
- * projectile in flight must show as a bright dot over the ground.
+ * projectile in flight must show as a bright dot over the ground. Under the
+ * fog of war, cells never seen must be black and cells seen before dimmed;
+ * an enemy building seen once must stay drawn where it was after it is out
+ * of sight, and an enemy unit out of sight must not be drawn.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -42,7 +45,7 @@ static void drawInto(Platform* platform, Renderer* renderer, const Camera* camer
     editorSceneSnapshot(document, &snapshot);
     RenderOverlay overlay = {.showClasses = showClasses};
     RenderScene scene = {
-        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL};
+        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL, NULL};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
 }
@@ -55,6 +58,62 @@ static int brightnessAt(const GraphicsImage* image, ScreenPoint point) {
     const uint8_t* bytes =
         image->pixels + ((size_t)(int)point.y * (size_t)image->width + (size_t)(int)point.x) * 4;
     return bytes[0] + bytes[1] + bytes[2];
+}
+
+/* Draws the document's map with one enemy building and one enemy unit, through a view. */
+static void drawFogged(Platform* platform, Renderer* renderer, const Camera* camera,
+                       const EditorDocument* document, const VisibilityView* view,
+                       GraphicsImage* image) {
+    editorSceneSnapshot(document, &snapshot);
+    RenderOverlay overlay = {.localPlayer = 0};
+    RenderScene scene = {
+        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL, view};
+    renderFrame(renderer, camera, &scene);
+    CHECK(graphicsReadFrame(platform, image));
+}
+
+static void testFog(Platform* platform, Renderer* renderer, const Camera* camera,
+                    EditorDocument* document, const GraphicsImage* open) {
+    uint16_t yard = (uint16_t)definitionsFindEntityType(document->definitions, "constructionYard");
+    uint16_t tank = (uint16_t)definitionsFindEntityType(document->definitions, "tank");
+    CHECK(editorPlaceUnit(document, 1, yard, 30.5F, 30.5F, 0));
+    CHECK(editorPlaceUnit(document, 1, tank, 34.5F, 20.5F, 0));
+    static uint8_t cells[MAP_EDGE * MAP_EDGE];
+    VisibilityView view = {cells, MAP_EDGE, MAP_EDGE};
+    /* First everything is seen, so the yard is remembered. */
+    memset(cells, VISIBILITY_SEEN | VISIBILITY_EXPLORED, sizeof cells);
+    GraphicsImage seen;
+    drawFogged(platform, renderer, camera, document, &view, &seen);
+    /* Then the east is out of sight but explored, and the south-west never seen. */
+    for (uint32_t y = 0; y < MAP_EDGE; y++) {
+        for (uint32_t x = 0; x < MAP_EDGE; x++) {
+            cells[y * MAP_EDGE + x] = x >= 20              ? VISIBILITY_EXPLORED
+                                      : (x < 10 && y < 10) ? 0
+                                                           : VISIBILITY_SEEN | VISIBILITY_EXPLORED;
+        }
+    }
+    GraphicsImage fogged;
+    drawFogged(platform, renderer, camera, document, &view, &fogged);
+    ScreenPoint never = cameraToScreen(camera, 4.5F, 4.5F, 0.0F);
+    CHECK(brightnessAt(&fogged, never) == 0);
+    ScreenPoint dimmed = cameraToScreen(camera, 25.5F, 5.5F, 0.0F);
+    CHECK(brightnessAt(&fogged, dimmed) > 0 &&
+          brightnessAt(&fogged, dimmed) * 3 < brightnessAt(open, dimmed) * 2);
+    /* The yard is drawn where it was seen, dimmed; the tank is not drawn. */
+    ScreenPoint yardMiddle = cameraToScreen(camera, 30.5F, 30.5F, 0.3F);
+    const uint8_t* yardSeen = pixelAt(&seen, yardMiddle);
+    const uint8_t* yardRemembered = pixelAt(&fogged, yardMiddle);
+    CHECK(yardSeen[0] > yardSeen[2] + 40 && yardRemembered[0] > yardRemembered[2] + 20);
+    /* Without the tank the fogged picture is the same where it stands. */
+    ScreenPoint tankPlace = cameraToScreen(camera, 34.5F, 20.5F, 0.3F);
+    CHECK(brightnessAt(&seen, tankPlace) != brightnessAt(open, tankPlace));
+    CHECK(editorRemoveUnitNear(document, 34.5F, 20.5F, 0.5F));
+    GraphicsImage withoutTank;
+    drawFogged(platform, renderer, camera, document, &view, &withoutTank);
+    CHECK(brightnessAt(&fogged, tankPlace) == brightnessAt(&withoutTank, tankPlace));
+    graphicsFreeImage(&withoutTank);
+    graphicsFreeImage(&seen);
+    graphicsFreeImage(&fogged);
 }
 
 int main(void) {
@@ -173,13 +232,15 @@ int main(void) {
     snapshot.projectiles[0] =
         (ProjectileView){.serial = 1, .position = {32 * FIXED_ONE, 12 * FIXED_ONE, FIXED_ONE}};
     RenderOverlay noOverlay = {0};
-    RenderScene flying = {definitions, &document.map, &snapshot, &snapshot, 1.0F, &noOverlay, NULL};
+    RenderScene flying = {definitions, &document.map, &snapshot, &snapshot,
+                          1.0F,        &noOverlay,    NULL,      NULL};
     renderFrame(fresh, &camera, &flying);
     GraphicsImage shell;
     CHECK(graphicsReadFrame(platform, &shell));
     ScreenPoint shellPlace = cameraToScreen(&camera, 32.0F, 12.0F, 1.0F);
     CHECK(brightnessAt(&shell, shellPlace) > brightnessAt(&after, shellPlace) + 150);
     graphicsFreeImage(&shell);
+    testFog(platform, fresh, &camera, &document, &after);
     GraphicsImage classes;
     drawInto(platform, fresh, &camera, &document, true, &classes);
     const uint8_t* cliffTint = pixelAt(&classes, painted);

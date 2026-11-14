@@ -53,8 +53,13 @@ void gameAudioDestroy(GameAudio* audio);
 /* Takes the volumes of the settings, each a percent of full volume. */
 void gameAudioSetVolumes(GameAudio* audio, const GameSettings* settings);
 
-/* Plays the sounds of the events of the tick that the snapshot describes. */
-void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot);
+/*
+ * Plays the sounds of the events of the tick that the snapshot describes,
+ * leaving out what happened out of the local player's sight under the fog
+ * of war; without a view, everything is heard.
+ */
+void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot,
+                         const VisibilityView* visibility);
 
 /* Plays what the interface asks for; the entity type matters only for a unit's answers. */
 void gameAudioCue(GameAudio* audio, AudioCue cue, uint16_t entityType);

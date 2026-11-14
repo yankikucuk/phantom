@@ -114,7 +114,7 @@ static bool drawFrame(const Match* match, const WorldSnapshot* snapshot, const C
     CHECK(renderer != NULL);
     RenderOverlay overlay = {0};
     RenderScene scene = {
-        &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, NULL};
+        &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, NULL, NULL};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, frame));
     rendererDestroy(renderer);

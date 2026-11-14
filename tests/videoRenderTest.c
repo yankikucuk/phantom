@@ -99,7 +99,7 @@ int main(void) {
     RenderPanel panel = {&item, 1};
     RenderOverlay overlay = {0};
     RenderScene scene = {
-        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, &panel};
+        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, &panel, NULL};
     renderFrame(renderer, &camera, &scene);
     GraphicsImage image;
     CHECK(graphicsReadFrame(platform, &image));

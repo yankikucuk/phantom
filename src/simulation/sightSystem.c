@@ -137,11 +137,11 @@ bool worldEntitySeen(const World* world, uint8_t player, Handle entity) {
 
 void worldReveal(World* world, uint8_t player, int32_t x, int32_t y, int32_t width,
                  int32_t height) {
-    for (uint8_t viewer = 0; viewer < world->playerCount; viewer++) {
+    for (uint32_t viewer = 0; viewer < world->playerCount; viewer++) {
         if (player < WORLD_MAX_PLAYERS && viewer != player) {
             continue;
         }
-        uint8_t* view = viewOf(world, viewer);
+        uint8_t* view = viewOf(world, (uint8_t)viewer);
         for (int32_t row = y < 0 ? 0 : y; row < y + height && row < (int32_t)world->grid.height;
              row++) {
             for (int32_t column = x < 0 ? 0 : x;
@@ -154,6 +154,38 @@ void worldReveal(World* world, uint8_t player, int32_t x, int32_t y, int32_t wid
             }
         }
     }
+}
+
+static bool viewSeesCell(const VisibilityView* view, int32_t x, int32_t y) {
+    if (x < 0 || y < 0 || x >= (int32_t)view->width || y >= (int32_t)view->height) {
+        return false;
+    }
+    uint8_t bits = view->cells[(size_t)y * view->width + (size_t)x];
+    return (bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED)) != 0;
+}
+
+bool visibilitySeenAt(const VisibilityView* view, Fixed x, Fixed y) {
+    return view == NULL || view->cells == NULL ||
+           viewSeesCell(view, x >> FIXED_FRACTION_BITS, y >> FIXED_FRACTION_BITS);
+}
+
+bool visibilitySeesEntity(const VisibilityView* view, const EntityDefinition* type,
+                          WorldPosition position) {
+    if (view == NULL || view->cells == NULL || !(type->components & COMPONENT_BUILDING)) {
+        return visibilitySeenAt(view, position.x, position.y);
+    }
+    int32_t width = (int32_t)type->building.width;
+    int32_t height = (int32_t)type->building.height;
+    int32_t left = (position.x - fixedFromInt(width) / 2) >> FIXED_FRACTION_BITS;
+    int32_t bottom = (position.y - fixedFromInt(height) / 2) >> FIXED_FRACTION_BITS;
+    for (int32_t y = bottom; y < bottom + height; y++) {
+        for (int32_t x = left; x < left + width; x++) {
+            if (viewSeesCell(view, x, y)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void worldPublishVisibility(const World* world, uint8_t player, uint8_t* cells) {

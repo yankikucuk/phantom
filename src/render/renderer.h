@@ -144,6 +144,14 @@ typedef struct RenderScene {
     const RenderOverlay* overlay;
     /* The panel is drawn over everything, and it is NULL when there is none. */
     const RenderPanel* panel;
+    /*
+     * The local player's view under the fog of war, or NULL when the player
+     * sees everything, as without the fog or in a replay. Cells never seen
+     * are drawn black and cells seen before are drawn dimmed; enemies out of
+     * sight are hidden, except the buildings, which stay where they were
+     * last seen until their place is seen again.
+     */
+    const VisibilityView* visibility;
 } RenderScene;
 
 /*

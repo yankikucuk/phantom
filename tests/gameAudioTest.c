@@ -77,7 +77,7 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
         for (uint32_t number = 0; number < snapshot->eventCount; number++) {
             shots += snapshot->events[number].kind == WORLD_EVENT_SHOT;
         }
-        gameAudioHandleTick(audio, snapshot);
+        gameAudioHandleTick(audio, snapshot, NULL);
         uint32_t playing = gameAudioMixer(audio)->voiceCount;
         busiest = playing > busiest ? playing : busiest;
         double start = secondsNow();

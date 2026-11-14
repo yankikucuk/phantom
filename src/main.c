@@ -363,8 +363,7 @@ static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camer
         RenderPanel panel;
         interfacePanel(interface, &panel);
         RenderScene scene = {
-            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, &panel,
-        };
+            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, &panel, NULL};
         saved = saveFrame(platform, renderer, camera, &scene, path);
     }
     free(interface);
@@ -496,6 +495,14 @@ typedef struct Screen {
     bool lostShown;
     bool stalled;
     uint32_t replacementsShown;
+    /*
+     * The local player's view under the fog of war, published from the
+     * world after every tick, or not shown when the player sees everything,
+     * as without the fog or while a replay plays.
+     */
+    bool showsFog;
+    uint8_t* visibilityCells;
+    VisibilityView visibility;
 } Screen;
 
 /* The sound queued for the sound card is heard this long after the mixer has taken it. */
@@ -686,6 +693,18 @@ static void playMissionSounds(const Match* match, Screen* screen) {
     }
 }
 
+/* Brings the local player's view up to date from the world, when the fog is shown. */
+static void publishVisibility(const Match* match, Screen* screen) {
+    if (screen->showsFog) {
+        worldPublishVisibility(&match->world, screen->localPlayer, screen->visibilityCells);
+    }
+}
+
+/* Returns the local player's view for the parts that draw and sound, or NULL for all. */
+static const VisibilityView* viewOf(const Screen* screen) {
+    return screen->showsFog ? &screen->visibility : NULL;
+}
+
 /*
  * Runs one tick of a multiplayer game when its turn has come. It returns
  * false while the turn has not arrived, and stops the game for good when
@@ -721,8 +740,9 @@ static bool advanceTick(Match* match, Screen* screen, const Settings* settings) 
         matchStep(match);
     }
     worldPublish(&match->world, screen->current);
+    publishVisibility(match, screen);
     if (screen->audio != NULL) {
-        gameAudioHandleTick(screen->audio, screen->current);
+        gameAudioHandleTick(screen->audio, screen->current, viewOf(screen));
         playMissionSounds(match, screen);
     }
     /* Multiplayer games are not saved in this first part. */
@@ -783,6 +803,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         .windowWidth = (float)width,
         .windowHeight = (float)height,
         .fonts = rendererFonts(screen->renderer),
+        .visibility = viewOf(screen),
         .mission = matchMissionStatus(match),
     };
     InterfaceVideo cutscene = {0};
@@ -800,15 +821,14 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     interfaceOverlay(&screen->interface, &overlay);
     RenderPanel panel;
     interfacePanel(&screen->interface, &panel);
-    RenderScene scene = {
-        &match->definitions,
-        &match->map,
-        screen->previous,
-        screen->current,
-        blend,
-        &overlay,
-        &panel,
-    };
+    RenderScene scene = {&match->definitions,
+                         &match->map,
+                         screen->previous,
+                         screen->current,
+                         blend,
+                         &overlay,
+                         &panel,
+                         viewOf(screen)};
     renderFrame(screen->renderer, &screen->camera, &scene);
     updateAudio(screen);
 }
@@ -965,6 +985,24 @@ static GameAudio* startAudio(const Match* match, const Settings* settings,
     return audio;
 }
 
+/* Prepares the local player's view of a match played under the fog of war, but not of a replay. */
+static bool startFog(const Match* match, Screen* screen) {
+    screen->showsFog = match->world.fogOfWar && !match->replaying;
+    if (!screen->showsFog) {
+        return true;
+    }
+    size_t cellCount = (size_t)match->map.width * match->map.height;
+    screen->visibilityCells = malloc(cellCount);
+    if (screen->visibilityCells == NULL) {
+        fprintf(stderr, "phantom: there is not enough memory for the fog of war\n");
+        return false;
+    }
+    screen->visibility =
+        (VisibilityView){screen->visibilityCells, match->map.width, match->map.height};
+    publishVisibility(match, screen);
+    return true;
+}
+
 /*
  * Prepares the screen for a match: the renderer for its map, the camera and
  * the interface, which a loaded game takes from its saved section, and the
@@ -999,6 +1037,9 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
     }
     screen->audio = startAudio(match, settings, &screen->playerSettings, screen->localPlayer);
     screen->missionMusic[0] = '\0';
+    if (!startFog(match, screen)) {
+        return false;
+    }
     startMissionVideos(match, screen, settings->match.gameFolder);
     return true;
 }
@@ -1084,6 +1125,9 @@ static int runWindowed(const Settings* settings) {
             rendererDestroy(screen.renderer);
             screen.renderer = NULL;
         }
+        free(screen.visibilityCells);
+        screen.visibilityCells = NULL;
+        screen.showsFog = false;
         stopVideo(&screen, &screen.cutscene);
         stopVideo(&screen, &screen.panelVideo);
         gameAudioDestroy(screen.audio);

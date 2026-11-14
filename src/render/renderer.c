@@ -31,6 +31,8 @@ static const Color SHOT = {255, 236, 150, 255};
 static const Color PROJECTILE = {255, 214, 120, 255};
 static const Color PROJECTILE_TRAIL = {255, 190, 110, 150};
 static const Color IMPACT = {255, 170, 70, 220};
+static const Color FOG_EXPLORED = {0, 0, 0, 140};
+static const Color FOG_UNEXPLORED = {0, 0, 0, 255};
 static const Color BOX_FILL = {120, 220, 120, 40};
 static const Color BOX_EDGE = {140, 240, 140, 255};
 static const Color MOVE_MARKER = {120, 240, 120, 255};
@@ -86,6 +88,8 @@ typedef struct DrawnEntity {
     float scale;
     /* The handle's index of an entity, or a number after every entity's for a prop. */
     uint32_t order;
+    /* An enemy building drawn where it was last seen, which the local player does not see now. */
+    bool ghost;
     /* The number of the entity's sprite in the sheet, or -1 when it is drawn as a placeholder. */
     int32_t sprite;
     float x;
@@ -122,6 +126,11 @@ struct Renderer {
     SpriteBatch batch;
     DrawnEntity* drawn;
     uint32_t drawnCount;
+    /* The enemy buildings the local player has seen, as they were last seen. */
+    uint32_t ghostCount;
+    EntityView* ghosts;
+    /* The place of each entity slot in the current snapshot, or -1, rebuilt every frame. */
+    int32_t* viewOfSlot;
     /*
      * The cells of the map that hold resources at the start, in the order of
      * their cells, which is the order of the snapshot's amounts, with their
@@ -359,10 +368,14 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
         return NULL;
     }
     renderer->platform = platform;
-    renderer->drawn = malloc(sizeof(DrawnEntity) * (WORLD_MAX_ENTITIES + MAP_MAX_PROPS));
-    bool ready = renderer->drawn != NULL && spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) &&
-                 listFields(renderer, map) && uploadAtlas(renderer) &&
-                 uploadTerrain(renderer, map, terrainSet, gameFolder) &&
+    /* An entity, a ghost of an enemy building or a prop may be drawn in each place. */
+    renderer->drawn = malloc(sizeof(DrawnEntity) * (2 * WORLD_MAX_ENTITIES + MAP_MAX_PROPS));
+    renderer->ghosts = malloc(sizeof(EntityView) * WORLD_MAX_ENTITIES);
+    renderer->viewOfSlot = malloc(sizeof(int32_t) * WORLD_MAX_ENTITIES);
+    bool ready = renderer->drawn != NULL && renderer->ghosts != NULL &&
+                 renderer->viewOfSlot != NULL &&
+                 spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) && listFields(renderer, map) &&
+                 uploadAtlas(renderer) && uploadTerrain(renderer, map, terrainSet, gameFolder) &&
                  spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
                  loadFonts(renderer, definitions, gameFolder) &&
                  loadDecals(renderer, terrainSet, gameFolder) && loadProps(renderer, gameFolder);
@@ -390,6 +403,8 @@ void rendererDestroy(Renderer* renderer) {
     fontsDestroy(renderer->fonts);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
+    free(renderer->ghosts);
+    free(renderer->viewOfSlot);
     free(renderer->fieldCells);
     free(renderer->fieldTypes);
     free(renderer->fieldStarts);
@@ -616,14 +631,87 @@ static void placeProps(Renderer* renderer, const Camera* camera, const GameMap* 
     }
 }
 
+/* Tells whether the local player sees the entity: its own always, others only in sight. */
+static bool seesEntity(const RenderScene* scene, const EntityView* view) {
+    if (scene->visibility == NULL || view->owner == scene->overlay->localPlayer) {
+        return true;
+    }
+    const EntityDefinition* type = &scene->definitions->entityTypes[view->entityType];
+    return visibilitySeesEntity(scene->visibility, type, view->position);
+}
+
+/*
+ * Remembers the enemy buildings in sight as they are, and forgets the ones
+ * whose place is in sight again without them, so the picture shows what
+ * the player last saw of the rest.
+ */
+static void rememberBuildings(Renderer* renderer, const RenderScene* scene) {
+    const WorldSnapshot* current = scene->current;
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        renderer->viewOfSlot[index] = -1;
+    }
+    for (uint32_t number = 0; number < current->entityCount; number++) {
+        renderer->viewOfSlot[handleIndex(current->entities[number].entity)] = (int32_t)number;
+    }
+    uint32_t kept = 0;
+    for (uint32_t number = 0; number < renderer->ghostCount; number++) {
+        EntityView ghost = renderer->ghosts[number];
+        int32_t place = renderer->viewOfSlot[handleIndex(ghost.entity)];
+        const EntityView* live = place >= 0 ? &current->entities[place] : NULL;
+        bool sameEntity = live != NULL && handleEquals(live->entity, ghost.entity);
+        const EntityDefinition* type = &scene->definitions->entityTypes[ghost.entityType];
+        if ((sameEntity && seesEntity(scene, live)) ||
+            visibilitySeesEntity(scene->visibility, type, ghost.position)) {
+            continue;
+        }
+        renderer->ghosts[kept++] = ghost;
+    }
+    renderer->ghostCount = kept;
+    for (uint32_t number = 0; number < current->entityCount; number++) {
+        const EntityView* view = &current->entities[number];
+        const EntityDefinition* type = &scene->definitions->entityTypes[view->entityType];
+        if (view->owner != scene->overlay->localPlayer && (type->components & COMPONENT_BUILDING) &&
+            seesEntity(scene, view) && renderer->ghostCount < WORLD_MAX_ENTITIES) {
+            renderer->ghosts[renderer->ghostCount++] = *view;
+        }
+    }
+}
+
+/* Places the remembered enemy buildings that are out of sight, where they were last seen. */
+static void placeGhosts(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    for (uint32_t number = 0; number < renderer->ghostCount; number++) {
+        const EntityView* ghost = &renderer->ghosts[number];
+        /* A building in sight now is drawn from the snapshot and is no ghost. */
+        if (visibilitySeesEntity(scene->visibility,
+                                 &scene->definitions->entityTypes[ghost->entityType],
+                                 ghost->position)) {
+            continue;
+        }
+        DrawnEntity entity = placeEntity(renderer, camera, scene, NULL, ghost);
+        entity.ghost = true;
+        renderer->drawn[renderer->drawnCount++] = entity;
+    }
+}
+
 static void placeEntities(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     uint32_t cursor = 0;
     renderer->drawnCount = 0;
+    if (scene->visibility != NULL) {
+        rememberBuildings(renderer, scene);
+    } else {
+        renderer->ghostCount = 0;
+    }
     for (uint32_t index = 0; index < scene->current->entityCount; index++) {
         const EntityView* after = &scene->current->entities[index];
+        if (!seesEntity(scene, after)) {
+            continue;
+        }
         const EntityView* before = findPrevious(scene->previous, &cursor, after->entity);
         renderer->drawn[renderer->drawnCount++] =
             placeEntity(renderer, camera, scene, before, after);
+    }
+    if (scene->visibility != NULL) {
+        placeGhosts(renderer, camera, scene);
     }
     placeProps(renderer, camera, scene->map);
     qsort(renderer->drawn, renderer->drawnCount, sizeof(DrawnEntity), compareDepth);
@@ -845,8 +933,8 @@ static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene
                      const DrawnEntity* entity) {
     const EntityView* view = entity->view;
     /* A weapon with a projectile draws the projectile instead of a line to its target. */
-    if (view == NULL || entity->type->weapon.projectile.used || view->lastShotTick == 0 ||
-        scene->current->tick - view->lastShotTick >= SHOT_TICKS) {
+    if (view == NULL || entity->ghost || entity->type->weapon.projectile.used ||
+        view->lastShotTick == 0 || scene->current->tick - view->lastShotTick >= SHOT_TICKS) {
         return;
     }
     ScreenPoint hit = cameraToScreen(camera, fixedToFloat(view->shotAt.x),
@@ -854,6 +942,42 @@ static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene
     spriteBatchAddLine(&renderer->batch, entity->centre, hit, 1.5F, renderer->atlas.plain, SHOT);
     spriteBatchAddRectangle(&renderer->batch, hit.x - 3.0F, hit.y - 3.0F, 6.0F, 6.0F,
                             renderer->atlas.dot, SHOT, WHITE);
+}
+
+static void cellsInView(const Camera* camera, const GameMap* map, uint32_t* left, uint32_t* bottom,
+                        uint32_t* right, uint32_t* top);
+
+/*
+ * Covers the cells in view that the local player does not see: black where
+ * the player has never looked, and dimmed where the player saw before, so
+ * the ground and the remembered buildings show through.
+ */
+static void drawFog(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const VisibilityView* view = scene->visibility;
+    if (view == NULL) {
+        return;
+    }
+    uint32_t left = 0;
+    uint32_t bottom = 0;
+    uint32_t right = 0;
+    uint32_t top = 0;
+    cellsInView(camera, scene->map, &left, &bottom, &right, &top);
+    for (uint32_t y = bottom; y <= top; y++) {
+        for (uint32_t x = left; x <= right; x++) {
+            uint8_t bits = view->cells[(size_t)y * view->width + x];
+            if (bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED)) {
+                continue;
+            }
+            ScreenPoint corners[4] = {
+                groundPoint(renderer, camera, (float)x, (float)y + 1.0F),
+                groundPoint(renderer, camera, (float)x + 1.0F, (float)y + 1.0F),
+                groundPoint(renderer, camera, (float)x + 1.0F, (float)y),
+                groundPoint(renderer, camera, (float)x, (float)y),
+            };
+            Color shade = (bits & VISIBILITY_EXPLORED) ? FOG_EXPLORED : FOG_UNEXPLORED;
+            spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, shade, WHITE);
+        }
+    }
 }
 
 /* Returns where a projectile stood in the previous snapshot, by its serial number, if it did. */
@@ -879,6 +1003,10 @@ static void drawProjectiles(Renderer* renderer, const Camera* camera, const Rend
     for (uint32_t number = 0; number < current->projectileCount; number++) {
         const ProjectileView* after = &current->projectiles[number];
         const ProjectileView* before = previousProjectile(scene->previous, &cursor, after->serial);
+        if (after->owner != scene->overlay->localPlayer &&
+            !visibilitySeenAt(scene->visibility, after->position.x, after->position.y)) {
+            continue;
+        }
         float x = fixedToFloat(after->position.x);
         float y = fixedToFloat(after->position.y);
         float z = fixedToFloat(after->position.z);
@@ -900,7 +1028,8 @@ static void drawProjectiles(Renderer* renderer, const Camera* camera, const Rend
     }
     for (uint32_t number = 0; number < current->eventCount; number++) {
         const WorldEvent* event = &current->events[number];
-        if (event->kind != WORLD_EVENT_IMPACT) {
+        if (event->kind != WORLD_EVENT_IMPACT ||
+            !visibilitySeenAt(scene->visibility, event->position.x, event->position.y)) {
             continue;
         }
         float size = 0.6F * camera->pixelsPerCell;
@@ -966,7 +1095,7 @@ static bool isSelected(const RenderOverlay* overlay, Handle entity) {
 
 /* Selected entities show a frame and a health bar, and damaged entities always show the bar. */
 static void drawMarks(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
-    if (entity->view == NULL) {
+    if (entity->view == NULL || entity->ghost) {
         return;
     }
     bool selected = isSelected(scene->overlay, entity->view->entity);
@@ -1554,6 +1683,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         drawShot(renderer, camera, scene, &renderer->drawn[index]);
     }
     drawProjectiles(renderer, camera, scene);
+    drawFog(renderer, camera, scene);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawMarks(renderer, scene, &renderer->drawn[index]);
     }

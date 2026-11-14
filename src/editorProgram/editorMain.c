@@ -779,15 +779,14 @@ static void drawFrame(Editor* editor, float seconds) {
     RenderOverlay overlay = {
         .frames = frames, .frameCount = frameCount, .showClasses = editor->tools.showClasses};
     RenderPanel panel = {editor->panel->items, editor->panel->count};
-    RenderScene scene = {
-        editor->definitions,
-        &editor->document.map,
-        editor->snapshot,
-        editor->snapshot,
-        1.0F,
-        &overlay,
-        &panel,
-    };
+    RenderScene scene = {editor->definitions,
+                         &editor->document.map,
+                         editor->snapshot,
+                         editor->snapshot,
+                         1.0F,
+                         &overlay,
+                         &panel,
+                         NULL};
     renderFrame(editor->renderer, &editor->camera, &scene);
 }
 

@@ -32,6 +32,12 @@ typedef struct InterfaceView {
     const InterfaceVideo* cutscene;
     /* A video in a frame over the map while the game goes on, or NULL. */
     const InterfaceVideo* panelVideo;
+    /*
+     * The local player's view under the fog of war, or NULL when the player
+     * sees everything. Enemies out of sight can be neither picked nor
+     * attacked.
+     */
+    const VisibilityView* visibility;
 } InterfaceView;
 
 /*
