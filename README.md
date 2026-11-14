@@ -162,6 +162,7 @@ The decisions below are listed in the order in which they were made.
 13. [Input and commands](docs/decisions/inputAndCommands.md)
 14. [Core foundations of the first milestone](docs/decisions/coreFoundations.md)
 15. [Decisions of the first playable slice](docs/decisions/firstPlayableSlice.md)
+16. [Shaders](docs/decisions/shaders.md)
 
 ## Layout
 
