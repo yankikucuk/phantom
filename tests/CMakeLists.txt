@@ -189,3 +189,18 @@ add_test(NAME headlessOpponentsSaveAndLoad
             -D half=3001 -D whole=6000
             -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
+# The packages of the test maps must match their folders, as the converter
+# of phantomEdit writes them.
+foreach(map crossing skirmish foothold)
+    string(SUBSTRING ${map} 0 1 first)
+    string(TOUPPER ${first} first)
+    string(SUBSTRING ${map} 1 -1 rest)
+    add_test(NAME mapPackageCurrent${first}${rest}
+        COMMAND ${CMAKE_COMMAND}
+            -DCONVERTER=$<TARGET_FILE:phantomEdit>
+            -DGAME_FOLDER=${PROJECT_SOURCE_DIR}/games/proving
+            -DMAP=${map}
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/converted${first}${rest}.phx
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/checkMapPackage.cmake)
+endforeach()
