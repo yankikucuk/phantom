@@ -35,6 +35,7 @@ Platform* platformCreate(const char* title, int width, int height) {
         SDL_Quit();
         return NULL;
     }
+    platform->dialog.lock = SDL_CreateMutex();
     platform->window = SDL_CreateWindow(title, width, height, SDL_WINDOW_RESIZABLE);
     if (platform->window == NULL) {
         platformPrintError("SDL_CreateWindow");
@@ -119,33 +120,82 @@ void platformDestroy(Platform* platform) {
     if (platform->window != NULL) {
         SDL_DestroyWindow(platform->window);
     }
+    SDL_DestroyMutex(platform->dialog.lock);
     free(platform);
     SDL_Quit();
 }
 
-static void readKeys(PlatformInput* input) {
-    const bool* keys = SDL_GetKeyboardState(NULL);
-    input->keys[PLATFORM_KEY_LEFT] = keys[SDL_SCANCODE_LEFT];
-    input->keys[PLATFORM_KEY_RIGHT] = keys[SDL_SCANCODE_RIGHT];
-    input->keys[PLATFORM_KEY_UP] = keys[SDL_SCANCODE_UP];
-    input->keys[PLATFORM_KEY_DOWN] = keys[SDL_SCANCODE_DOWN];
-    input->keys[PLATFORM_KEY_SHIFT] = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-    input->keys[PLATFORM_KEY_ESCAPE] = keys[SDL_SCANCODE_ESCAPE];
-    input->keys[PLATFORM_KEY_F5] = keys[SDL_SCANCODE_F5];
-    input->keys[PLATFORM_KEY_F9] = keys[SDL_SCANCODE_F9];
-    input->keys[PLATFORM_KEY_SPACE] = keys[SDL_SCANCODE_SPACE];
-}
+#if defined(SDL_PLATFORM_APPLE)
+static const SDL_Scancode SHORTCUT_LEFT = SDL_SCANCODE_LGUI;
+static const SDL_Scancode SHORTCUT_RIGHT = SDL_SCANCODE_RGUI;
+#else
+static const SDL_Scancode SHORTCUT_LEFT = SDL_SCANCODE_LCTRL;
+static const SDL_Scancode SHORTCUT_RIGHT = SDL_SCANCODE_RCTRL;
+#endif
 
-/* The scan codes of the keys, in the order of PlatformKey. */
+/*
+ * The scan codes of the keys, in the order of PlatformKey. Shift and the
+ * shortcut key are the left ones; their right twins are also read. Keys
+ * are taken by their place on the keyboard, so Z stays where the user's
+ * fingers expect undo whatever the layout's letters.
+ */
 static const SDL_Scancode KEY_CODES[PLATFORM_KEY_COUNT] = {
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP,
-    SDL_SCANCODE_DOWN, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_ESCAPE,
-    SDL_SCANCODE_F5,   SDL_SCANCODE_F9,     SDL_SCANCODE_SPACE,
+    SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT,     SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,
+    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_ESCAPE,    SDL_SCANCODE_F5,     SDL_SCANCODE_F9,
+    SDL_SCANCODE_SPACE,  SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_DELETE, SDL_SCANCODE_RETURN,
+    SDL_SCANCODE_TAB,    SDL_SCANCODE_HOME,      SDL_SCANCODE_END,    SDL_SCANCODE_N,
+    SDL_SCANCODE_O,      SDL_SCANCODE_S,         SDL_SCANCODE_Y,      SDL_SCANCODE_Z,
+    SHORTCUT_LEFT,
 };
 
+/* Returns the key a scan code stands for, or PLATFORM_KEY_COUNT for none. */
+static PlatformKey keyOfScancode(SDL_Scancode scancode) {
+    if (scancode == SDL_SCANCODE_RSHIFT) {
+        return PLATFORM_KEY_SHIFT;
+    }
+    if (scancode == SHORTCUT_RIGHT) {
+        return PLATFORM_KEY_SHORTCUT;
+    }
+    if (scancode == SDL_SCANCODE_KP_ENTER) {
+        return PLATFORM_KEY_ENTER;
+    }
+    for (uint32_t index = 0; index < PLATFORM_KEY_COUNT; index++) {
+        if (KEY_CODES[index] == scancode) {
+            return (PlatformKey)index;
+        }
+    }
+    return PLATFORM_KEY_COUNT;
+}
+
+static void readKeys(PlatformInput* input) {
+    const bool* keys = SDL_GetKeyboardState(NULL);
+    for (uint32_t index = 0; index < PLATFORM_KEY_COUNT; index++) {
+        input->keys[index] = keys[KEY_CODES[index]];
+    }
+    input->keys[PLATFORM_KEY_SHIFT] |= keys[SDL_SCANCODE_RSHIFT];
+    input->keys[PLATFORM_KEY_SHORTCUT] |= keys[SHORTCUT_RIGHT];
+    input->keys[PLATFORM_KEY_ENTER] |= keys[SDL_SCANCODE_KP_ENTER];
+}
+
+/*
+ * Notes a pressed key. Text fields want the repeats of a held Backspace,
+ * Delete or arrow, so those count every repeat; other keys count once.
+ */
 static void notePressedKey(const SDL_KeyboardEvent* key, PlatformInput* input) {
-    for (uint32_t index = 0; index < PLATFORM_KEY_COUNT && !key->repeat; index++) {
-        input->keysPressed[index] |= key->scancode == KEY_CODES[index];
+    PlatformKey pressed = keyOfScancode(key->scancode);
+    bool repeats = pressed == PLATFORM_KEY_BACKSPACE || pressed == PLATFORM_KEY_DELETE ||
+                   pressed == PLATFORM_KEY_LEFT || pressed == PLATFORM_KEY_RIGHT;
+    if (pressed != PLATFORM_KEY_COUNT && (!key->repeat || repeats)) {
+        input->keysPressed[pressed] = true;
+    }
+}
+
+/* Appends typed text, dropping what does not fit whole into the frame's buffer. */
+static void noteText(const char* text, PlatformInput* input) {
+    size_t used = SDL_strlen(input->text);
+    size_t length = SDL_strlen(text);
+    if (used + length < PLATFORM_TEXT_CAPACITY) {
+        SDL_memcpy(input->text + used, text, length + 1);
     }
 }
 
@@ -161,6 +211,13 @@ static void handleEvent(const SDL_Event* event, PlatformInput* input) {
     case SDL_EVENT_MOUSE_BUTTON_UP:
         input->leftReleased |= event->button.button == SDL_BUTTON_LEFT;
         break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        input->wheel +=
+            event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.y : event->wheel.y;
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        noteText(event->text.text, input);
+        break;
     default:
         break;
     }
@@ -170,6 +227,8 @@ bool platformPollEvents(Platform* platform, PlatformInput* input) {
     input->leftPressed = false;
     input->leftReleased = false;
     input->rightPressed = false;
+    input->wheel = 0.0F;
+    input->text[0] = '\0';
     for (uint32_t index = 0; index < PLATFORM_KEY_COUNT; index++) {
         input->keysPressed[index] = false;
     }
@@ -182,9 +241,23 @@ bool platformPollEvents(Platform* platform, PlatformInput* input) {
     }
     SDL_MouseButtonFlags buttons = SDL_GetMouseState(&input->mouseX, &input->mouseY);
     input->leftDown = (buttons & SDL_BUTTON_LMASK) != 0;
+    input->rightDown = (buttons & SDL_BUTTON_RMASK) != 0;
+    input->middleDown = (buttons & SDL_BUTTON_MMASK) != 0;
     input->mouseInWindow = SDL_GetMouseFocus() == platform->window;
     readKeys(input);
     return true;
+}
+
+void platformStartTextInput(Platform* platform) {
+    if (platform->window != NULL) {
+        SDL_StartTextInput(platform->window);
+    }
+}
+
+void platformStopTextInput(Platform* platform) {
+    if (platform->window != NULL) {
+        SDL_StopTextInput(platform->window);
+    }
 }
 
 uint64_t platformNanoseconds(void) {

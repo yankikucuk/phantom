@@ -11,6 +11,20 @@
  * and draws the frames. This header is internal to src/platform, so SDL
  * stays invisible to the rest of the engine.
  */
+/*
+ * The open file dialog of fileDialog.c. Its answer is one of
+ * PlatformDialogAnswer; the lock guards the answer and the path, which
+ * SDL's callback may write from another thread.
+ */
+typedef struct PlatformDialog {
+    SDL_Mutex* lock;
+    int answer;
+    char path[1024];
+    char filterName[64];
+    char pattern[32];
+    SDL_DialogFileFilter filter;
+} PlatformDialog;
+
 struct Platform {
     /* The window is NULL when the platform draws into an offscreen image. */
     SDL_Window* window;
@@ -32,6 +46,7 @@ struct Platform {
     SDL_GPUBuffer* quadIndices;
     SDL_GPUTransferBuffer* quadUpload;
     uint32_t quadCapacity;
+    PlatformDialog dialog;
 };
 
 /* Creates the pipelines, samplers and buffers once the device exists. */

@@ -117,6 +117,7 @@ add_library(phantomPlatform STATIC
     platform/audioOutput.c
     platform/graphics.c
     platform/platform.c
+    platform/fileDialog.c
     "${shaderCode}")
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)

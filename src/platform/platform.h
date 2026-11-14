@@ -23,8 +23,30 @@ typedef enum PlatformKey {
     PLATFORM_KEY_F5,
     PLATFORM_KEY_F9,
     PLATFORM_KEY_SPACE,
+    /* The keys below serve the map editor's text fields and shortcuts. */
+    PLATFORM_KEY_BACKSPACE,
+    PLATFORM_KEY_DELETE,
+    PLATFORM_KEY_ENTER,
+    PLATFORM_KEY_TAB,
+    PLATFORM_KEY_HOME,
+    PLATFORM_KEY_END,
+    PLATFORM_KEY_N,
+    PLATFORM_KEY_O,
+    PLATFORM_KEY_S,
+    PLATFORM_KEY_Y,
+    PLATFORM_KEY_Z,
+    /*
+     * The key that shortcuts are held with: Command on macOS and Control on
+     * Windows and Linux, either the left or the right one.
+     */
+    PLATFORM_KEY_SHORTCUT,
     PLATFORM_KEY_COUNT,
 } PlatformKey;
+
+enum {
+    /* The bytes of text that one frame of input holds, with its terminating zero. */
+    PLATFORM_TEXT_CAPACITY = 64,
+};
 
 /*
  * The input of one frame. Positions are in window coordinates, measured
@@ -40,6 +62,12 @@ typedef struct PlatformInput {
     bool leftPressed;
     bool leftReleased;
     bool rightPressed;
+    bool rightDown;
+    bool middleDown;
+    /* How far the mouse wheel turned since the previous call, positive away from the user. */
+    float wheel;
+    /* The text typed since the previous call in UTF-8, while text input is on. */
+    char text[PLATFORM_TEXT_CAPACITY];
     /* The keys held down now. */
     bool keys[PLATFORM_KEY_COUNT];
     /* The keys pressed since the previous call, without the repeats of a held key. */
@@ -70,6 +98,14 @@ void platformDestroy(Platform* platform);
  * once the player has asked to close the window.
  */
 bool platformPollEvents(Platform* platform, PlatformInput* input);
+
+/*
+ * Starts and stops the delivery of typed text into PlatformInput.text, as
+ * a text field gains and loses the focus. While it is on, the system may
+ * show its input method for languages that compose their characters.
+ */
+void platformStartTextInput(Platform* platform);
+void platformStopTextInput(Platform* platform);
 
 /* Returns a monotonic clock reading in nanoseconds. */
 uint64_t platformNanoseconds(void);
