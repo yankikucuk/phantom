@@ -17,14 +17,18 @@ the simulation, the game data or any mods.
 
 ## Project status
 
-The first two milestones are in place. The skeleton brought the build
-system, the vendored libraries and the core library. The first playable
-slice added the Lua script host, game definitions and maps written in
-Lua, the entity component system with route finding, local avoidance and
-combat, commands, replays, the front camera view and the interface for
-selecting units and giving orders. Units are drawn as simple
-placeholder shapes until the sprite pipeline exists. The planned order of
-work is described in `docs/roadmap.md`.
+The first two milestones and the first part of the third are in place.
+The skeleton brought the build system, the vendored libraries and the
+core library. The first playable slice added the Lua script host, game
+definitions and maps written in Lua, the entity component system with
+route finding, local avoidance and combat, commands, replays, the front
+camera view and the interface for selecting units and giving orders. The
+third milestone moved drawing onto the graphics card with shaders, with a
+sprite batch and terrain that blends the materials of a terrain set,
+added the isometric view, and replaced plain route searches with
+hierarchical route finding and flow fields for groups. Units are drawn as
+simple placeholder shapes until the sprite pipeline exists. The planned
+order of work is described in `docs/roadmap.md`.
 
 ## Requirements
 
@@ -36,7 +40,9 @@ work is described in `docs/roadmap.md`.
   (`brew install llvm mingw-w64`).
 
 SDL3 and Lua are part of the repository, so no other libraries need to
-be installed.
+be installed. The shaders are committed in their translated forms, so
+only whoever changes a shader needs SDL_shadercross, as
+`tools/README.md` describes.
 
 ## Building and testing
 
@@ -70,14 +76,27 @@ with status 0 when it passes.
 
 The tests cover every module of the core library, the deterministic
 mode of Lua and the sandbox of the script host, the loading of the test
-game's definitions and map, route finding, commands and their checks,
-and combat. The determinism test plays a scripted game twice with the
-same seed and requires the same state hash on every tick, and the replay
-test records that game and plays it back to identical hashes. The crowd
-test sends two armies of 250 units into each other and prints the tick
-time. The test `floatCheck` fails if any file in `src/simulation`
-contains floating point. Some tests read the test game, so CTest runs the
-program from the repository root.
+game's definitions, map and terrain set, the generated material weights,
+the camera in both views, route finding, commands and their checks, and
+combat. The determinism test plays a scripted game twice with the same
+seed and requires the same state hash on every tick, and the replay test
+records that game and plays it back to identical hashes. The crowd test
+sends two armies of 250 units into each other and prints the tick time.
+
+The route planner test compares the hierarchical route finding with
+plain A* on random maps and checks that a building changes only the
+clusters around it. The group test sends 100 units with shared flow
+fields through a narrowing gap and plays the game twice, and the large
+map test measures route finding on a map of 512 by 512 cells with 2000
+units and prints its timings. The render test draws the test map on the
+graphics card in both views and checks pixels of the frame, and the
+headless runs save a frame of each view; without a graphics card these
+tests report themselves as skipped.
+
+The test `floatCheck` fails if any file in `src/simulation` contains
+floating point, and `shaderCheck` fails if the committed translations of
+the shaders no longer match their sources. Some tests read the test game,
+so CTest runs the program from the repository root.
 
 ## Playing the slice
 
@@ -90,8 +109,8 @@ build/default/src/phantom
 
 This opens a window titled "Phantom" with the map called the crossing.
 You command the blue side on the left, and the red side on the right
-waits for you. A ridge of grey rock runs through the middle of the map,
-with dark cliffs inside it. Riflemen, the small discs, can climb over the
+waits for you. The ground is grassy, and a ridge of grey stones runs
+through the middle of the map, with dark cliffs inside it. Riflemen, the small discs, can climb over the
 rock, while scouts, the vehicles with a white wedge at the front, have
 to drive through the open pass in the middle. Nothing crosses a cliff.
 Each side also has an outpost, a building that fires at enemies in range.
@@ -113,6 +132,12 @@ drawn at the refresh rate of the display, between the last two ticks.
 Selected units show a white frame and a health bar, and damaged units
 always show their health bar. A yellow line marks every shot.
 
+The test game uses the front view, in which north is up and the grid is
+square. `phantom --view isometric` shows the same game from the
+isometric view, turned by 45 degrees so that the grid appears as
+diamonds; north then points up and to the left. Scrolling, selecting and
+giving orders work the same way in both views.
+
 ### Options
 
 | Option | Meaning |
@@ -122,13 +147,17 @@ always show their health bar. A yellow line marks every shot.
 | `--seed number` | Sets the seed of the simulation's random numbers, which defaults to 1 |
 | `--game folder` | Loads the game from this folder, which defaults to `games/proving` |
 | `--map name` | Plays the map in the game's `maps` folder with this name, which defaults to `crossing` |
+| `--view front` or `--view isometric` | Shows the game in this view instead of the one its `game.lua` chooses |
 | `--record file.phr` | Records the game into a replay file |
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
+| `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map |
 
 For example, `phantom --headless --ticks 600` prints a line such as
 `tick 600 hash 0x...`, and the same options always print the same hash.
-A game recorded with `phantom --record game.phr` can be watched again
-with `phantom --replay game.phr`. A playback prints whether every stored
+`phantom --headless --ticks 300 --view isometric --dump frame.png` saves
+the state after ten seconds as a picture. A game recorded with
+`phantom --record game.phr` can be watched again with
+`phantom --replay game.phr`. A playback prints whether every stored
 hash matched, and `phantom --headless --replay game.phr` does the same
 without a window and fails when the replay was not reproduced.
 
@@ -163,26 +192,28 @@ The decisions below are listed in the order in which they were made.
 14. [Core foundations of the first milestone](docs/decisions/coreFoundations.md)
 15. [Decisions of the first playable slice](docs/decisions/firstPlayableSlice.md)
 16. [Shaders](docs/decisions/shaders.md)
+17. [Decisions of the first part of the third milestone](docs/decisions/thirdMilestoneFirstPart.md)
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode |
-| `src/platform` | The window, input, timing and the GPU device; the only code that uses SDL |
+| `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
 | `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
 | `src/script` | The Lua host and its sandbox; the only code that uses the Lua interface |
-| `src/data` | The loaders of game definitions and maps |
-| `src/simulation` | The deterministic game simulation with its entities, systems and commands, which uses no floating point |
+| `src/data` | The loaders of game definitions, maps and terrain sets, and the generated material weights |
+| `src/simulation` | The deterministic game simulation with its entities, systems, commands and route finding, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
 | `src/match` | A running game, which ties the definitions, the map, the world and the replays together |
-| `src/render` | The camera, the drawing canvas and the renderer, which draws the simulation's snapshots |
+| `src/render` | The camera for both views, the sprite batch, the placeholder atlas and the renderer, which draws the simulation's snapshots |
 | `src/interface` | The local player's selection, camera scrolling and orders |
-| `games/proving` | The test game: its definitions in Lua and its map |
+| `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
+| `games/proving` | The test game: its definitions in Lua, its map, its terrain set and its textures |
 | `vendor` | The pinned sources of SDL3 and Lua, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay and crowd tests, and their fixtures, run through CTest |
-| `tools` | Scripts for formatting, static analysis and generating the sine table |
-| `cmake` | The vendored-library setup, the Windows toolchain and the floating-point check |
+| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, described in `tools/README.md` |
+| `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |
 
 Later milestones add `src/audio` for mixing and positional sound.

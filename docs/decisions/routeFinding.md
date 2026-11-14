@@ -47,4 +47,6 @@ target at their own altitude and avoid each other on the way.
 
 The cluster cache and the flow fields need memory, and how much depends
 on the size of the clusters. We will tune that size once the code
-exists.
+exists. The first version uses clusters of 16 by 16 cells, and
+`thirdMilestoneFirstPart.md` records how much memory it needs and how fast
+it is.

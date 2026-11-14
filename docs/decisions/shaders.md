@@ -43,3 +43,8 @@ translation to Metal Shading Language.
 Whoever changes a shader must run the script and commit its output
 together with the change. A test checks that the committed output
 matches the current sources, so a forgotten translation is noticed.
+
+The script writes its output into `shaders/compiled`, together with a
+manifest of SHA-256 hashes that the test compares. `tools/README.md`
+describes how SDL_shadercross was obtained and how to refresh it, and
+`thirdMilestoneFirstPart.md` describes how the build embeds the output.
