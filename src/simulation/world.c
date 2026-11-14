@@ -49,7 +49,7 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
     uint32_t clusterCount =
         ((width + CLUSTER_EDGE - 1) / CLUSTER_EDGE) * ((height + CLUSTER_EDGE - 1) / CLUSTER_EDGE);
     return WORLD_MAX_ENTITIES * bytesPerEntity() + 2 * (size_t)cellCount +
-           routeFinderMemory(cellCount) +
+           gridCornerBytes(width, height) + routeFinderMemory(cellCount) +
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
            sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
@@ -169,6 +169,11 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
     return true;
 }
 
+void worldSetHeights(World* world, const Fixed* cornerHeights) {
+    memcpy(world->grid.cornerHeights, cornerHeights,
+           gridCornerBytes(world->grid.width, world->grid.height));
+}
+
 void worldDestroy(World* world) {
     arenaDestroy(&world->arena);
     *world = (World){0};
@@ -207,6 +212,7 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     const EntityDefinition* type = &world->definitions.entityTypes[entityType];
     uint32_t index = handleIndex(handle);
     record->components = type->components;
+    position.z = gridHeightAt(&world->grid, position.x, position.y);
     world->positions[index] = position;
     world->facings[index] = facing;
     world->turretFacings[index] = facing;

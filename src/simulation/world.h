@@ -352,6 +352,14 @@ void worldDestroy(World* world);
 bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts);
 
 /*
+ * Puts the heights of the map's corners into the world before the first
+ * tick, laid down as terrainHeight.h describes. Entities stand on the
+ * ground: a spawned entity takes the height of its place, and moving
+ * entities follow the ground after every tick's movement.
+ */
+void worldSetHeights(World* world, const Fixed* cornerHeights);
+
+/*
  * Tells whether the player may place a building of the entity type with
  * the centre of its footprint at the position. Every cell of the footprint
  * must lie on the map, be buildable, hold no resources and be free of

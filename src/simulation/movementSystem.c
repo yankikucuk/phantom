@@ -304,4 +304,12 @@ void separateEntities(World* world) {
             applyPush(world, index, push);
         }
     }
+    /* Every moving entity then stands on the ground where it has arrived. */
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        if (record != NULL && (record->components & COMPONENT_MOVEMENT)) {
+            WorldPosition* position = &world->positions[index];
+            position->z = gridHeightAt(&world->grid, position->x, position->y);
+        }
+    }
 }

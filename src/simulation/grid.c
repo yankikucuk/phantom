@@ -1,5 +1,8 @@
 #include "simulation/grid.h"
 
+#include "simulation/terrainHeight.h"
+
+#include <stdalign.h>
 #include <string.h>
 
 bool gridCreate(Grid* grid, Arena* arena, const GameDefinitions* definitions, uint32_t width,
@@ -8,7 +11,8 @@ bool gridCreate(Grid* grid, Arena* arena, const GameDefinitions* definitions, ui
     size_t cellCount = (size_t)width * height;
     grid->terrain = arenaAllocate(arena, cellCount, 1);
     grid->buildingCover = arenaAllocate(arena, cellCount, 1);
-    if (grid->terrain == NULL || grid->buildingCover == NULL) {
+    grid->cornerHeights = arenaAllocate(arena, gridCornerBytes(width, height), alignof(Fixed));
+    if (grid->terrain == NULL || grid->buildingCover == NULL || grid->cornerHeights == NULL) {
         return false;
     }
     memcpy(grid->terrain, terrain, cellCount);
@@ -18,6 +22,14 @@ bool gridCreate(Grid* grid, Arena* arena, const GameDefinitions* definitions, ui
                sizeof grid->costs[index]);
     }
     return true;
+}
+
+size_t gridCornerBytes(uint32_t width, uint32_t height) {
+    return ((size_t)width + 1) * ((size_t)height + 1) * sizeof(Fixed);
+}
+
+Fixed gridHeightAt(const Grid* grid, Fixed x, Fixed y) {
+    return terrainHeightAt(grid->cornerHeights, grid->width, grid->height, x, y);
 }
 
 uint32_t gridCell(const Grid* grid, int32_t x, int32_t y) {

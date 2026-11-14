@@ -500,6 +500,7 @@ static bool createWorld(Match* match, uint64_t seed) {
                      match->map.terrain, match->map.playerCount, seed)) {
         return fail(match, "the world could not be created");
     }
+    worldSetHeights(&match->world, match->map.cornerHeights);
     if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
         return fail(match, "the map holds resources in too many cells");
     }

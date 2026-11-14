@@ -5,6 +5,7 @@
 #include "simulation/definitions.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -22,6 +23,8 @@ typedef struct Grid {
     uint32_t height;
     uint8_t* terrain;
     uint8_t* buildingCover;
+    /* The heights of the cells' corners, as terrainHeight.h lays them down; zero until set. */
+    Fixed* cornerHeights;
     uint32_t movementClassCount;
     Fixed costs[DEFINITIONS_MAX_MOVEMENT_CLASSES][DEFINITIONS_MAX_TERRAIN_CLASSES];
 } Grid;
@@ -42,6 +45,12 @@ uint32_t gridCellAt(const Grid* grid, Fixed x, Fixed y);
 
 /* Returns the number of the cell (x, y), or GRID_OUTSIDE when it lies outside. */
 uint32_t gridCell(const Grid* grid, int32_t x, int32_t y);
+
+/* Returns the bytes of the corner heights of a grid of the size, which the arena must hold. */
+size_t gridCornerBytes(uint32_t width, uint32_t height);
+
+/* Returns the height of the ground at a place, as terrainHeightAt does for the grid's corners. */
+Fixed gridHeightAt(const Grid* grid, Fixed x, Fixed y);
 
 /*
  * Returns what entering the cell costs the movement class, where one is

@@ -33,6 +33,7 @@ add_library(phantomSimulation STATIC
     simulation/routePlanner.c
     simulation/routeSystem.c
     simulation/searchMarks.c
+    simulation/terrainHeight.c
     simulation/world.c
     simulation/worldQueries.c
     simulation/worldState.c)

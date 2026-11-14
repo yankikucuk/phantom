@@ -34,6 +34,7 @@ target_sources(editorRenderTest PRIVATE ${PROJECT_SOURCE_DIR}/src/editorProgram/
 phantomTest(routeFindingTest phantomSimulation)
 phantomTest(routePlannerTest phantomSimulation)
 phantomTest(groupMoveTest phantomSimulation)
+phantomTest(terrainHeightTest phantomSimulation)
 phantomTest(largeMapTest phantomSimulation)
 phantomTest(commandsTest phantomSimulation)
 phantomTest(combatTest phantomSimulation)
