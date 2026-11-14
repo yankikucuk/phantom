@@ -4,8 +4,9 @@
  * Combat works in two systems. The weapon system lets every armed entity
  * keep or pick a target, follow a target it was ordered to attack, and
  * fire when its weapon is ready. An entity with a turret aims the turret
- * and leaves its hull as it is. Shots hit at once and only add to the
- * damage that waits for the damage system, so every shot of a tick lands,
+ * and leaves its hull as it is. Shots without a projectile hit at once,
+ * and those with one land later through projectileSystem.c; both only add
+ * to the damage that waits for the damage system, so every shot of a tick lands,
  * whatever the order of the shooters. The damage system then lowers the
  * health and marks the entities that die, and the clean-up at the end of
  * the tick removes them. A defence that needs power holds its fire while
@@ -119,7 +120,11 @@ static void followTarget(World* world, uint32_t index, uint32_t target) {
 
 static void fireAt(World* world, uint32_t index, uint32_t target) {
     Weapon* weapon = &world->weapons[index];
-    world->pendingDamage[target] += typeOf(world, index)->weapon.damage;
+    if (typeOf(world, index)->weapon.projectile.used) {
+        launchProjectile(world, index, target);
+    } else {
+        world->pendingDamage[target] += typeOf(world, index)->weapon.damage;
+    }
     weapon->cooldown = typeOf(world, index)->weapon.cooldownTicks;
     weapon->lastShotTick = world->tick;
     weapon->shotAt = world->positions[target];

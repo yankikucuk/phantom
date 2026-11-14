@@ -95,10 +95,36 @@ typedef struct MovementDefinition {
 } MovementDefinition;
 
 /* A weapon definition describes a weapon that hits its target at once. */
+/* How a projectile flies: straight at its aim, or along an arc over everything between. */
+typedef enum ProjectileArc {
+    PROJECTILE_STRAIGHT,
+    PROJECTILE_BALLISTIC,
+} ProjectileArc;
+
+/*
+ * A weapon's projectile, as decision 47 settled. A weapon without one hits
+ * at once. A projectile flies at its speed to the place its target stood
+ * when it was fired, or follows the target when it homes, and does its
+ * damage where it lands: to the target alone when that is still there, or
+ * to everything within the splash radius, less with the distance from the
+ * middle, its owner's entities too only when friendly fire is on.
+ */
+typedef struct ProjectileDefinition {
+    bool used;
+    uint8_t arc;
+    bool homing;
+    bool friendlyFire;
+    /* Cells per tick. */
+    Fixed speed;
+    /* Zero hits the target alone. */
+    Fixed splashRadius;
+} ProjectileDefinition;
+
 typedef struct WeaponDefinition {
     Fixed range;
     Fixed damage;
     uint32_t cooldownTicks;
+    ProjectileDefinition projectile;
 } WeaponDefinition;
 
 typedef struct HealthDefinition {

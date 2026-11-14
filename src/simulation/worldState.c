@@ -451,6 +451,52 @@ static bool readEconomy(World* world, ByteReader* reader) {
     return !reader->broken;
 }
 
+/* The projectiles in flight, written since the second version of the section. */
+static void writeProjectiles(const World* world, ByteWriter* writer) {
+    byteWriteNumber(writer, world->nextProjectileSerial, 4);
+    byteWriteNumber(writer, world->projectileCount, 4);
+    for (uint32_t number = 0; number < world->projectileCount; number++) {
+        const Projectile* projectile = &world->projectiles[number];
+        byteWriteNumber(writer, projectile->serial, 4);
+        writePosition(writer, projectile->position);
+        writePosition(writer, projectile->origin);
+        writePosition(writer, projectile->aim);
+        byteWriteNumber(writer, projectile->target.value, 4);
+        byteWriteNumber(writer, projectile->shooterType, 2);
+        byteWriteNumber(writer, projectile->owner, 1);
+        byteWriteNumber(writer, (uint32_t)projectile->travelled, 4);
+    }
+}
+
+/* Reads the projectiles, refusing a shooter whose type or owner the world does not know. */
+static bool readProjectiles(World* world, ByteReader* reader) {
+    world->nextProjectileSerial = (uint32_t)byteReadNumber(reader, 4);
+    uint64_t count = byteReadNumber(reader, 4);
+    if (reader->broken || count > WORLD_MAX_PROJECTILES) {
+        return false;
+    }
+    for (uint32_t number = 0; number < count; number++) {
+        Projectile* projectile = &world->projectiles[number];
+        projectile->serial = (uint32_t)byteReadNumber(reader, 4);
+        projectile->position = readPosition(reader);
+        projectile->origin = readPosition(reader);
+        projectile->aim = readPosition(reader);
+        projectile->target.value = (uint32_t)byteReadNumber(reader, 4);
+        uint64_t shooterType = byteReadNumber(reader, 2);
+        uint64_t owner = byteReadNumber(reader, 1);
+        projectile->travelled = (Fixed)byteReadNumber(reader, 4);
+        if (reader->broken || shooterType >= world->definitions.entityTypeCount ||
+            owner >= world->playerCount ||
+            !world->definitions.entityTypes[shooterType].weapon.projectile.used) {
+            return false;
+        }
+        projectile->shooterType = (uint16_t)shooterType;
+        projectile->owner = (uint8_t)owner;
+    }
+    world->projectileCount = (uint32_t)count;
+    return true;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -461,10 +507,12 @@ void worldSave(const World* world, ByteWriter* writer) {
     writeNeighbours(world, writer);
     byteWrite(writer, world->grid.buildingCover, cellCountOf(world));
     writeRoutes(world, writer);
+    writeProjectiles(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
-    if (version != WORLD_STATE_VERSION || !shapeMatches(world, reader)) {
+    /* The first version had no projectiles; it is read with none in flight. */
+    if ((version != 1 && version != WORLD_STATE_VERSION) || !shapeMatches(world, reader)) {
         return false;
     }
     world->tick = (uint32_t)byteReadNumber(reader, 4);
@@ -483,5 +531,8 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
         return false;
     }
     memcpy(world->grid.buildingCover, cover, cellCountOf(world));
-    return readRoutes(world, reader) && byteReaderRemaining(reader) == 0;
+    world->projectileCount = 0;
+    world->nextProjectileSerial = 0;
+    return readRoutes(world, reader) && (version == 1 || readProjectiles(world, reader)) &&
+           byteReaderRemaining(reader) == 0;
 }

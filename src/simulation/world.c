@@ -25,8 +25,8 @@ typedef void (*System)(World* world);
  * clean-up, as entityModel.md describes. Sight joins this table later.
  */
 static const System SYSTEMS[] = {
-    applyCommands, findRoutes,       moveEntities, separateEntities,   fireWeapons,
-    applyDamage,   harvestResources, runFactories, removeDeadEntities,
+    applyCommands,   findRoutes,  moveEntities,     separateEntities, fireWeapons,
+    moveProjectiles, applyDamage, harvestResources, runFactories,     removeDeadEntities,
 };
 
 /* Returns the bytes of every array that is sized by the number of entities. */
@@ -35,7 +35,7 @@ static size_t bytesPerEntity(void) {
            sizeof(WorldPosition) + 2 * sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
            sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Harvester) + sizeof(Factory) +
            sizeof(Repair) + sizeof(Fixed) + sizeof(WorldPosition) + sizeof(Handle) +
-           sizeof(int32_t) + sizeof(WorldEvent);
+           sizeof(int32_t) + sizeof(WorldEvent) + sizeof(Projectile);
 }
 
 /* Returns the bytes of the list of resource fields, which has a fixed capacity. */
@@ -77,12 +77,14 @@ static bool createEntityArrays(World* world) {
     world->routeRequests = ENTITY_ARRAY(world, Handle);
     world->neighbours.next = ENTITY_ARRAY(world, int32_t);
     world->events = ENTITY_ARRAY(world, WorldEvent);
+    /* The projectiles share the entities' capacity, WORLD_MAX_PROJECTILES. */
+    world->projectiles = ENTITY_ARRAY(world, Projectile);
     return world->events != NULL && world->positions != NULL && world->facings != NULL &&
            world->turretFacings != NULL && world->owners != NULL && world->entityTypes != NULL &&
            world->healths != NULL && world->movements != NULL && world->weapons != NULL &&
            world->harvesters != NULL && world->factories != NULL && world->repairs != NULL &&
            world->pendingDamage != NULL && world->pushes != NULL && world->routeRequests != NULL &&
-           world->neighbours.next != NULL;
+           world->neighbours.next != NULL && world->projectiles != NULL;
 }
 
 static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
@@ -262,6 +264,19 @@ int32_t livingIndex(const World* world, Handle entity) {
         return -1;
     }
     return (int32_t)handleIndex(entity);
+}
+
+void recordImpact(World* world, const Projectile* projectile) {
+    if (world->eventCount == WORLD_MAX_EVENTS) {
+        world->lostEventCount++;
+        return;
+    }
+    world->events[world->eventCount++] = (WorldEvent){
+        .kind = WORLD_EVENT_IMPACT,
+        .entityType = projectile->shooterType,
+        .owner = projectile->owner,
+        .position = projectile->aim,
+    };
 }
 
 void recordEvent(World* world, WorldEventKind kind, uint32_t index) {
@@ -481,6 +496,27 @@ static void hashFlowFields(StateHash* hash, const FlowFields* fields) {
     stateHashUint32(hash, (uint32_t)fields->active);
 }
 
+/* Hashes the projectiles in flight; a world without any hashes as it did before projectiles. */
+static void hashProjectiles(StateHash* hash, const World* world) {
+    if (world->projectileCount == 0) {
+        return;
+    }
+    stateHashUint32(hash, world->projectileCount);
+    stateHashUint32(hash, world->nextProjectileSerial);
+    for (uint32_t number = 0; number < world->projectileCount; number++) {
+        const Projectile* projectile = &world->projectiles[number];
+        stateHashUint32(hash, projectile->serial);
+        stateHashUint32(hash, (uint32_t)projectile->position.x);
+        stateHashUint32(hash, (uint32_t)projectile->position.y);
+        stateHashUint32(hash, (uint32_t)projectile->position.z);
+        stateHashUint32(hash, (uint32_t)projectile->aim.x);
+        stateHashUint32(hash, (uint32_t)projectile->aim.y);
+        stateHashUint32(hash, projectile->target.value);
+        stateHashUint32(hash, projectile->owner);
+        stateHashUint32(hash, (uint32_t)projectile->travelled);
+    }
+}
+
 uint64_t worldHash(const World* world) {
     StateHash hash = stateHashBegin();
     stateHashUint32(&hash, world->tick);
@@ -495,6 +531,7 @@ uint64_t worldHash(const World* world) {
     stateHashUint32(&hash, world->planner.phase);
     hashFlowFields(&hash, &world->flowFields);
     hashEconomy(&hash, world);
+    hashProjectiles(&hash, world);
     stateHashUint32(&hash, world->routeRequestCount);
     for (uint32_t offset = 0; offset < world->routeRequestCount; offset++) {
         uint32_t slot = (world->routeRequestFirst + offset) % WORLD_MAX_ENTITIES;
@@ -575,6 +612,12 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
         }
     }
     publishEconomy(world, snapshot);
+    snapshot->projectileCount = world->projectileCount;
+    for (uint32_t number = 0; number < world->projectileCount; number++) {
+        const Projectile* projectile = &world->projectiles[number];
+        snapshot->projectiles[number] = (ProjectileView){
+            projectile->serial, projectile->position, projectile->owner, projectile->shooterType};
+    }
     snapshot->eventCount = world->eventCount;
     memcpy(snapshot->events, world->events, sizeof(WorldEvent) * world->eventCount);
 }

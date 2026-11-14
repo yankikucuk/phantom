@@ -16,6 +16,7 @@ void editorSceneSnapshot(const EditorDocument* document, WorldSnapshot* snapshot
     snapshot->entityCount = 0;
     snapshot->factoryCount = 0;
     snapshot->eventCount = 0;
+    snapshot->projectileCount = 0;
     snapshot->playerCount = map->playerCount;
     memset(snapshot->players, 0, sizeof snapshot->players);
     for (uint32_t number = 0; number < map->unitCount && number < WORLD_MAX_ENTITIES; number++) {

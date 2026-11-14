@@ -8,8 +8,9 @@
 -- The test sounds are synthesized by tools/audio/makeTestSounds.py, so
 -- they raise no licence questions; real sounds replace them later.
 audio = {
-    -- The sounds of each entity type: when it fires and when it dies, and
-    -- the answers of a unit when it is selected, moved and sent to attack.
+    -- The sounds of each entity type: when it fires, where its projectile
+    -- lands and when it dies, and the answers of a unit when it is
+    -- selected, moved and sent to attack.
     types = {
         rifleman = {
             fire = "assets/sounds/rifleShot.flac",
@@ -27,6 +28,9 @@ audio = {
         },
         tank = {
             fire = "assets/sounds/tankCannon.flac",
+            -- The shell's landing borrows the building's explosion until the
+            -- test sounds have one of their own.
+            impact = "assets/sounds/buildingExplosion.flac",
             death = "assets/sounds/vehicleExplosion.flac",
             select = "assets/sounds/vehicleSelect.flac",
             move = "assets/sounds/vehicleMove.flac",

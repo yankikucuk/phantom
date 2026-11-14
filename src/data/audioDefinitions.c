@@ -10,7 +10,7 @@ enum {
 };
 
 static const char* const ENTITY_SOUND_NAMES[ENTITY_SOUND_COUNT] = {
-    "fire", "death", "select", "move", "attack",
+    "fire", "death", "select", "move", "attack", "impact",
 };
 
 static const char* const GAME_SOUND_NAMES[GAME_SOUND_COUNT] = {

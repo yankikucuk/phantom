@@ -44,8 +44,10 @@ enum {
     WORLD_MAX_EVENTS = 4096,
     /* A unit that a mission creates appears at most this many rings of cells from its place. */
     WORLD_SPAWN_RINGS = 8,
+    /* At most this many projectiles fly at once; a weapon that would fire one more holds it. */
+    WORLD_MAX_PROJECTILES = 4096,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 1,
+    WORLD_STATE_VERSION = 2,
 };
 
 /* These are the states of a moving entity. */
@@ -197,6 +199,11 @@ typedef enum WorldEventKind {
     WORLD_EVENT_UNIT_PRODUCED = 4,
     /* A building finished in a factory and waits to be placed; the event describes the factory. */
     WORLD_EVENT_BUILDING_READY = 5,
+    /*
+     * A projectile landed; the event describes the entity type and owner of
+     * the shooter, and the position is where the projectile landed.
+     */
+    WORLD_EVENT_IMPACT = 6,
 } WorldEventKind;
 
 /*
@@ -254,6 +261,17 @@ typedef struct FactoryView {
  * entities and the factories appear in the order of their index, and the
  * amounts of the resource fields in the order of their cells.
  */
+/*
+ * A projectile in flight. Its serial number is its own for the whole
+ * flight, so a renderer can pair it across snapshots and blend its place.
+ */
+typedef struct ProjectileView {
+    uint32_t serial;
+    WorldPosition position;
+    uint8_t owner;
+    uint16_t shooterType;
+} ProjectileView;
+
 typedef struct WorldSnapshot {
     uint32_t tick;
     uint32_t entityCount;
@@ -267,7 +285,27 @@ typedef struct WorldSnapshot {
     /* The events of the tick, which the audio plays; the handles of removed entities are stale. */
     uint32_t eventCount;
     WorldEvent events[WORLD_MAX_EVENTS];
+    /* The projectiles in flight, in the order of their serial numbers. */
+    uint32_t projectileCount;
+    ProjectileView projectiles[WORLD_MAX_PROJECTILES];
 } WorldSnapshot;
+
+/*
+ * A projectile in flight, which the projectile system moves every tick.
+ * It flies from where it was fired toward its aim, which follows the
+ * target while a homing projectile's target lives; the distance it has
+ * flown and the whole length of its way give the height of an arc.
+ */
+typedef struct Projectile {
+    uint32_t serial;
+    WorldPosition position;
+    WorldPosition origin;
+    WorldPosition aim;
+    Handle target;
+    uint16_t shooterType;
+    uint8_t owner;
+    Fixed travelled;
+} Projectile;
 
 /* The neighbour grid links the entities of each square of cells into a list. */
 typedef struct NeighbourGrid {
@@ -328,6 +366,10 @@ typedef struct World {
     WorldEvent* events;
     uint32_t eventCount;
     uint32_t lostEventCount;
+    /* The projectiles in flight, in the order they were fired, and the next serial number. */
+    Projectile* projectiles;
+    uint32_t projectileCount;
+    uint32_t nextProjectileSerial;
 } World;
 
 /*

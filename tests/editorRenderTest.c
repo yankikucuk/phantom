@@ -11,7 +11,8 @@
  * decal must darken its middle, the soft edge of a road must blend into
  * the ground rather than glow, and a decal of a kind that the terrain set
  * lacks must be skipped. A rock placed as a prop must show its grey
- * stone where the grass was, and a prop the game lacks must be skipped.
+ * stone where the grass was, and a prop the game lacks must be skipped. A
+ * projectile in flight must show as a bright dot over the ground.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -166,6 +167,19 @@ int main(void) {
     CHECK(brightnessAt(&props, statuePlace) == brightnessAt(&after, statuePlace));
     graphicsFreeImage(&props);
     map->propCount = 0;
+
+    editorSceneSnapshot(&document, &snapshot);
+    snapshot.projectileCount = 1;
+    snapshot.projectiles[0] =
+        (ProjectileView){.serial = 1, .position = {32 * FIXED_ONE, 12 * FIXED_ONE, FIXED_ONE}};
+    RenderOverlay noOverlay = {0};
+    RenderScene flying = {definitions, &document.map, &snapshot, &snapshot, 1.0F, &noOverlay, NULL};
+    renderFrame(fresh, &camera, &flying);
+    GraphicsImage shell;
+    CHECK(graphicsReadFrame(platform, &shell));
+    ScreenPoint shellPlace = cameraToScreen(&camera, 32.0F, 12.0F, 1.0F);
+    CHECK(brightnessAt(&shell, shellPlace) > brightnessAt(&after, shellPlace) + 150);
+    graphicsFreeImage(&shell);
     GraphicsImage classes;
     drawInto(platform, fresh, &camera, &document, true, &classes);
     const uint8_t* cliffTint = pixelAt(&classes, painted);

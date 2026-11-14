@@ -28,6 +28,8 @@ typedef enum EntitySound {
     ENTITY_SOUND_SELECT,
     ENTITY_SOUND_MOVE,
     ENTITY_SOUND_ATTACK,
+    /* Where a projectile of the entity's weapon lands. */
+    ENTITY_SOUND_IMPACT,
     ENTITY_SOUND_COUNT,
 } EntitySound;
 

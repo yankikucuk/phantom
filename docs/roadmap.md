@@ -66,7 +66,8 @@ These parts were postponed and are not yet scheduled in a milestone:
   `docs/decisions/gameDefinitions.md`.)
 - The sight system and the fog of war. The sight component is already
   loaded.
-- Projectiles. Weapons hit their target at once.
+- Projectiles. Weapons hit their target at once. (Done after the first
+  part of the seventh milestone; see `docs/decisions/projectiles.md`.)
 - Fuzz tests for the readers of definitions, maps and replays. (Done
   after the first part of the seventh milestone, for the binary readers;
   see `fuzz/README.md`.)

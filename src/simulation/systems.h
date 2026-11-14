@@ -32,6 +32,17 @@ void fireWeapons(World* world);
 /* Subtracts the damage of the tick and marks the entities that die. */
 void applyDamage(World* world);
 
+/*
+ * Moves the projectiles in flight and lets those that arrive do their
+ * damage, before the damage system applies it. Weapons fire projectiles
+ * through launchProjectile.
+ */
+void moveProjectiles(World* world);
+void launchProjectile(World* world, uint32_t shooter, uint32_t target);
+
+/* Records that a projectile landed. */
+void recordImpact(World* world, const Projectile* projectile);
+
 /* Lets every harvester look for fields, gather, return to a refinery and unload. */
 void harvestResources(World* world);
 

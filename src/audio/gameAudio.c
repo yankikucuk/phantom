@@ -216,6 +216,10 @@ static void playEvent(GameAudio* audio, const WorldEvent* event) {
         playChoice(audio, &sounds[ENTITY_SOUND_FIRE], SOUND_EFFECTS, PRIORITY_SHOT,
                    &event->position);
         break;
+    case WORLD_EVENT_IMPACT:
+        playChoice(audio, &sounds[ENTITY_SOUND_IMPACT], SOUND_EFFECTS, PRIORITY_SHOT,
+                   &event->position);
+        break;
     case WORLD_EVENT_REMOVED:
         /* A sold building leaves quietly; only what is destroyed makes a sound. */
         if (!event->sold) {

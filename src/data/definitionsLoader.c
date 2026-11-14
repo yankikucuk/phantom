@@ -130,6 +130,44 @@ static bool readMovement(Loader* loader, const GameDefinitions* definitions, con
     return true;
 }
 
+/*
+ * Reads a weapon's optional projectile: its speed in cells per second, its
+ * arc, "straight" or "ballistic", whether it homes, its splash radius in
+ * cells and whether its splash hurts its owner's entities.
+ */
+static bool readProjectile(Loader* loader, uint32_t ticksPerSecond, const char* place,
+                           ProjectileDefinition* projectile) {
+    if (!scriptHasField(loader->script, "projectile")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, place, "projectile")) {
+        return false;
+    }
+    Fixed speed = 0;
+    char arc[DEFINITIONS_NAME_CAPACITY] = "straight";
+    bool valid =
+        loaderPositive(loader, place, "speed", &speed) &&
+        loaderOptionalBoolean(loader, place, "homing", false, &projectile->homing) &&
+        loaderOptionalBoolean(loader, place, "friendlyFire", false, &projectile->friendlyFire);
+    if (valid && scriptHasField(loader->script, "arc")) {
+        valid = loaderText(loader, place, "arc", arc, sizeof arc);
+    }
+    if (valid && scriptHasField(loader->script, "splashRadius")) {
+        valid = loaderPositive(loader, place, "splashRadius", &projectile->splashRadius);
+    }
+    scriptClose(loader->script);
+    if (!valid) {
+        return false;
+    }
+    if (strcmp(arc, "straight") != 0 && strcmp(arc, "ballistic") != 0) {
+        return loaderFail(loader, "%s: a projectile's arc must be straight or ballistic", place);
+    }
+    projectile->used = true;
+    projectile->arc = strcmp(arc, "ballistic") == 0 ? PROJECTILE_BALLISTIC : PROJECTILE_STRAIGHT;
+    projectile->speed = fixedDivide(speed, fixedFromInt((int32_t)ticksPerSecond));
+    return true;
+}
+
 static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* place,
                        WeaponDefinition* weapon) {
     Fixed cooldown = 0;
@@ -138,7 +176,8 @@ static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* plac
     }
     bool valid = loaderPositive(loader, place, "range", &weapon->range) &&
                  loaderPositive(loader, place, "damage", &weapon->damage) &&
-                 loaderPositive(loader, place, "cooldown", &cooldown);
+                 loaderPositive(loader, place, "cooldown", &cooldown) &&
+                 readProjectile(loader, ticksPerSecond, place, &weapon->projectile);
     scriptClose(loader->script);
     weapon->cooldownTicks = loaderSecondsToTicks(cooldown, ticksPerSecond);
     return valid;
@@ -596,6 +635,15 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, (uint32_t)type->weapon.range);
     stateHashUint32(hash, (uint32_t)type->weapon.damage);
     stateHashUint32(hash, type->weapon.cooldownTicks);
+    /* A weapon without a projectile hashes as before projectiles existed, keeping old hashes. */
+    if (type->weapon.projectile.used) {
+        const ProjectileDefinition* projectile = &type->weapon.projectile;
+        stateHashUint32(hash, projectile->arc);
+        stateHashUint32(hash, projectile->homing);
+        stateHashUint32(hash, projectile->friendlyFire);
+        stateHashUint32(hash, (uint32_t)projectile->speed);
+        stateHashUint32(hash, (uint32_t)projectile->splashRadius);
+    }
     stateHashUint32(hash, (uint32_t)type->health.maximum);
     stateHashUint32(hash, (uint32_t)type->sight.range);
     stateHashUint32(hash, type->building.width);

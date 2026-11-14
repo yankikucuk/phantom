@@ -60,7 +60,14 @@ units = {
         health = { maximum = 300 },
         movement = { speed = 2 },
         turret = { turnRate = 150 },
-        weapon = { range = 5, damage = 25, cooldown = 2 },
+        -- The tank lobs shells that land where the target stood when they
+        -- left the barrel, and hurt everything around, but not its own side.
+        weapon = {
+            range = 5,
+            damage = 25,
+            cooldown = 2,
+            projectile = { speed = 12, arc = "ballistic", splashRadius = 0.8 },
+        },
         build = { cost = { ore = 800 }, time = 12, requires = { "barracks" } },
     },
     {

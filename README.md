@@ -605,6 +605,7 @@ The decisions below are listed in the order in which they were made.
 22. [Decisions of the second part of the fifth milestone](docs/decisions/fifthMilestoneSecondPart.md)
 23. [Decisions of the first part of the sixth milestone](docs/decisions/sixthMilestoneFirstPart.md)
 24. [Decisions of the first part of the seventh milestone](docs/decisions/seventhMilestoneFirstPart.md)
+25. [Projectiles](docs/decisions/projectiles.md)
 
 ## Layout
 

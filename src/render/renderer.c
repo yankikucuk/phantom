@@ -28,6 +28,9 @@ static const Color FACING_MARK = {250, 250, 240, 255};
 static const Color SELECTION = {250, 250, 250, 255};
 static const Color HEALTH_BACK = {20, 20, 20, 220};
 static const Color SHOT = {255, 236, 150, 255};
+static const Color PROJECTILE = {255, 214, 120, 255};
+static const Color PROJECTILE_TRAIL = {255, 190, 110, 150};
+static const Color IMPACT = {255, 170, 70, 220};
 static const Color BOX_FILL = {120, 220, 120, 40};
 static const Color BOX_EDGE = {140, 240, 140, 255};
 static const Color MOVE_MARKER = {120, 240, 120, 255};
@@ -841,7 +844,8 @@ static void drawBody(Renderer* renderer, const Camera* camera, const RenderScene
 static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene* scene,
                      const DrawnEntity* entity) {
     const EntityView* view = entity->view;
-    if (view == NULL || view->lastShotTick == 0 ||
+    /* A weapon with a projectile draws the projectile instead of a line to its target. */
+    if (view == NULL || entity->type->weapon.projectile.used || view->lastShotTick == 0 ||
         scene->current->tick - view->lastShotTick >= SHOT_TICKS) {
         return;
     }
@@ -850,6 +854,62 @@ static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene
     spriteBatchAddLine(&renderer->batch, entity->centre, hit, 1.5F, renderer->atlas.plain, SHOT);
     spriteBatchAddRectangle(&renderer->batch, hit.x - 3.0F, hit.y - 3.0F, 6.0F, 6.0F,
                             renderer->atlas.dot, SHOT, WHITE);
+}
+
+/* Returns where a projectile stood in the previous snapshot, by its serial number, if it did. */
+static const ProjectileView* previousProjectile(const WorldSnapshot* previous, uint32_t* cursor,
+                                                uint32_t serial) {
+    while (*cursor < previous->projectileCount && previous->projectiles[*cursor].serial < serial) {
+        (*cursor)++;
+    }
+    if (*cursor < previous->projectileCount && previous->projectiles[*cursor].serial == serial) {
+        return &previous->projectiles[*cursor];
+    }
+    return NULL;
+}
+
+/*
+ * Draws every projectile in flight as a bright dot with a short trail back
+ * to where it was a tick before, blended between the snapshots, and a
+ * flash where a projectile landed in the last tick.
+ */
+static void drawProjectiles(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const WorldSnapshot* current = scene->current;
+    uint32_t cursor = 0;
+    for (uint32_t number = 0; number < current->projectileCount; number++) {
+        const ProjectileView* after = &current->projectiles[number];
+        const ProjectileView* before = previousProjectile(scene->previous, &cursor, after->serial);
+        float x = fixedToFloat(after->position.x);
+        float y = fixedToFloat(after->position.y);
+        float z = fixedToFloat(after->position.z);
+        ScreenPoint tail = cameraToScreen(camera, x, y, z);
+        if (before != NULL) {
+            float fromX = fixedToFloat(before->position.x);
+            float fromY = fixedToFloat(before->position.y);
+            float fromZ = fixedToFloat(before->position.z);
+            tail = cameraToScreen(camera, fromX, fromY, fromZ);
+            x = fromX + (x - fromX) * scene->blend;
+            y = fromY + (y - fromY) * scene->blend;
+            z = fromZ + (z - fromZ) * scene->blend;
+        }
+        ScreenPoint head = cameraToScreen(camera, x, y, z);
+        spriteBatchAddLine(&renderer->batch, tail, head, 2.0F, renderer->atlas.plain,
+                           PROJECTILE_TRAIL);
+        spriteBatchAddRectangle(&renderer->batch, head.x - 3.0F, head.y - 3.0F, 6.0F, 6.0F,
+                                renderer->atlas.dot, PROJECTILE, WHITE);
+    }
+    for (uint32_t number = 0; number < current->eventCount; number++) {
+        const WorldEvent* event = &current->events[number];
+        if (event->kind != WORLD_EVENT_IMPACT) {
+            continue;
+        }
+        float size = 0.6F * camera->pixelsPerCell;
+        ScreenPoint place =
+            cameraToScreen(camera, fixedToFloat(event->position.x), fixedToFloat(event->position.y),
+                           fixedToFloat(event->position.z));
+        spriteBatchAddRectangle(&renderer->batch, place.x - size, place.y - size, 2.0F * size,
+                                2.0F * size, renderer->atlas.dot, IMPACT, WHITE);
+    }
 }
 
 /* Draws the border of a rectangle as four thin rectangles. */
@@ -1493,6 +1553,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawShot(renderer, camera, scene, &renderer->drawn[index]);
     }
+    drawProjectiles(renderer, camera, scene);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawMarks(renderer, scene, &renderer->drawn[index]);
     }
