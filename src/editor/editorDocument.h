@@ -37,6 +37,14 @@ enum {
 
 typedef struct EditorHistory EditorHistory;
 
+/* A rectangle of cells, from its south-western cell; a width of zero holds no cells. */
+typedef struct EditorRegion {
+    uint32_t left;
+    uint32_t bottom;
+    uint32_t width;
+    uint32_t height;
+} EditorRegion;
+
 typedef struct EditorDocument {
     const GameDefinitions* definitions;
     TerrainSet set;
@@ -45,8 +53,8 @@ typedef struct EditorDocument {
     bool classFollowsPaint;
     /* This is true when the map changed since it was opened or saved. */
     bool modified;
-    /* This is true when the cells or weights changed since editorTakeTerrainChange last asked. */
-    bool terrainChanged;
+    /* The cells whose classes, resources or weights changed since editorTakeTerrainChange asked. */
+    EditorRegion changed;
     EditorHistory* history;
 } EditorDocument;
 
@@ -160,5 +168,9 @@ size_t editorHistoryBytes(const EditorDocument* document);
  */
 void editorSetHistoryLimit(EditorDocument* document, size_t bytes);
 
-/* Tells whether the cells or weights changed since the last call, and forgets it. */
-bool editorTakeTerrainChange(EditorDocument* document);
+/*
+ * Tells whether cells or weights changed since the last call and gives the
+ * rectangle that holds them, so the editor uploads only that much again.
+ * The change is forgotten then. A document just opened has changed whole.
+ */
+bool editorTakeTerrainChange(EditorDocument* document, EditorRegion* region);

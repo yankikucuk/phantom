@@ -35,6 +35,11 @@ struct GraphicsTerrain {
     uint32_t indexCount;
     SDL_GPUTexture* materials;
     SDL_GPUTexture* weights;
+    /* The weight samples along each edge, and the layers of four materials. */
+    Uint32 weightWidth;
+    Uint32 weightHeight;
+    Uint32 weightLayers;
+    Uint32 weightsPerCell;
     TerrainLook look;
 };
 
@@ -498,6 +503,10 @@ static bool createWeightTexture(Platform* platform, GraphicsTerrain* terrain,
     for (Uint32 layer = 0; layer < layerCount; layer++) {
         layers[layer] = info->weights + (size_t)layer * width * height * BYTES_PER_PIXEL;
     }
+    terrain->weightWidth = width;
+    terrain->weightHeight = height;
+    terrain->weightLayers = layerCount;
+    terrain->weightsPerCell = info->weightsPerCell;
     terrain->weights = createArrayTexture(platform, width, height, layerCount, false);
     return terrain->weights != NULL &&
            uploadToTexture(platform, terrain->weights, width, height, layerCount, layers, false);
@@ -524,6 +533,63 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
         return NULL;
     }
     return terrain;
+}
+
+/* Packs the rows of a region of every weight layer one after another, for the transfer buffer. */
+static void packWeightRegion(const GraphicsTerrain* terrain, const uint8_t* weights,
+                             SDL_GPUTextureRegion region, uint8_t* packed) {
+    size_t layerBytes = (size_t)terrain->weightWidth * terrain->weightHeight * BYTES_PER_PIXEL;
+    size_t rowBytes = (size_t)region.w * BYTES_PER_PIXEL;
+    for (Uint32 layer = 0; layer < terrain->weightLayers; layer++) {
+        for (Uint32 row = 0; row < region.h; row++) {
+            size_t sample = (size_t)(region.y + row) * terrain->weightWidth + region.x;
+            memcpy(packed, weights + layer * layerBytes + sample * BYTES_PER_PIXEL, rowBytes);
+            packed += rowBytes;
+        }
+    }
+}
+
+bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const uint8_t* weights, GraphicsCellRegion cells) {
+    Uint32 perCell = terrain->weightsPerCell;
+    SDL_GPUTextureRegion region = {.texture = terrain->weights,
+                                   .x = cells.left * perCell,
+                                   .y = cells.bottom * perCell,
+                                   .w = cells.width * perCell,
+                                   .h = cells.height * perCell,
+                                   .d = 1};
+    if (cells.width == 0 || cells.height == 0 || region.x + region.w > terrain->weightWidth ||
+        region.y + region.h > terrain->weightHeight) {
+        return false;
+    }
+    Uint32 layerSize = region.w * region.h * BYTES_PER_PIXEL;
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = layerSize * terrain->weightLayers};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    uint8_t* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        packWeightRegion(terrain, weights, region, mapped);
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        for (Uint32 layer = 0; layer < terrain->weightLayers; layer++) {
+            SDL_GPUTextureTransferInfo source = {.transfer_buffer = transfer,
+                                                 .offset = layer * layerSize};
+            region.layer = layer;
+            SDL_UploadToGPUTexture(pass, &source, &region, false);
+        }
+        SDL_EndGPUCopyPass(pass);
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("updating the terrain weights");
+    }
+    return ready;
 }
 
 void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain) {

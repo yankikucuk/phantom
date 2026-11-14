@@ -308,6 +308,11 @@ void rendererDestroy(Renderer* renderer) {
     free(renderer);
 }
 
+bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
+    return map->weights != NULL &&
+           graphicsUpdateTerrainWeights(renderer->platform, renderer->terrain, map->weights, cells);
+}
+
 const Fonts* rendererFonts(const Renderer* renderer) {
     return renderer->fonts;
 }

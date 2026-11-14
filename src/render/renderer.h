@@ -148,6 +148,13 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
 void rendererDestroy(Renderer* renderer);
 
 /*
+ * Uploads the painted material weights of a region of the map's cells
+ * again, after the map editor changed them; the map must have weights of
+ * its own. It returns false when the upload fails.
+ */
+bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells);
+
+/*
  * Returns the fonts of the game, which the renderer loads with the game and
  * rasterises for the display. The interface measures its texts with them.
  */

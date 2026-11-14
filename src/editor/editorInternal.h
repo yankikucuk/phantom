@@ -43,6 +43,10 @@ bool editorHistoryRedo(EditorDocument* document);
 size_t editorHistorySize(const EditorHistory* history);
 void editorHistorySetLimit(EditorHistory* history, size_t bytes);
 
+/* Adds the cells from (left, bottom) to (right, top), both included, to the changed region. */
+void editorMarkChanged(EditorDocument* document, uint32_t left, uint32_t bottom, uint32_t right,
+                       uint32_t top);
+
 /* The number of samples of material weights along each edge of the map. */
 uint32_t editorWeightWidth(const GameMap* map);
 uint32_t editorWeightHeight(const GameMap* map);

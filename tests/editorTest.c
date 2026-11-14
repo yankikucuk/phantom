@@ -115,7 +115,10 @@ static void testPaintMaterial(const TestGame* game) {
     EditorDocument document;
     createDocument(game, &document);
     CHECK(classAt(&document, 30, 30) == game->set.materials[0].terrainClass);
-    CHECK(editorTakeTerrainChange(&document) && !editorTakeTerrainChange(&document));
+    EditorRegion region;
+    CHECK(editorTakeTerrainChange(&document, &region) && region.width == MAP_EDGE &&
+          region.height == MAP_EDGE);
+    CHECK(!editorTakeTerrainChange(&document, &region));
 
     /* The stones stand for rock: a full stroke turns the middle into rock, the far cells stay. */
     editorBeginStroke(&document);
@@ -124,7 +127,8 @@ static void testPaintMaterial(const TestGame* game) {
     checkWeightsAddUp(&document);
     CHECK(classAt(&document, 30, 30) == game->set.materials[1].terrainClass);
     CHECK(classAt(&document, 40, 30) == game->set.materials[0].terrainClass);
-    CHECK(document.modified && editorTakeTerrainChange(&document));
+    CHECK(document.modified && editorTakeTerrainChange(&document, &region));
+    CHECK(region.left == 25 && region.bottom == 25 && region.width == 11 && region.height == 11);
 
     /* A brush hanging over the edge paints what lies inside, and one outside changes nothing. */
     editorBeginStroke(&document);
@@ -195,7 +199,11 @@ static void testUndoRedo(const TestGame* game) {
     size_t oneStroke = editorHistoryBytes(&document);
     CHECK(oneStroke > 0);
 
+    EditorRegion region;
+    (void)editorTakeTerrainChange(&document, &region);
     CHECK(editorUndo(&document) && sameAsSnapshot(&document, &start));
+    CHECK(editorTakeTerrainChange(&document, &region) && region.left % EDITOR_TILE_EDGE == 0 &&
+          region.bottom % EDITOR_TILE_EDGE == 0);
     CHECK(document.map.fieldCount == 0 && !editorUndo(&document));
     CHECK(editorRedo(&document) && sameAsSnapshot(&document, &painted));
     CHECK(document.map.fieldCount == fieldsPainted && !editorRedo(&document));

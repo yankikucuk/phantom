@@ -322,13 +322,15 @@ static void applyStep(EditorDocument* document, const HistoryStep* step, bool af
         const TileState* state = &step->tiles[number];
         uint8_t* packed = after ? state->after : state->before;
         if (packed != NULL) {
-            copyTile(&document->map, areaOfTile(&document->map, state->tile), packed, true);
+            TileArea area = areaOfTile(&document->map, state->tile);
+            copyTile(&document->map, area, packed, true);
+            editorMarkChanged(document, area.left, area.bottom, area.left + area.width - 1,
+                              area.bottom + area.height - 1);
         }
     }
     if (step->tileCount > 0) {
         /* When memory runs out the old list stays; saving and loading list the fields again. */
         (void)mapListFields(&document->map);
-        document->terrainChanged = true;
     }
     const EditorDescription* description = after ? step->after : step->before;
     if (description != NULL) {

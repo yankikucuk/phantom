@@ -89,6 +89,23 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
 /* Releases a terrain. */
 void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain);
 
+/* A rectangle of cells of a map, from its south-western cell. */
+typedef struct GraphicsCellRegion {
+    uint32_t left;
+    uint32_t bottom;
+    uint32_t width;
+    uint32_t height;
+} GraphicsCellRegion;
+
+/*
+ * Uploads the material weights of a region of cells again, after the map
+ * editor painted it. The weights are laid out as GraphicsTerrainInfo
+ * describes, for the whole map; only the region is sent. It returns false
+ * when the region lies outside the map or the upload fails.
+ */
+bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const uint8_t* weights, GraphicsCellRegion cells);
+
 /*
  * One corner of a quad in the sprite batch. The position is in window
  * coordinates and the texture coordinate in the atlas. The tint multiplies

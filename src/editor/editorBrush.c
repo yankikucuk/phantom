@@ -130,7 +130,7 @@ void editorPaintMaterial(EditorDocument* document, uint32_t material, float x, f
             }
         }
     }
-    document->terrainChanged = true;
+    editorMarkChanged(document, cells.left, cells.bottom, cells.right, cells.top);
     document->modified = true;
 }
 
@@ -150,7 +150,7 @@ void editorPaintClass(EditorDocument* document, uint8_t terrainClass, float x, f
             }
         }
     }
-    document->terrainChanged = true;
+    editorMarkChanged(document, cells.left, cells.bottom, cells.right, cells.top);
     document->modified = true;
 }
 
@@ -179,6 +179,6 @@ void editorPaintResource(EditorDocument* document, uint8_t resource, uint16_t am
     }
     /* When memory runs out the old list stays; saving and loading list the fields again. */
     (void)mapListFields(map);
-    document->terrainChanged = true;
+    editorMarkChanged(document, cells.left, cells.bottom, cells.right, cells.top);
     document->modified = true;
 }

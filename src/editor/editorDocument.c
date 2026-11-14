@@ -31,7 +31,7 @@ bool editorAdopt(EditorDocument* document, const GameDefinitions* definitions,
     *document = (EditorDocument){.definitions = definitions, .set = *set, .map = *map};
     *map = (GameMap){0};
     document->classFollowsPaint = true;
-    document->terrainChanged = true;
+    document->changed = (EditorRegion){0, 0, document->map.width, document->map.height};
     snprintf(document->map.terrainSet, sizeof document->map.terrainSet, "%s", set->name);
     document->history = editorHistoryCreate();
     if (document->history == NULL || !ensureWeights(document)) {
@@ -100,10 +100,24 @@ void editorSetHistoryLimit(EditorDocument* document, size_t bytes) {
     editorHistorySetLimit(document->history, bytes);
 }
 
-bool editorTakeTerrainChange(EditorDocument* document) {
-    bool changed = document->terrainChanged;
-    document->terrainChanged = false;
-    return changed;
+void editorMarkChanged(EditorDocument* document, uint32_t left, uint32_t bottom, uint32_t right,
+                       uint32_t top) {
+    EditorRegion* changed = &document->changed;
+    if (changed->width > 0) {
+        uint32_t oldRight = changed->left + changed->width - 1;
+        uint32_t oldTop = changed->bottom + changed->height - 1;
+        left = left < changed->left ? left : changed->left;
+        bottom = bottom < changed->bottom ? bottom : changed->bottom;
+        right = right > oldRight ? right : oldRight;
+        top = top > oldTop ? top : oldTop;
+    }
+    *changed = (EditorRegion){left, bottom, right - left + 1, top - bottom + 1};
+}
+
+bool editorTakeTerrainChange(EditorDocument* document, EditorRegion* region) {
+    *region = document->changed;
+    document->changed = (EditorRegion){0};
+    return region->width > 0;
 }
 
 /* Tells whether a unit or building of the type fits inside the map at the place. */
