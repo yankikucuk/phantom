@@ -125,6 +125,10 @@ struct Renderer {
     Fonts* fonts;
     GraphicsTexture* fontAtlas;
     GraphicsTexture* fontMask;
+    /* The decals of the terrain set and their textures, in the set's order. */
+    uint32_t decalCount;
+    TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
+    GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
 };
 
 static float fixedToFloat(Fixed value) {
@@ -133,6 +137,26 @@ static float fixedToFloat(Fixed value) {
 
 static float angleToRadians(Angle angle) {
     return (float)angle * TWO_PI / 65536.0F;
+}
+
+/* Loads the texture of every decal of the terrain set. */
+static bool loadDecals(Renderer* renderer, const TerrainSet* set, const char* gameFolder) {
+    for (uint32_t decal = 0; decal < set->decalCount; decal++) {
+        char path[PATH_CAPACITY];
+        snprintf(path, sizeof path, "%s/%s", gameFolder, set->decals[decal].texture);
+        GraphicsImage image;
+        if (!graphicsLoadImage(path, &image)) {
+            return false;
+        }
+        renderer->decalTextures[decal] = graphicsCreateTexture(renderer->platform, &image);
+        graphicsFreeImage(&image);
+        if (renderer->decalTextures[decal] == NULL) {
+            return false;
+        }
+        renderer->decals[decal] = set->decals[decal];
+        renderer->decalCount = decal + 1;
+    }
+    return true;
 }
 
 /* Loads the image of every material. All of them must have the same size. */
@@ -286,7 +310,8 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                  listFields(renderer, map) && uploadAtlas(renderer) &&
                  uploadTerrain(renderer, map, terrainSet, gameFolder) &&
                  spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
-                 loadFonts(renderer, definitions, gameFolder);
+                 loadFonts(renderer, definitions, gameFolder) &&
+                 loadDecals(renderer, terrainSet, gameFolder);
     if (ready) {
         matchSprites(renderer, definitions);
     }
@@ -305,6 +330,9 @@ void rendererDestroy(Renderer* renderer) {
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
     graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
     graphicsDestroyTexture(renderer->platform, renderer->fontMask);
+    for (uint32_t decal = 0; decal < renderer->decalCount; decal++) {
+        graphicsDestroyTexture(renderer->platform, renderer->decalTextures[decal]);
+    }
     fontsDestroy(renderer->fonts);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
@@ -901,6 +929,72 @@ static void drawClasses(Renderer* renderer, const Camera* camera, const RenderSc
     }
 }
 
+/* Returns the decal of the terrain set that a kind of the map names, or -1 when the set lacks it.
+ */
+static int32_t decalOfKind(const Renderer* renderer, const GameMap* map, uint8_t kind) {
+    for (uint32_t decal = 0; kind < map->decalKindCount && decal < renderer->decalCount; decal++) {
+        if (strcmp(renderer->decals[decal].name, map->decalKinds[kind]) == 0) {
+            return (int32_t)decal;
+        }
+    }
+    return -1;
+}
+
+/*
+ * Lays one decal on the ground. It is cut into pieces of about a cell, so
+ * it follows hills, and each piece shows its part of the texture, which
+ * runs along the decal's length from left to right and across its width
+ * from top to bottom.
+ */
+static void drawDecal(Renderer* renderer, const Camera* camera, const TerrainDecal* kind,
+                      const MapLook* decal) {
+    float scale = fixedToFloat(decal->scale);
+    float length = fixedToFloat(kind->length) * scale;
+    float width = fixedToFloat(kind->width) * scale;
+    float angle = angleToRadians(decal->angle);
+    float alongX = cosf(angle);
+    float alongY = sinf(angle);
+    float x = fixedToFloat(decal->x);
+    float y = fixedToFloat(decal->y);
+    uint32_t piecesAlong = (uint32_t)fmaxf(1.0F, ceilf(length));
+    uint32_t piecesAcross = (uint32_t)fmaxf(1.0F, ceilf(width));
+    for (uint32_t across = 0; across < piecesAcross; across++) {
+        for (uint32_t along = 0; along < piecesAlong; along++) {
+            float first[2] = {(float)along / (float)piecesAlong,
+                              (float)across / (float)piecesAcross};
+            float last[2] = {(float)(along + 1) / (float)piecesAlong,
+                             (float)(across + 1) / (float)piecesAcross};
+            /* A texture coordinate (u, v) lies u along the length and v across, from the left side.
+             */
+            float corners[4][2] = {
+                {first[0], first[1]}, {last[0], first[1]}, {last[0], last[1]}, {first[0], last[1]}};
+            ScreenPoint screen[4];
+            for (int corner = 0; corner < 4; corner++) {
+                float forward = (corners[corner][0] - 0.5F) * length;
+                float side = (0.5F - corners[corner][1]) * width;
+                screen[corner] = groundPoint(renderer, camera, x + alongX * forward - alongY * side,
+                                             y + alongY * forward + alongX * side);
+            }
+            AtlasRegion region = {first[0], first[1], last[0], last[1]};
+            spriteBatchAddQuad(&renderer->batch, screen, region, WHITE, WHITE);
+        }
+    }
+}
+
+/* Lays the map's decals on the ground in their order, skipping kinds the terrain set lacks. */
+static void drawDecals(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const GameMap* map = scene->map;
+    for (uint32_t number = 0; number < map->decalCount; number++) {
+        const MapLook* decal = &map->decals[number];
+        int32_t kind = decalOfKind(renderer, map, decal->kind);
+        if (kind < 0) {
+            continue;
+        }
+        spriteBatchUseTextures(&renderer->batch, renderer->decalTextures[kind], renderer->fontMask);
+        drawDecal(renderer, camera, &renderer->decals[kind], decal);
+    }
+}
+
 /* Adds a line on the ground from one point to another, as a thin quad of the given width. */
 static void addGroundLine(Renderer* renderer, const Camera* camera, float fromX, float fromY,
                           float toX, float toY, Color color) {
@@ -1278,6 +1372,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     chooseSpriteLevel(renderer, camera);
     prepareFonts(renderer, scene);
     placeEntities(renderer, camera, scene);
+    drawDecals(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
     drawClasses(renderer, camera, scene);
     drawFields(renderer, camera, scene);

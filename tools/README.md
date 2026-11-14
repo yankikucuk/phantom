@@ -13,6 +13,7 @@ build itself never runs them.
 | `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
 | `video/makeTestVideo.sh` | Renders the test video of the proving ground in Blender and encodes it into WebM with ffmpeg |
 | `video/renderTestVideo.py` | The Blender script that films the test models for the test video |
+| `terrain/makeTestDecals.py` | Draws the test decals of the proving ground (road, crater, tracks) as PNG files with the standard library alone |
 | `audio/makeTestSounds.py` | Synthesizes the test sounds and music of the proving ground and writes them as FLAC masters with the `flac` program |
 
 ## Translating shaders

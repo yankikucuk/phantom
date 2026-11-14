@@ -7,7 +7,9 @@
  * snapshot. With the class overlay on, the cliff painted with dark rock
  * must take the cliff's red tint and open ground the ground's green. The
  * hill's flank toward the light from the north-west must be brighter than
- * the same ground was flat, and the far flank darker.
+ * the same ground was flat, and the far flank darker. A crater laid as a
+ * decal must darken its middle, and a decal of a kind that the terrain
+ * set lacks must be skipped.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -121,6 +123,23 @@ int main(void) {
         cameraToScreen(&camera, shadedX, shadedY, editorHeightAt(&document, shadedX, shadedY));
     CHECK(brightnessAt(&after, litHill) > brightnessAt(&before, litFlat) + 15);
     CHECK(brightnessAt(&after, shadedHill) + 15 < brightnessAt(&before, shadedFlat));
+    /* A crater and a decal of an unknown kind, laid straight into the map. */
+    GameMap* map = &document.map;
+    int32_t crater = mapKindOf(map->decalKinds, &map->decalKindCount, "crater");
+    int32_t unknown = mapKindOf(map->decalKinds, &map->decalKindCount, "lava");
+    map->decals[0] = (MapLook){
+        .kind = (uint8_t)crater, .x = 30 * FIXED_ONE, .y = 18 * FIXED_ONE, .scale = FIXED_ONE};
+    map->decals[1] = (MapLook){
+        .kind = (uint8_t)unknown, .x = 5 * FIXED_ONE, .y = 5 * FIXED_ONE, .scale = FIXED_ONE};
+    map->decalCount = 2;
+    GraphicsImage decals;
+    drawInto(platform, fresh, &camera, &document, false, &decals);
+    ScreenPoint craterMiddle = cameraToScreen(&camera, 30.0F, 18.0F, 0.0F);
+    CHECK(brightnessAt(&decals, craterMiddle) * 2 < brightnessAt(&after, craterMiddle));
+    ScreenPoint unknownPlace = cameraToScreen(&camera, 5.0F, 5.0F, 0.0F);
+    CHECK(brightnessAt(&decals, unknownPlace) == brightnessAt(&after, unknownPlace));
+    graphicsFreeImage(&decals);
+    map->decalCount = 0;
     GraphicsImage classes;
     drawInto(platform, fresh, &camera, &document, true, &classes);
     const uint8_t* cliffTint = pixelAt(&classes, painted);
