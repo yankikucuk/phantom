@@ -9,6 +9,11 @@
  * is disturbed by value noise and then sharpened, so the border between
  * two materials becomes an irregular, natural line instead of a smooth
  * gradient. Every material tiles over the world at its own scale.
+ *
+ * The ground is then shaded by its slope against a light from the
+ * north-west and above. The slope comes from how the world position
+ * changes from one pixel to the next, so the mesh needs no normals; each
+ * triangle is lit evenly, and flat ground keeps exactly its colours.
  */
 
 static const uint MAX_MATERIALS = 8;
@@ -41,6 +46,7 @@ struct VertexInput
 struct VertexOutput
 {
     float2 world : TEXCOORD0;
+    float height : TEXCOORD1;
     float4 position : SV_Position;
 };
 
@@ -48,6 +54,7 @@ VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
     output.world = input.position.xy;
+    output.height = input.position.z;
     output.position = mul(worldToClip, float4(input.position, 1.0));
     return output;
 }
@@ -87,6 +94,21 @@ float borderNoise(float2 world, uint material)
     float coarse = valueNoise(world * 0.6, material * 2u + 1u);
     float fine = valueNoise(world * 2.3, material * 2u + 2u);
     return coarse * 0.7 + fine * 0.3;
+}
+
+/*
+ * Returns how much brighter or darker the slope makes the ground: 1 on
+ * flat ground, more on slopes facing the light and less on those facing
+ * away, kept between a half and a quarter more.
+ */
+float slopeShade(float2 world, float height)
+{
+    float3 position = float3(world, height);
+    float3 normal = normalize(cross(ddx(position), ddy(position)));
+    /* The screen's rows may run either way, so the normal is turned to face up. */
+    normal = normal.z < 0.0 ? -normal : normal;
+    float3 light = normalize(float3(-0.5, 0.6, 0.9));
+    return clamp(dot(normal, light) / light.z, 0.5, 1.25);
 }
 
 float4 fragmentMain(VertexOutput input) : SV_Target0
@@ -130,5 +152,5 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
     }
     /* Where the noise has pushed every weight to zero, the plain blend is used. */
     float3 blended = total > 0.0001 ? color / total : plainColor;
-    return float4(blended, 1.0);
+    return float4(saturate(blended * slopeShade(input.world, input.height)), 1.0);
 }

@@ -5,7 +5,9 @@
  * draws, the painted place must look different from before, and the
  * units of the map's description must appear through the editor's
  * snapshot. With the class overlay on, the cliff painted with dark rock
- * must take the cliff's red tint and open ground the ground's green.
+ * must take the cliff's red tint and open ground the ground's green. The
+ * hill's flank toward the light from the north-west must be brighter than
+ * the same ground was flat, and the far flank darker.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -106,6 +108,19 @@ int main(void) {
     ScreenPoint tankPlace = cameraToScreen(&camera, 8.5F, 8.5F, 0.0F);
     CHECK(brightnessAt(&after, tankPlace) != brightnessAt(&before, tankPlace));
 
+    /* The same ground, flat before and on the hill after, differs only by its shading. */
+    float litX = 8.0F;
+    float litY = 32.0F;
+    float shadedX = 12.0F;
+    float shadedY = 28.0F;
+    ScreenPoint litFlat = cameraToScreen(&camera, litX, litY, 0.0F);
+    ScreenPoint litHill =
+        cameraToScreen(&camera, litX, litY, editorHeightAt(&document, litX, litY));
+    ScreenPoint shadedFlat = cameraToScreen(&camera, shadedX, shadedY, 0.0F);
+    ScreenPoint shadedHill =
+        cameraToScreen(&camera, shadedX, shadedY, editorHeightAt(&document, shadedX, shadedY));
+    CHECK(brightnessAt(&after, litHill) > brightnessAt(&before, litFlat) + 15);
+    CHECK(brightnessAt(&after, shadedHill) + 15 < brightnessAt(&before, shadedFlat));
     GraphicsImage classes;
     drawInto(platform, fresh, &camera, &document, true, &classes);
     const uint8_t* cliffTint = pixelAt(&classes, painted);

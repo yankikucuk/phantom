@@ -144,9 +144,16 @@ the editor land where the pointer shows. The marks on the ground (fields,
 placement, frames, class tints, placeholders and markers) are drawn on
 the heights as well.
 
+The owner then asked for the ground to be shaded by its slope before the
+decals and props. The terrain shader finds the slope from how the world
+position changes between neighbouring pixels, so the mesh carries no
+normals, and lights it from the north-west and above. Flat ground keeps
+exactly its colours; each triangle is lit evenly, which gives hills a
+faceted look until the mesh carries smooth normals.
+
 ## Postponed
 
-- Shading the terrain by its slope. The terrain shader does no lighting,
-  so a hill shows only by how it lifts the ground and the units on it.
+- Smooth shading of hills through normals in the mesh.
+
 - Effects of slopes on movement and sight.
 - Decals and props, which need their own decisions.
