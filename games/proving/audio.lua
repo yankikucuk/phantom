@@ -1,0 +1,66 @@
+-- The sounds of the proving ground. The simulation only reports what
+-- happens, and the audio plays the sounds named here, so sounds never
+-- change the game. A sound is a path inside the game folder, or a list of
+-- up to four paths, which are played in turn. Paths name the FLAC or WAV
+-- masters; a released game, which holds only the Opus files that the
+-- packaging tool makes from them, finds those in packed/ instead.
+--
+-- The test sounds are synthesized by tools/audio/makeTestSounds.py, so
+-- they raise no licence questions; real sounds replace them later.
+audio = {
+    -- The sounds of each entity type: when it fires and when it dies, and
+    -- the answers of a unit when it is selected, moved and sent to attack.
+    types = {
+        rifleman = {
+            fire = "assets/sounds/rifleShot.flac",
+            death = "assets/sounds/infantryDeath.flac",
+            select = "assets/sounds/infantrySelect.flac",
+            move = "assets/sounds/infantryMove.flac",
+            attack = "assets/sounds/infantryAttack.flac",
+        },
+        scout = {
+            fire = "assets/sounds/scoutGun.flac",
+            death = "assets/sounds/vehicleExplosion.flac",
+            select = "assets/sounds/vehicleSelect.flac",
+            move = "assets/sounds/vehicleMove.flac",
+            attack = "assets/sounds/vehicleAttack.flac",
+        },
+        tank = {
+            fire = "assets/sounds/tankCannon.flac",
+            death = "assets/sounds/vehicleExplosion.flac",
+            select = "assets/sounds/vehicleSelect.flac",
+            move = "assets/sounds/vehicleMove.flac",
+            attack = "assets/sounds/vehicleAttack.flac",
+        },
+        harvester = {
+            death = "assets/sounds/vehicleExplosion.flac",
+            select = "assets/sounds/vehicleSelect.flac",
+            move = "assets/sounds/vehicleMove.flac",
+        },
+        outpost = {
+            fire = "assets/sounds/outpostGun.flac",
+            death = "assets/sounds/buildingExplosion.flac",
+        },
+        constructionYard = { death = "assets/sounds/buildingExplosion.flac" },
+        powerPlant = { death = "assets/sounds/buildingExplosion.flac" },
+        refinery = { death = "assets/sounds/buildingExplosion.flac" },
+        barracks = { death = "assets/sounds/buildingExplosion.flac" },
+        vehicleFactory = { death = "assets/sounds/buildingExplosion.flac" },
+    },
+
+    -- The sounds of the game itself. The announcements of finished
+    -- production are heard only by the player whose production it is.
+    game = {
+        buildingPlaced = "assets/sounds/buildingPlaced.flac",
+        buildingReady = "assets/sounds/buildingReady.flac",
+        unitReady = "assets/sounds/unitReady.flac",
+        click = "assets/sounds/click.flac",
+        cannot = "assets/sounds/cannot.flac",
+    },
+
+    -- The pieces of music by name. A game starts with the first piece and
+    -- repeats it, and a mission can change it with mission.playMusic(name).
+    music = {
+        { name = "proving", file = "assets/music/proving.flac" },
+    },
+}
