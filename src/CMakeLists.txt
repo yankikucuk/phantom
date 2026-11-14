@@ -40,6 +40,16 @@ add_library(phantomData STATIC
     data/mapLoader.c)
 target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE phantomWarnings)
 
+# Replay files, which record the start of a game and its commands.
+add_library(phantomReplay STATIC
+    replay/replay.c)
+target_link_libraries(phantomReplay PUBLIC phantomSimulation PRIVATE phantomWarnings)
+
+# A match ties the definitions, the map, the world and the replays together.
+add_library(phantomMatch STATIC
+    match/match.c)
+target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay PRIVATE phantomWarnings)
+
 # The platform layer is the only part of the engine that sees SDL.
 add_library(phantomPlatform STATIC
     platform/platform.c)
