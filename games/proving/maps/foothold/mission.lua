@@ -64,6 +64,7 @@ local function raid()
         end
     end
     mission.showMessage("Enemy tanks are moving on your base!")
+    mission.playSound("assets/sounds/cannot.flac")
 end
 
 function mission.onTimer(name)
@@ -73,6 +74,7 @@ function mission.onTimer(name)
         world.move(tanks, 12, 11)
         world.move(riflemen, 12, 12)
         mission.showMessage("Reinforcements have arrived on the western road.")
+        mission.playSound("assets/sounds/unitReady.flac", 1, 11)
     elseif name == "firstRaid" then
         raid()
         mission.startInterval("raids", RAID_PERIOD_SECONDS)

@@ -28,6 +28,9 @@
  *   mission.failObjective(key)            marks an objective as failed
  *   mission.win(player)                   the player wins, which ends the mission
  *   mission.lose(player)                  the player loses, which ends the mission
+ *   mission.playSound(path, x, y)         plays a sound file of the game folder at the
+ *                                         cell, or everywhere without a cell
+ *   mission.playMusic(name)               plays the piece of audio.lua's music of the name
  *
  *   world.unitsInArea(x, y, width, height, player)
  *                                         the units in the area, of one player if given
@@ -330,6 +333,45 @@ static int missionLose(lua_State* state) {
     return 0;
 }
 
+/*
+ * Asks the audio for a sound on this tick. The simulation never hears it,
+ * so it cannot change the game; a sound for which the tick has no room is
+ * dropped.
+ */
+static int missionPlaySound(lua_State* state) {
+    Mission* mission = missionOf(state);
+    size_t length = 0;
+    const char* path = luaL_checklstring(state, 1, &length);
+    luaL_argcheck(state,
+                  length > 0 && length < MISSION_PATH_CAPACITY && path[0] != '/' &&
+                      path[0] != '\\' && strstr(path, "..") == NULL && strchr(path, ':') == NULL,
+                  1, "the path must lie inside the game folder");
+    MissionStatus* status = &mission->status;
+    if (status->soundTick != mission->world->tick) {
+        status->soundTick = mission->world->tick;
+        status->soundCount = 0;
+    }
+    if (status->soundCount == MISSION_MAX_SOUNDS) {
+        return 0;
+    }
+    MissionSound* sound = &status->sounds[status->soundCount];
+    *sound = (MissionSound){0};
+    if (!lua_isnoneornil(state, 2)) {
+        sound->placed = true;
+        sound->x = checkCoordinate(state, 2, mission->world->grid.width);
+        sound->y = checkCoordinate(state, 3, mission->world->grid.height);
+    }
+    missionCopyText(sound->path, sizeof sound->path, path);
+    status->soundCount++;
+    return 0;
+}
+
+static int missionPlayMusic(lua_State* state) {
+    Mission* mission = missionOf(state);
+    missionCopyText(mission->status.music, sizeof mission->status.music, checkName(state, 1));
+    return 0;
+}
+
 /* Returns the record of a live entity in the slot that is not dying, or NULL. */
 static const EntityRecord* livingRecord(const World* world, uint32_t index) {
     const EntityRecord* record = poolGet(&world->entities, poolHandleAt(&world->entities, index));
@@ -565,6 +607,8 @@ static const luaL_Reg MISSION_FUNCTIONS[] = {
     {"failObjective", missionFailObjective},
     {"win", missionWin},
     {"lose", missionLose},
+    {"playSound", missionPlaySound},
+    {"playMusic", missionPlayMusic},
     {NULL, NULL},
 };
 

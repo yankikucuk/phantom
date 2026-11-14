@@ -446,6 +446,77 @@ static void testStateRefusesFunctions(void) {
     closeStage(stage);
 }
 
+static const char* const SOUND_SCRIPT =
+    "function mission.onStart()\n"
+    "  mission.playMusic('battle')\n"
+    "  mission.startTimer('noise', 1)\n"
+    "end\n"
+    "function mission.onTimer(name)\n"
+    "  mission.playSound('assets/sounds/click.flac')\n"
+    "  mission.playSound('assets/sounds/buildingPlaced.flac', 4, 5)\n"
+    "  assert(not pcall(mission.playSound, '../outside.flac'))\n"
+    "  assert(not pcall(mission.playSound, 'a.flac', 99, 5))\n"
+    "  for number = 1, 20 do mission.playSound('assets/sounds/click.flac') end\n"
+    "end\n";
+
+/*
+ * Sounds and music only reach the status, which the audio reads: the
+ * sounds of the tick they were asked on and the name of the music, which a
+ * saved mission keeps.
+ */
+static void testSoundsAndMusic(void) {
+    Stage* stage = openStage(SOUND_SCRIPT);
+    const MissionStatus* status = missionStatus(stage->mission);
+    CHECK(strcmp(status->music, "battle") == 0 && status->soundCount == 0);
+    step(stage, TICKS_PER_SECOND);
+    checkNoErrors(stage);
+    CHECK(status->soundTick == stage->world.tick && status->soundCount == MISSION_MAX_SOUNDS);
+    CHECK(!status->sounds[0].placed &&
+          strcmp(status->sounds[0].path, "assets/sounds/click.flac") == 0);
+    CHECK(status->sounds[1].placed && status->sounds[1].x == 4 && status->sounds[1].y == 5);
+
+    MissionBytes saved;
+    char error[256];
+    CHECK(missionSave(stage->mission, &saved, error, sizeof error));
+    Mission* restored = missionCreate(&stage->world, "=test", SOUND_SCRIPT, 1, error, sizeof error);
+    CHECK(restored != NULL);
+    CHECK(missionRestore(restored, saved.bytes, saved.size, error, sizeof error));
+    CHECK(strcmp(missionStatus(restored)->music, "battle") == 0);
+    missionDestroy(restored);
+    missionFreeBytes(&saved);
+    closeStage(stage);
+}
+
+/*
+ * A section of the first version, written before missions had music, is
+ * read as a mission that plays the game's first piece. The section of a
+ * mission without title, objectives or messages holds its music's name, as
+ * two bytes of length, right after the 43 bytes of the header, the random
+ * numbers and the rest of the status; the first version lacks those two.
+ */
+static void testFirstVersionIsUpgraded(void) {
+    Stage* stage = openStage("mission.state.kept = 7");
+    MissionBytes saved;
+    char error[256];
+    CHECK(missionSave(stage->mission, &saved, error, sizeof error));
+    enum { MUSIC_OFFSET = 43 };
+    CHECK(saved.bytes[4] == 2 && saved.bytes[MUSIC_OFFSET] == 0 &&
+          saved.bytes[MUSIC_OFFSET + 1] == 0);
+    memmove(saved.bytes + MUSIC_OFFSET, saved.bytes + MUSIC_OFFSET + 2,
+            saved.size - MUSIC_OFFSET - 2);
+    saved.bytes[4] = 1;
+    Mission* restored =
+        missionCreate(&stage->world, "=test", "mission.state.kept = 0", 1, error, sizeof error);
+    CHECK(restored != NULL);
+    CHECK(missionRestore(restored, saved.bytes, saved.size - 2, error, sizeof error));
+    CHECK(missionStatus(restored)->music[0] == '\0');
+    saved.bytes[4] = 3;
+    CHECK(!missionRestore(restored, saved.bytes, saved.size - 2, error, sizeof error));
+    missionDestroy(restored);
+    missionFreeBytes(&saved);
+    closeStage(stage);
+}
+
 int main(void) {
     testSandbox();
     testBudgetAndMemory();
@@ -454,5 +525,7 @@ int main(void) {
     testRandomNumbers();
     testStateRoundTrip();
     testStateRefusesFunctions();
+    testSoundsAndMusic();
+    testFirstVersionIsUpgraded();
     return EXIT_SUCCESS;
 }

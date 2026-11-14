@@ -7,7 +7,8 @@
 
 /*
  * What a running mission shows the players: its title, its objectives, its
- * latest messages and the outcome for every player. The mission script
+ * latest messages and the outcome for every player, and what it lets them
+ * hear: its music and the sounds of the last tick. The mission script
  * changes this status through its actions, and the interface reads it to
  * draw the objectives, the messages and the end of the mission. It holds
  * no Lua types, so the interface can read it without the script host.
@@ -22,6 +23,9 @@ enum {
     MISSION_MAX_OBJECTIVES = 8,
     /* The status keeps this many of the latest messages, and older ones give way. */
     MISSION_MAX_MESSAGES = 4,
+    /* One tick of a mission asks for at most this many sounds, and later ones are dropped. */
+    MISSION_MAX_SOUNDS = 8,
+    MISSION_PATH_CAPACITY = 128,
 };
 
 /* The states of an objective. */
@@ -45,6 +49,17 @@ typedef struct MissionMessage {
     uint32_t endTick;
 } MissionMessage;
 
+/*
+ * A sound that the mission asked for on a tick: a file of the game folder,
+ * heard at a cell of the map or, without a place, everywhere.
+ */
+typedef struct MissionSound {
+    char path[MISSION_PATH_CAPACITY];
+    bool placed;
+    int32_t x;
+    int32_t y;
+} MissionSound;
+
 /* The outcome of a mission for one player. */
 typedef enum MissionOutcome {
     MISSION_UNDECIDED,
@@ -66,4 +81,14 @@ typedef struct MissionStatus {
     MissionMessage messages[MISSION_MAX_MESSAGES];
     uint8_t outcomes[WORLD_MAX_PLAYERS];
     bool over;
+    /*
+     * The name of the music that the mission chose, or an empty text for
+     * the game's first piece. Saved games keep it, so a loaded mission
+     * plays the same music.
+     */
+    char music[MISSION_KEY_CAPACITY];
+    /* The sounds asked for on the tick of soundTick, which the audio plays once. */
+    uint32_t soundTick;
+    uint32_t soundCount;
+    MissionSound sounds[MISSION_MAX_SOUNDS];
 } MissionStatus;

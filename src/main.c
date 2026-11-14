@@ -395,6 +395,8 @@ typedef struct Screen {
     uint32_t autosaveCount;
     /* The sound of the match, or NULL when the game has none or it could not be loaded. */
     GameAudio* audio;
+    /* The music that the mission chose last, which the audio plays. */
+    char missionMusic[MISSION_KEY_CAPACITY];
 } Screen;
 
 /* Writes the path of a saved game in the player's folder, or returns false when there is none. */
@@ -444,6 +446,28 @@ static void autosave(Match* match, Screen* screen) {
     saveScreen(match, screen, name, "Game saved automatically");
 }
 
+/*
+ * Plays the sounds that the mission asked for on the last tick, in the
+ * middle of their cells, and changes the music when the mission chose
+ * another piece. A loaded mission's music starts on its first tick.
+ */
+static void playMissionSounds(const Match* match, Screen* screen) {
+    const MissionStatus* status = matchMissionStatus(match);
+    if (status == NULL) {
+        return;
+    }
+    for (uint32_t number = 0; status->soundTick == match->world.tick && number < status->soundCount;
+         number++) {
+        const MissionSound* sound = &status->sounds[number];
+        gameAudioPlayFile(screen->audio, sound->path, sound->placed, (float)sound->x + 0.5F,
+                          (float)sound->y + 0.5F);
+    }
+    if (strcmp(status->music, screen->missionMusic) != 0) {
+        snprintf(screen->missionMusic, sizeof screen->missionMusic, "%s", status->music);
+        gameAudioPlayMusic(screen->audio, status->music);
+    }
+}
+
 static void advanceTick(Match* match, Screen* screen) {
     WorldSnapshot* swap = screen->previous;
     screen->previous = screen->current;
@@ -452,6 +476,7 @@ static void advanceTick(Match* match, Screen* screen) {
     worldPublish(&match->world, screen->current);
     if (screen->audio != NULL) {
         gameAudioHandleTick(screen->audio, screen->current);
+        playMissionSounds(match, screen);
     }
     autosave(match, screen);
 }
@@ -656,6 +681,7 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
         screen->saveFolder[0] = '\0';
     }
     screen->audio = startAudio(match, settings, screen->saveFolder);
+    screen->missionMusic[0] = '\0';
     return true;
 }
 

@@ -67,7 +67,10 @@ void gameAudioCue(GameAudio* audio, AudioCue cue, uint16_t entityType);
  */
 bool gameAudioPlayFile(GameAudio* audio, const char* path, bool placed, float x, float y);
 
-/* Replaces the music with the piece of the name. It returns false when there is no such piece. */
+/*
+ * Replaces the music with the piece of the name, or with the first piece
+ * for an empty name. It returns false when there is no such piece.
+ */
 bool gameAudioPlayMusic(GameAudio* audio, const char* name);
 
 /* Moves the listener, so sounds are placed by the view. */

@@ -294,7 +294,9 @@ bool gameAudioPlayFile(GameAudio* audio, const char* path, bool placed, float x,
 bool gameAudioPlayMusic(GameAudio* audio, const char* name) {
     const AudioDefinitions* definitions = &audio->definitions;
     for (uint32_t number = 0; number < definitions->musicCount; number++) {
-        if (strcmp(definitions->music[number].name, name) != 0) {
+        bool wanted =
+            name[0] == '\0' ? number == 0 : strcmp(definitions->music[number].name, name) == 0;
+        if (!wanted) {
             continue;
         }
         char full[PATH_CAPACITY];

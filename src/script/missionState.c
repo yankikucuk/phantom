@@ -20,7 +20,8 @@
  *   status    title, objective count (u32) and each objective's key, text
  *             and state (u8), message count (u32) and each message's text,
  *             shown tick (u32) and end tick (u32), the outcome of every
- *             player (u8 each) and whether the mission is over (u8)
+ *             player (u8 each), whether the mission is over (u8) and, from
+ *             the second version on, the name of its music
  *   timers    count (u32) and each timer's name, due tick (u32), period (u32)
  *   areas     count (u32) and each area's name, x, y, width and height (i32
  *             each) and its bits of the slots inside
@@ -28,7 +29,12 @@
  */
 
 enum {
-    SECTION_VERSION = 1,
+    /*
+     * The second version added the mission's music. A section of the first
+     * version is still read, with the game's first piece as its music, which
+     * is how saved games are upgraded.
+     */
+    SECTION_VERSION = 2,
 };
 
 static const char MAGIC[4] = {'P', 'H', 'M', 'S'};
@@ -53,9 +59,10 @@ static void writeStatus(ByteWriter* writer, const MissionStatus* status) {
         byteWriteNumber(writer, status->outcomes[player], 1);
     }
     byteWriteNumber(writer, status->over, 1);
+    byteWriteText(writer, status->music);
 }
 
-static void readStatus(ByteReader* reader, MissionStatus* status) {
+static void readStatus(ByteReader* reader, uint32_t version, MissionStatus* status) {
     *status = (MissionStatus){0};
     byteReadText(reader, status->title, sizeof status->title);
     status->objectiveCount = (uint32_t)byteReadNumber(reader, 4);
@@ -80,6 +87,9 @@ static void readStatus(ByteReader* reader, MissionStatus* status) {
         reader->broken |= status->outcomes[player] > MISSION_LOST;
     }
     status->over = byteReadNumber(reader, 1) != 0;
+    if (version >= 2) {
+        byteReadText(reader, status->music, sizeof status->music);
+    }
 }
 
 static void writeRuntime(ByteWriter* writer, const Mission* mission) {
@@ -110,10 +120,11 @@ static void writeRuntime(ByteWriter* writer, const Mission* mission) {
 static void readRuntime(ByteReader* reader, Mission* mission) {
     const uint8_t* magic = byteRead(reader, sizeof MAGIC);
     reader->broken |= magic == NULL || memcmp(magic, MAGIC, sizeof MAGIC) != 0;
-    reader->broken |= byteReadNumber(reader, 4) != SECTION_VERSION;
+    uint32_t version = (uint32_t)byteReadNumber(reader, 4);
+    reader->broken |= version == 0 || version > SECTION_VERSION;
     mission->random.state = byteReadNumber(reader, 8);
     mission->random.increment = byteReadNumber(reader, 8);
-    readStatus(reader, &mission->status);
+    readStatus(reader, version, &mission->status);
     mission->timerCount = (uint32_t)byteReadNumber(reader, 4);
     reader->broken |= mission->timerCount > MISSION_MAX_TIMERS;
     for (uint32_t number = 0; number < mission->timerCount && !reader->broken; number++) {
