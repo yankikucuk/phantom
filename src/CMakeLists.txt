@@ -22,6 +22,7 @@ add_library(phantomSimulation STATIC
     simulation/grid.c
     simulation/movementSystem.c
     simulation/routeFinding.c
+    simulation/routeHeap.c
     simulation/world.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
 
