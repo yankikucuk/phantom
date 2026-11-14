@@ -184,7 +184,8 @@ add_library(phantomInterface STATIC
     interface/panelBuilder.c
     interface/placement.c
     interface/sidebar.c
-    interface/videoPanel.c)
+    interface/videoPanel.c
+    interface/widgets.c)
 target_link_libraries(phantomInterface PUBLIC phantomRender PRIVATE phantomWarnings)
 
 if(UNIX AND NOT APPLE)
