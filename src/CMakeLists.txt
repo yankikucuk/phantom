@@ -207,6 +207,14 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(phantomEditor PUBLIC m)
 endif()
 
+# The map editor phantomEdit shows the editor's library through the game's
+# renderer, with a tool panel of the interface's widgets.
+add_executable(phantomEdit
+    editorProgram/editorMain.c
+    editorProgram/editorScene.c
+    editorProgram/editorTools.c)
+target_link_libraries(phantomEdit PRIVATE phantomEditor phantomInterface phantomWarnings)
+
 # The art pipeline turns the models of a game into sprites: it reads the
 # render recipes, keeps the render cache, packs atlases and writes the
 # frame index. The program phantomArt drives Blender and the packer; the

@@ -1,0 +1,113 @@
+/*
+ * Draws a map open in the editor offscreen, as phantomEdit shows it. After
+ * painting, the renderer refreshed by the changed region alone must draw
+ * exactly the frame that a renderer made afresh from the painted map
+ * draws, the painted place must look different from before, and the
+ * units of the map's description must appear through the editor's
+ * snapshot.
+ *
+ * The test needs a graphics card. Without one it reports itself as
+ * skipped, which CTest reads from the exit status 77.
+ */
+
+#include "check.h"
+#include "data/definitionsLoader.h"
+#include "editor/editorDocument.h"
+#include "editorProgram/editorScene.h"
+#include "platform/graphics.h"
+#include "render/camera.h"
+#include "render/renderer.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    SKIPPED = 77,
+    MAP_EDGE = 40,
+};
+
+static WorldSnapshot snapshot;
+
+static void drawInto(Platform* platform, Renderer* renderer, const Camera* camera,
+                     const EditorDocument* document, GraphicsImage* image) {
+    editorSceneSnapshot(document, &snapshot);
+    RenderOverlay overlay = {0};
+    RenderScene scene = {
+        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL};
+    renderFrame(renderer, camera, &scene);
+    CHECK(graphicsReadFrame(platform, image));
+}
+
+static int brightnessAt(const GraphicsImage* image, ScreenPoint point) {
+    const uint8_t* bytes =
+        image->pixels + ((size_t)(int)point.y * (size_t)image->width + (size_t)(int)point.x) * 4;
+    return bytes[0] + bytes[1] + bytes[2];
+}
+
+int main(void) {
+    GameDefinitions* definitions = malloc(sizeof *definitions);
+    char error[512];
+    CHECK(definitions != NULL &&
+          definitionsLoad(PHANTOM_GAME_FOLDER, definitions, error, sizeof error));
+    TerrainSet set;
+    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, "highland", definitions, &set, error, sizeof error));
+    EditorDocument document;
+    CHECK(editorCreate(&document, definitions, &set, MAP_EDGE, MAP_EDGE, error, sizeof error));
+
+    Camera camera;
+    cameraCreate(&camera, &definitions->view, MAP_EDGE, MAP_EDGE);
+    float width = 0.0F;
+    float height = 0.0F;
+    cameraMapExtent(&camera, &width, &height);
+    cameraSetViewSize(&camera, width, height);
+    Platform* platform = platformCreateOffscreen((int)width, (int)height);
+    if (platform == NULL) {
+        puts("editorRenderTest skipped: no graphics card");
+        return SKIPPED;
+    }
+    Renderer* refreshed = rendererCreate(platform, definitions, &definitions->view, &document.map,
+                                         &set, PHANTOM_GAME_FOLDER);
+    CHECK(refreshed != NULL);
+    EditorRegion region;
+    (void)editorTakeTerrainChange(&document, &region);
+    GraphicsImage before;
+    drawInto(platform, refreshed, &camera, &document, &before);
+
+    /* Dark rock goes into the middle, ore beside it, and a tank onto the open ground. */
+    editorBeginStroke(&document);
+    editorPaintMaterial(&document, 2, 20.0F, 20.0F, 4.0F, 1.0F);
+    editorPaintResource(&document, 0, 800, 30.0F, 30.0F, 2.0F);
+    editorEndStroke(&document);
+    uint16_t tank = (uint16_t)definitionsFindEntityType(definitions, "tank");
+    CHECK(editorPlaceUnit(&document, 0, tank, 8.5F, 8.5F, 0));
+    CHECK(editorTakeTerrainChange(&document, &region));
+    GraphicsCellRegion cells = {region.left, region.bottom, region.width, region.height};
+    CHECK(rendererRefreshTerrain(refreshed, &document.map, cells));
+    GraphicsImage after;
+    drawInto(platform, refreshed, &camera, &document, &after);
+
+    Renderer* fresh = rendererCreate(platform, definitions, &definitions->view, &document.map, &set,
+                                     PHANTOM_GAME_FOLDER);
+    CHECK(fresh != NULL);
+    GraphicsImage expected;
+    drawInto(platform, fresh, &camera, &document, &expected);
+    CHECK(after.width == expected.width && after.height == expected.height);
+    CHECK(memcmp(after.pixels, expected.pixels, (size_t)after.width * after.height * 4) == 0);
+
+    ScreenPoint painted = cameraToScreen(&camera, 20.0F, 20.0F, 0.0F);
+    CHECK(brightnessAt(&after, painted) < brightnessAt(&before, painted) / 2);
+    ScreenPoint tankPlace = cameraToScreen(&camera, 8.5F, 8.5F, 0.0F);
+    CHECK(brightnessAt(&after, tankPlace) != brightnessAt(&before, tankPlace));
+
+    graphicsFreeImage(&before);
+    graphicsFreeImage(&after);
+    graphicsFreeImage(&expected);
+    rendererDestroy(fresh);
+    rendererDestroy(refreshed);
+    platformDestroy(platform);
+    editorClose(&document);
+    free(definitions);
+    puts("editorRenderTest passed");
+    return 0;
+}

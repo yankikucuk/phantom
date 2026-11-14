@@ -32,6 +32,19 @@ typedef struct RenderPlacement {
 } RenderPlacement;
 
 /*
+ * A rectangle of cells outlined on the ground, or the circle inside it
+ * when it is round, as the map editor marks its named areas and its brush.
+ */
+typedef struct RenderGroundFrame {
+    float x;
+    float y;
+    float width;
+    float height;
+    bool round;
+    Color color;
+} RenderGroundFrame;
+
+/*
  * What the interface layer wants drawn on top of the world: the selected
  * entities, the box being dragged, the marker of the last order and the
  * preview of a building being placed. The local player's primary
@@ -51,6 +64,8 @@ typedef struct RenderOverlay {
     /* The fade runs from 0 when the marker appears to 1 when it is gone. */
     float markerFade;
     RenderPlacement placement;
+    const RenderGroundFrame* frames;
+    uint32_t frameCount;
 } RenderOverlay;
 
 enum {
@@ -149,8 +164,9 @@ void rendererDestroy(Renderer* renderer);
 
 /*
  * Uploads the painted material weights of a region of the map's cells
- * again, after the map editor changed them; the map must have weights of
- * its own. It returns false when the upload fails.
+ * again, after the map editor changed them, and lists the map's resource
+ * fields anew; the map must have weights of its own. It returns false
+ * when the upload fails or memory runs out.
  */
 bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells);
 

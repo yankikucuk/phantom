@@ -474,6 +474,12 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
     }
     char folder[PATH_CAPACITY];
     snprintf(folder, sizeof folder, "%s/maps/%s", gameFolder, mapName);
+    return mapLoadFolder(folder, definitions, map, error, errorCapacity);
+}
+
+bool mapLoadFolder(const char* folder, const GameDefinitions* definitions, GameMap* map,
+                   char* error, size_t errorCapacity) {
+    *map = (GameMap){0};
     Loader loader;
     bool loaded = loaderBegin(&loader, error, errorCapacity) &&
                   loaderRun(&loader, folder, "map.lua") && readMap(&loader, definitions, map);
@@ -512,7 +518,13 @@ char* mapReadFile(const char* gameFolder, const char* mapName, const char* fileN
     if (mapPackageExists(path)) {
         return mapPackageReadFile(path, fileName);
     }
-    snprintf(path, sizeof path, "%s/maps/%s/%s", gameFolder, mapName, fileName);
+    snprintf(path, sizeof path, "%s/maps/%s", gameFolder, mapName);
+    return mapReadFolderFile(path, fileName);
+}
+
+char* mapReadFolderFile(const char* folder, const char* fileName) {
+    char path[PATH_CAPACITY];
+    snprintf(path, sizeof path, "%s/%s", folder, fileName);
     return readTextFile(path);
 }
 

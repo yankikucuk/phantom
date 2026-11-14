@@ -29,6 +29,8 @@ phantomTest(mapTest phantomData)
 phantomTest(mapPackageTest phantomData)
 phantomTest(editorTest phantomEditor)
 phantomTest(widgetTest phantomInterface)
+phantomTest(editorRenderTest phantomEditor phantomRender)
+target_sources(editorRenderTest PRIVATE ${PROJECT_SOURCE_DIR}/src/editorProgram/editorScene.c)
 phantomTest(routeFindingTest phantomSimulation)
 phantomTest(routePlannerTest phantomSimulation)
 phantomTest(groupMoveTest phantomSimulation)
@@ -68,7 +70,7 @@ phantomTest(renderCacheTest phantomArt)
 # The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in games/proving/sprites.
-set_tests_properties(renderTest spriteTest sidebarTest videoRenderTest PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(renderTest editorRenderTest spriteTest sidebarTest videoRenderTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)

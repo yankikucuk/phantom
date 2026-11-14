@@ -234,6 +234,8 @@ static bool listFields(Renderer* renderer, const GameMap* map) {
     renderer->fieldStarts = malloc(sizeof(uint16_t) * count);
     if (renderer->fieldCells == NULL || renderer->fieldTypes == NULL ||
         renderer->fieldStarts == NULL) {
+        /* No field is drawn from arrays that are missing. */
+        renderer->fieldCount = 0;
         return false;
     }
     for (uint32_t field = 0; field < map->fieldCount; field++) {
@@ -309,7 +311,10 @@ void rendererDestroy(Renderer* renderer) {
 }
 
 bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
-    return map->weights != NULL &&
+    free(renderer->fieldCells);
+    free(renderer->fieldTypes);
+    free(renderer->fieldStarts);
+    return listFields(renderer, map) && map->weights != NULL &&
            graphicsUpdateTerrainWeights(renderer->platform, renderer->terrain, map->weights, cells);
 }
 
@@ -789,6 +794,58 @@ static void drawPlacement(Renderer* renderer, const Camera* camera,
     }
 }
 
+/* Adds a line on the ground from one point to another, as a thin quad of the given width. */
+static void addGroundLine(Renderer* renderer, const Camera* camera, float fromX, float fromY,
+                          float toX, float toY, Color color) {
+    const float halfWidth = 1.0F;
+    ScreenPoint from = cameraToScreen(camera, fromX, fromY, 0.0F);
+    ScreenPoint to = cameraToScreen(camera, toX, toY, 0.0F);
+    float alongX = to.x - from.x;
+    float alongY = to.y - from.y;
+    float length = sqrtf(alongX * alongX + alongY * alongY);
+    if (length <= 0.0F) {
+        return;
+    }
+    float acrossX = -alongY / length * halfWidth;
+    float acrossY = alongX / length * halfWidth;
+    ScreenPoint corners[4] = {
+        {from.x + acrossX, from.y + acrossY},
+        {to.x + acrossX, to.y + acrossY},
+        {to.x - acrossX, to.y - acrossY},
+        {from.x - acrossX, from.y - acrossY},
+    };
+    spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, color, WHITE);
+}
+
+/* Outlines the frames of the overlay on the ground, a round one in short straight pieces. */
+static void drawGroundFrames(Renderer* renderer, const Camera* camera,
+                             const RenderOverlay* overlay) {
+    const int roundPieces = 48;
+    const float fullTurn = 6.2831853F;
+    for (uint32_t index = 0; index < overlay->frameCount; index++) {
+        const RenderGroundFrame* frame = &overlay->frames[index];
+        if (!frame->round) {
+            float right = frame->x + frame->width;
+            float top = frame->y + frame->height;
+            addGroundLine(renderer, camera, frame->x, frame->y, right, frame->y, frame->color);
+            addGroundLine(renderer, camera, right, frame->y, right, top, frame->color);
+            addGroundLine(renderer, camera, right, top, frame->x, top, frame->color);
+            addGroundLine(renderer, camera, frame->x, top, frame->x, frame->y, frame->color);
+            continue;
+        }
+        float middleX = frame->x + frame->width / 2.0F;
+        float middleY = frame->y + frame->height / 2.0F;
+        for (int piece = 0; piece < roundPieces; piece++) {
+            float from = fullTurn * (float)piece / (float)roundPieces;
+            float to = fullTurn * (float)(piece + 1) / (float)roundPieces;
+            addGroundLine(renderer, camera, middleX + cosf(from) * frame->width / 2.0F,
+                          middleY + sinf(from) * frame->height / 2.0F,
+                          middleX + cosf(to) * frame->width / 2.0F,
+                          middleY + sinf(to) * frame->height / 2.0F, frame->color);
+        }
+    }
+}
+
 /* Returns a number from 0 to 1 that belongs to the cell and the crystal, for the jitter. */
 static float cellJitter(uint32_t cell, uint32_t crystal) {
     uint32_t value = cell * 2654435761U + crystal * 40503U;
@@ -1137,6 +1194,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     if (scene->overlay->placement.visible) {
         drawPlacement(renderer, camera, &scene->overlay->placement);
     }
+    drawGroundFrames(renderer, camera, scene->overlay);
     drawOverlay(renderer, camera, scene->overlay);
     drawPanel(renderer, scene);
 

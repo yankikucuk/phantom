@@ -109,6 +109,14 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
              GameMap* map, char* error, size_t errorCapacity);
 
 /*
+ * Loads a map from its folder, which holds a map.lua with the cell layers,
+ * even when a package of the map lies beside it, as the converter of
+ * phantomEdit needs. It fails as mapLoad does.
+ */
+bool mapLoadFolder(const char* folder, const GameDefinitions* definitions, GameMap* map,
+                   char* error, size_t errorCapacity);
+
+/*
  * Creates an empty map of the given size, every cell of terrain class zero
  * and without resources, units or areas, as the map editor starts a new
  * map. It returns false when memory runs out.
@@ -124,6 +132,9 @@ bool mapListFields(GameMap* map);
  * the map has no such file.
  */
 char* mapReadFile(const char* gameFolder, const char* mapName, const char* fileName);
+
+/* Reads a text file of a map's folder, or returns NULL when there is none. */
+char* mapReadFolderFile(const char* folder, const char* fileName);
 
 /* Frees the arrays of a loaded map. */
 void mapRelease(GameMap* map);
