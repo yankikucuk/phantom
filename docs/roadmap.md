@@ -226,7 +226,19 @@ saves itself every five minutes into three autosaves in the player's
 folder. The choices, the measurements and the postponed parts are
 described in `docs/decisions/fifthMilestoneFirstPart.md`.
 
-The computer opponent comes next.
+The computer opponent completes the first part. Opponents are Lua scripts
+that run sandboxed and deterministic inside the match, one state per
+player, think every half second and only give commands, which go through
+the queue, so replays record them and play back without them. C helpers
+find places for buildings, the nearest resources, the enemy's firepower
+around a cell and the length of routes, and every question about the enemy
+passes a filter of what the player sees. The standard opponent of the
+proving ground builds and rebuilds its base, harvests, trains an army,
+defends and attacks in waves at three levels of difficulty, and its state
+is kept in saved games. `--opponent` chooses opponents on the command
+line.
+
+The second part, audio and cinematic video, comes next.
 
 ## Later milestones
 

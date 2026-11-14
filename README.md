@@ -41,7 +41,9 @@ together with text in real fonts, primary factories and buildings that
 stop without power. The fifth milestone has begun with saved games: a
 game, a mission included, can be saved into a `.phs` file and continued
 exactly where it stood, from the command line, with F5 and F9, or from the
-autosaves. The planned order of work is described in `docs/roadmap.md`.
+autosaves. Computer opponents written in Lua play any player of a map,
+with three levels of difficulty, and two of them can play each other. The
+planned order of work is described in `docs/roadmap.md`.
 
 ## Requirements
 
@@ -266,6 +268,7 @@ giving orders work the same way in both views.
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
 | `--load file.phs` | Continues a saved game, which brings its own map, mission and seed |
 | `--save file.phs` | With `--headless`, saves the game it ends with |
+| `--opponent player=script[:level]` | Lets the opponent of `opponents/script.lua` play the player, counted from 1, at the level `easy`, `normal` (the default) or `hard`; may be given once per player |
 | `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map and the sidebar |
 
 For example, `phantom --headless --ticks 600` prints a line such as
@@ -299,6 +302,26 @@ written with other definitions, another version of its map or its mission,
 or by a newer engine is refused with a message, and so is a damaged file.
 A loaded game cannot be recorded as a replay yet, and a replay cannot be
 saved.
+
+## Computer opponents
+
+A computer opponent is a Lua script in the game's `opponents` folder that
+plays one player. It sees the world and gives orders, which reach the
+simulation as commands like the local player's, so replays record them.
+The proving ground's opponent is `standard`:
+
+```sh
+phantom --opponent 2=standard                     # play blue against a normal red
+phantom --opponent 2=standard:hard
+phantom --headless --ticks 9000 --opponent 1=standard:normal --opponent 2=standard:hard
+```
+
+It builds its base in a fixed order and builds again what it loses, keeps
+its harvesters working and its power up, trains an army, defends its base
+and attacks in waves. Easy attacks even when it is weaker, normal when it
+is as strong as the defence of its target, and hard only when it is clearly
+stronger, and hard pulls a losing wave back home. The Lua interface for
+writing opponents is listed at the top of `src/script/opponentApi.c`.
 
 ## Playing the test mission
 
@@ -429,9 +452,9 @@ The decisions below are listed in the order in which they were made.
 | `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode |
 | `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
 | `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
-| `src/script` | The Lua host and its sandbox, and the runtime and Lua interface of mission scripts; the only code that uses the Lua interface |
+| `src/script` | The Lua host and its sandbox, and the runtimes and Lua interfaces of mission scripts and computer opponents; the only code that uses the Lua interface |
 | `src/data` | The loaders of game definitions, maps, terrain sets and sprite frame indexes, and the generated material weights |
-| `src/simulation` | The deterministic game simulation with its entities, systems, commands and route finding, which uses no floating point |
+| `src/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, saved state and the questions that opponents ask, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
 | `src/save` | Writing and reading saved game files and their checked sections |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
@@ -439,7 +462,7 @@ The decisions below are listed in the order in which they were made.
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
-| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
+| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua and stb_truetype, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, and in `blender` the scripts that render sprites, described in `tools/README.md` |

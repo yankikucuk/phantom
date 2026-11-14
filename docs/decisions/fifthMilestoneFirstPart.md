@@ -16,9 +16,22 @@ game continues exactly like the game that was saved. A loaded game cannot
 be recorded as a replay yet, and a saved game whose definitions differ is
 refused with a clear message.
 
-This document records the choices that the saved games needed, their
-measurements and the parts left for later. The computer opponent will be
-added to it when it is built.
+The owner decided the computer opponent as well. It is a Lua script that
+only gives commands, which go through the queue like the local player's.
+Each computer player has a sandboxed, deterministic Lua state of its own
+that thinks every few ticks and keeps its state in `opponent.state`, which
+saved games hold, and C helpers do the heavy work: a threat map, finding a
+place for a building near the base, the nearest resource and the length of
+a route. The first opponent, `standard.lua`, builds its base in order,
+keeps its harvesters working, trains an army, defends its base, attacks in
+waves and builds again what it loses. It does not cheat; it sees the whole
+map until the sight system exists, but every question about the enemy
+already passes a filter of what its player sees. Easy, normal and hard are
+parameters of the same script. `--opponent 2=standard:normal` chooses an
+opponent on the command line, and maps say nothing about it.
+
+This document records the choices that the saved games and the opponent
+needed, their measurements and the parts left for later.
 
 ## Decision
 
@@ -126,6 +139,93 @@ now names the tick at which a run stops, so a loaded game counts on from
 its own tick. A loaded game cannot be recorded or replayed, as decided, and
 a replay cannot be saved, because a replay's commands come from its file.
 
+### The computer opponent
+
+An opponent runs inside the match, after the tick and the mission, every
+half second of play, and each player on a tick of its own within that half
+second, so two opponents never think on the same tick. It reads the world
+but never writes it: the world is handed to it as a constant, and every
+order the script gives becomes a command for the next tick, numbered with
+the player's own sequence numbers and checked by the simulation like any
+other. One thought gives at most 32 commands. Because the commands go
+through the queue, a replay records them, and a replay plays back without
+running any opponent at all; a replay or a saved game that is given
+opponents on the command line is refused, since it brings its own.
+
+The runtime lives in `src/script/opponent.c` and `opponentApi.c`, beside
+the mission's, and it uses the same host: Lua's deterministic mode, a
+memory cap of 32 MB and a budget of two million instructions per thought,
+four times a mission's tick, because it thinks fifteen times less often.
+An error ends only the handler that raised it, and the next thought runs
+again. Its random numbers come from a stream of the player's own. The
+writing and reading of saved script tables moved from the mission into
+`src/script/stateValue.c`, which both share.
+
+The script defines `opponent.onStart()` and `opponent.onThink()`. The table
+`opponent` tells it its player, its difficulty, the tick rate and the tick
+and gives it random numbers; the table `world` answers questions and takes
+orders. The full list heads `src/script/opponentApi.c`. Entities appear as
+tables like a mission's, with the maximum health added, and the player's
+own units also say whether they move and whether they have a target.
+`world.typeInfo` describes a type from the definitions, with its costs,
+producers, prerequisites, power and its damage per second as firepower, so
+a script can reason about a game it was not written for, although
+`standard.lua` names the proving ground's types.
+
+The C helpers are in `src/simulation/worldQueries.c`, because they are
+plain questions about the world and use no Lua. A placement is searched
+ring by ring around a cell and must pass the simulation's own check, and
+it also keeps a free cell around the footprint, so that an opponent never
+walls its units in. The nearest resource field is measured by straight
+distance. The threat map adds the damage per second of every enemy the
+player sees, buildings without power excepted, into squares of eight by
+eight cells and is built at most once per thought, when it is first asked
+for. A route's length is searched with a finder that belongs to the
+opponent, never the world's, so asking changes nothing that a saved game
+or the next tick depends on; the search gives up after 40,000 cells.
+
+The filter of what a player sees is a set of entity slots that every
+question about the enemy, the threat map included, respects. It holds
+every entity until the sight system fills it.
+
+### The standard opponent
+
+`games/proving/opponents/standard.lua` builds a power plant, barracks, a
+refinery, more power, a vehicle factory, outposts and a third power plant,
+in that order, and whenever a building of the plan is missing it builds it
+again, power first when the base runs short. It places finished buildings
+near its yard, keeps a harvester for every refinery, sends idle harvesters
+back to the nearest ore, and lets every idle factory train the strongest
+unit it can afford while keeping money back for the base. When enemies
+come within twelve cells of the base, the units that are not on a wave
+attack the nearest of them. Otherwise it gathers its army into waves.
+
+The difficulty sets how often the opponent acts on its thoughts, when its
+first wave may leave, how large the army must be, how many outposts it
+builds, how much money it keeps back and its courage. Courage compares the
+army's firepower with the enemy's around the target: an easy opponent
+attacks at half the enemy's strength, a normal one at equal strength and a
+hard one only at one and a half times it, and a hard opponent also pulls a
+wave home when it starts losing. A first version without this comparison
+let the hard opponent rush early and lose its army to the defences; with
+it, the hard opponent beat the normal one from either side of the test map
+in games of fifteen minutes.
+
+The script keeps everything that changes between thoughts in
+`opponent.state`: how many thoughts it has had and the current wave with
+its members and target. Its other tables are constants or caches of the
+definitions, which come out the same after a restore.
+
+### Opponents in saved games
+
+The section `OPPO` holds, for each opponent, its player, the name of its
+script, its difficulty, the hash of its script and what the runtime wrote:
+its random numbers, its next sequence number and `opponent.state`. A load
+reads the same script from the game's `opponents` folder and refuses a
+saved game whose opponent's script has changed, as it does for missions.
+A script's name may only hold letters and digits, so it cannot reach
+outside that folder.
+
 ## Measurements
 
 These figures were measured on the development Mac with the default
@@ -139,11 +239,15 @@ preset; other machines will differ.
 | Restoring the same simulation, the rebuild of the cluster map included | 14 ms on average |
 | Largest simulation section of that map | 2.0 MB |
 | Damaged copies of a save that the restore refused | 2599 of 3000; the rest ran on without harm under the sanitizers |
+| Headless crossing, 9000 ticks, without opponents | 0.95 to 1.01 seconds |
+| The same with two opponents playing each other | 1.23 to 1.26 seconds, about 0.2 ms per thought |
+| Two opponents, normal against hard, five minutes | each built 5 or 6 buildings; 23 entities were destroyed |
 
 ## Consequences
 
-Games can now be saved and continued anywhere, and the opponent's section
-will follow the same pattern. These parts were left for later:
+Games can now be saved and continued anywhere, and computer opponents
+play any player of a map, two of them each other. These parts were left
+for later:
 
 - The thumbnail in the header. The format holds one, but the window
   cannot read its own frame back yet, so saved games have none.
@@ -156,3 +260,12 @@ will follow the same pattern. These parts were left for later:
   from a saved state.
 - Upgrading old sections, which needs the first change of a section's
   version.
+- Opponents that see only what their player sees, which waits for the
+  sight system; the filter is in place.
+- Choosing opponents in a map, a mission or a menu, and missions that
+  start opponents of their own.
+- Attack-moves and formations for waves, which need new commands; a wave
+  attacks one target at a time and fights what it meets on its own.
+- A standard opponent that knows nothing of the proving ground's types and
+  reads everything from `world.typeInfo`, for games built on the engine
+  that do not bring their own opponent.
