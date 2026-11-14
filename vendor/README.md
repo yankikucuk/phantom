@@ -45,3 +45,22 @@ project's vocabulary rules:
 
 When SDL is updated, the same parts are copied again and these two
 changes are repeated.
+
+## Lua 5.5.1
+
+Lua runs the game definitions, the mission scripts and, later, the
+computer opponent. It is built as a static library by
+`vendor/lua/CMakeLists.txt`, which belongs to Phantom because Lua itself
+ships only a Makefile.
+
+| Item | Value |
+|---|---|
+| Version | 5.5.1, the newest 5.5 release on lua.org |
+| Source | <https://www.lua.org/ftp/lua-5.5.1.tar.gz> |
+| SHA-256 | `1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce` |
+| Licence | MIT licence, printed at the end of `lua/src/lua.h` |
+
+The checksum matches the one listed for the archive on
+<https://www.lua.org/ftp/>. The folder holds the upstream `src` folder
+and `README`. The stand-alone interpreter (`lua.c`) and the compiler
+(`luac.c`) are kept in the copy, but they are not built.
