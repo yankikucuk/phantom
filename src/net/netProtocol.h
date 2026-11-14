@@ -1,0 +1,120 @@
+#pragma once
+
+#include "core/byteStream.h"
+#include "simulation/commands.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/*
+ * The messages of multiplayer games, as seventhMilestoneFirstPart.md
+ * describes. The game runs in lockstep: every machine simulates the same
+ * world from the same commands, so only commands travel. Ticks are grouped
+ * into turns of NET_TURN_TICKS; a player's commands of one turn take
+ * effect NET_INPUT_DELAY turns later, which hides the time they take to
+ * reach everyone. One player hosts the relay, which collects the commands
+ * of every player for a turn and sends the whole turn to everyone, and
+ * compares the state hashes that every machine reports.
+ *
+ * Every message starts with its kind (u8); numbers are little-endian.
+ */
+
+enum {
+    NET_PROTOCOL_VERSION = 1,
+    NET_MAX_SLOTS = 8,
+    NET_NAME_CAPACITY = 32,
+    NET_MAP_CAPACITY = 64,
+    NET_REASON_CAPACITY = 128,
+    /* A turn is this many ticks, a tenth of a second at thirty ticks a second. */
+    NET_TURN_TICKS = 3,
+    /* Commands given during one turn take effect this many turns later. */
+    NET_INPUT_DELAY = 2,
+    /* A turn carries at most this many commands of all players together. */
+    NET_MAX_TURN_COMMANDS = 128,
+    /* The script that plays a computer slot, and a player who left, in this first part. */
+    NET_COMPUTER_SCRIPT_CAPACITY = 32,
+};
+
+typedef enum NetMessageKind {
+    /* A client greets the relay: the protocol version and the player's name. */
+    NET_HELLO = 1,
+    /* The relay accepts a client into a slot. */
+    NET_WELCOME,
+    /* The relay refuses a client, with the reason. */
+    NET_REFUSE,
+    /* The relay tells everyone the lobby: the map and the slots. */
+    NET_LOBBY,
+    /* A client says whether it is ready to start. */
+    NET_READY,
+    /* The relay starts the game: the lobby as it stood and the seed. */
+    NET_START,
+    /* A client's commands for a turn, which may be none. */
+    NET_TURN_COMMANDS,
+    /* The relay's whole turn: the commands of every player for it. */
+    NET_TURN,
+    /* A client's state hash after the last tick of a turn. */
+    NET_TURN_HASH,
+    /* The relay found that the machines disagree after a turn. */
+    NET_DESYNC,
+    /* A player left; from the turn on, a computer opponent plays the slot. */
+    NET_PLAYER_REPLACED,
+} NetMessageKind;
+
+typedef enum NetSlotKind {
+    NET_SLOT_OPEN,
+    NET_SLOT_HUMAN,
+    NET_SLOT_COMPUTER,
+    NET_SLOT_CLOSED,
+} NetSlotKind;
+
+/* A slot of the lobby: one player of the map. A computer slot says its script and difficulty. */
+typedef struct NetSlot {
+    uint8_t kind;
+    bool ready;
+    uint8_t difficulty;
+    char name[NET_NAME_CAPACITY];
+    char script[NET_COMPUTER_SCRIPT_CAPACITY];
+} NetSlot;
+
+typedef struct NetLobby {
+    char mapName[NET_MAP_CAPACITY];
+    uint32_t slotCount;
+    NetSlot slots[NET_MAX_SLOTS];
+} NetLobby;
+
+/* The commands of one turn. The relay sorts them by player and then by sequence. */
+typedef struct NetTurn {
+    uint32_t turn;
+    uint32_t count;
+    Command commands[NET_MAX_TURN_COMMANDS];
+} NetTurn;
+
+/* One message. Only the fields of its kind are used; a turn is large, so messages live on the heap.
+ */
+typedef struct NetMessage {
+    uint8_t kind;
+    uint32_t version;
+    uint8_t slot;
+    bool ready;
+    uint32_t turn;
+    uint64_t number;
+    char text[NET_REASON_CAPACITY];
+    NetLobby lobby;
+    NetTurn commands;
+} NetMessage;
+
+/* Writes a message. It returns false when the writer ran out of memory. */
+bool netEncode(const NetMessage* message, ByteWriter* writer);
+
+/*
+ * Reads a message. It returns false when the bytes are not a whole, valid
+ * message, such as one cut short or with more commands than a turn holds.
+ */
+bool netDecode(const uint8_t* bytes, size_t size, NetMessage* message);
+
+/* Returns the first tick of a turn; turn zero holds the ticks 1 to NET_TURN_TICKS. */
+uint32_t netFirstTickOf(uint32_t turn);
+
+/* Returns the turn that holds a tick. */
+uint32_t netTurnOf(uint32_t tick);

@@ -198,6 +198,14 @@ add_executable(phantom main.c)
 target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomVideo
     phantomWarnings)
 
+# The network of multiplayer games: the messages, the client's lockstep,
+# the relay that hands out whole turns, and the ENet transport.
+add_library(phantomNet STATIC
+    net/netLockstep.c
+    net/netProtocol.c
+    net/netRelay.c)
+target_link_libraries(phantomNet PUBLIC phantomSimulation PRIVATE phantomWarnings)
+
 # The map editor's library: brushes, placing and the history of a map open
 # in the editor, without windows or drawing, so the tests drive it directly.
 add_library(phantomEditor STATIC

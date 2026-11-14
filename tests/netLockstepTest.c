@@ -1,0 +1,180 @@
+/*
+ * Tests the messages and the lockstep of multiplayer games without a
+ * network. Every kind of message must survive encoding, and a message cut
+ * short or carrying too many commands must be refused. Two clients and a
+ * relay then pass turns by hand: no tick may run before its turn has
+ * come, a player's commands must take effect NET_INPUT_DELAY turns later
+ * marked as that player's own, the relay must wait for every human slot,
+ * hashes must agree or be reported as disagreeing, and a slot whose player
+ * left must no longer hold the game up.
+ */
+
+#include "net/netLockstep.h"
+#include "check.h"
+#include "net/netRelay.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static NetMessage* newMessage(uint8_t kind) {
+    NetMessage* message = calloc(1, sizeof *message);
+    CHECK(message != NULL);
+    message->kind = kind;
+    return message;
+}
+
+/* Encodes and decodes a message and returns the copy, which the caller frees. */
+static NetMessage* roundTrip(const NetMessage* message) {
+    ByteWriter writer = {0};
+    CHECK(netEncode(message, &writer));
+    NetMessage* copy = newMessage(0);
+    CHECK(netDecode(writer.bytes, writer.size, copy));
+    /* A message cut short by a byte is refused. */
+    if (writer.size > 1) {
+        NetMessage* cut = newMessage(0);
+        CHECK(!netDecode(writer.bytes, writer.size - 1, cut));
+        free(cut);
+    }
+    byteWriterRelease(&writer);
+    return copy;
+}
+
+static NetLobby twoPlayerLobby(void) {
+    NetLobby lobby = {.mapName = "crossing", .slotCount = 3};
+    lobby.slots[0] = (NetSlot){.kind = NET_SLOT_HUMAN, .ready = true, .name = "Yanki"};
+    lobby.slots[1] = (NetSlot){.kind = NET_SLOT_HUMAN, .name = "Friend"};
+    lobby.slots[2] = (NetSlot){.kind = NET_SLOT_COMPUTER, .difficulty = 2, .script = "standard"};
+    return lobby;
+}
+
+static void testMessages(void) {
+    NetMessage* hello = newMessage(NET_HELLO);
+    hello->version = NET_PROTOCOL_VERSION;
+    strcpy(hello->text, "Yankı");
+    NetMessage* copy = roundTrip(hello);
+    CHECK(copy->kind == NET_HELLO && copy->version == NET_PROTOCOL_VERSION &&
+          strcmp(copy->text, "Yankı") == 0);
+    free(copy);
+
+    NetMessage* start = newMessage(NET_START);
+    start->lobby = twoPlayerLobby();
+    start->number = 0x123456789ABCDEFULL;
+    copy = roundTrip(start);
+    CHECK(copy->number == start->number && copy->lobby.slotCount == 3);
+    CHECK(strcmp(copy->lobby.mapName, "crossing") == 0 && copy->lobby.slots[0].ready);
+    CHECK(copy->lobby.slots[2].kind == NET_SLOT_COMPUTER && copy->lobby.slots[2].difficulty == 2 &&
+          strcmp(copy->lobby.slots[2].script, "standard") == 0);
+    free(copy);
+
+    NetMessage* turn = newMessage(NET_TURN);
+    turn->commands.turn = 9;
+    turn->commands.count = 2;
+    turn->commands.commands[0] =
+        (Command){.tick = 28, .type = COMMAND_MOVE, .player = 1, .sequence = 4, .entityCount = 1};
+    turn->commands.commands[0].entities[0] = handleMake(5, 1);
+    turn->commands.commands[1] = (Command){.tick = 28, .type = COMMAND_SELL, .sequence = 2};
+    copy = roundTrip(turn);
+    CHECK(copy->commands.turn == 9 && copy->commands.count == 2);
+    CHECK(copy->commands.commands[0].sequence == 4 &&
+          handleEquals(copy->commands.commands[0].entities[0], handleMake(5, 1)));
+    free(copy);
+
+    uint8_t kinds[] = {NET_WELCOME,   NET_REFUSE, NET_LOBBY,          NET_READY,
+                       NET_TURN_HASH, NET_DESYNC, NET_PLAYER_REPLACED};
+    for (size_t index = 0; index < sizeof kinds; index++) {
+        NetMessage* message = newMessage(kinds[index]);
+        message->slot = 2;
+        message->ready = true;
+        message->turn = 77;
+        message->number = 42;
+        message->lobby = twoPlayerLobby();
+        strcpy(message->text, "full");
+        copy = roundTrip(message);
+        CHECK(copy->kind == kinds[index]);
+        free(copy);
+        free(message);
+    }
+
+    /* An unknown kind and a turn with too many commands are refused. */
+    uint8_t unknown[] = {200};
+    NetMessage* refused = newMessage(0);
+    CHECK(!netDecode(unknown, sizeof unknown, refused));
+    uint8_t tooMany[] = {NET_TURN, 1, 0, 0, 0, 0xFF, 0x7F};
+    CHECK(!netDecode(tooMany, sizeof tooMany, refused));
+    free(refused);
+    free(hello);
+    free(start);
+    free(turn);
+}
+
+/* Moves one turn's commands from a client through the relay, as the network would. */
+static void sendTurn(NetLockstep* client, NetRelay* relay, uint8_t slot, uint32_t tick) {
+    static NetTurn outgoing;
+    if (netLockstepTakeOutgoing(client, tick, &outgoing)) {
+        CHECK(netRelayAccept(relay, slot, &outgoing));
+    }
+}
+
+static void testLockstep(void) {
+    NetLobby lobby = twoPlayerLobby();
+    NetRelay relay;
+    CHECK(netRelayCreate(&relay, &lobby));
+    NetLockstep first;
+    NetLockstep second;
+    CHECK(netLockstepCreate(&first) && netLockstepCreate(&second));
+
+    /* The first turns need nothing from the relay. */
+    for (uint32_t tick = 1; tick <= NET_INPUT_DELAY * NET_TURN_TICKS; tick++) {
+        CHECK(netLockstepMayRun(&first, tick) && netLockstepTurnStartingAt(&first, tick) == NULL);
+    }
+    uint32_t firstWaitingTick = netFirstTickOf(NET_INPUT_DELAY);
+    CHECK(!netLockstepMayRun(&first, firstWaitingTick));
+
+    /* The first client orders a move during turn 0; it pretends to be player 2. */
+    Command move = {.tick = 2, .type = COMMAND_MOVE, .player = 2, .sequence = 1};
+    CHECK(commandQueuePush(&first.outbox, &move));
+    sendTurn(&first, &relay, 0, 1);
+    static NetTurn handedOut;
+    CHECK(!netRelayTakeTurn(&relay, &handedOut));
+    /* A repeat of the same turn is refused. */
+    static NetTurn again;
+    again.turn = NET_INPUT_DELAY;
+    CHECK(!netRelayAccept(&relay, 0, &again));
+    sendTurn(&second, &relay, 1, 1);
+    CHECK(!netLockstepTakeOutgoing(&second, 1, &again) &&
+          !netLockstepTakeOutgoing(&second, 2, &again));
+    CHECK(netRelayTakeTurn(&relay, &handedOut));
+    CHECK(handedOut.turn == NET_INPUT_DELAY && handedOut.count == 1);
+    CHECK(handedOut.commands[0].player == 0 && handedOut.commands[0].tick == firstWaitingTick);
+
+    CHECK(netLockstepDeliver(&first, &handedOut, 3) && !netLockstepDeliver(&first, &handedOut, 3));
+    CHECK(netLockstepMayRun(&first, firstWaitingTick));
+    const NetTurn* started = netLockstepTurnStartingAt(&first, firstWaitingTick);
+    CHECK(started != NULL && started->count == 1);
+    CHECK(netLockstepMayRun(&first, firstWaitingTick + 1) &&
+          netLockstepMayRun(&first, firstWaitingTick + 2));
+    CHECK(!netLockstepMayRun(&first, firstWaitingTick + 3));
+
+    /* Hashes agree, then disagree. */
+    CHECK(netRelayAcceptHash(&relay, 0, 2, 111) == NET_HASH_PENDING);
+    CHECK(netRelayAcceptHash(&relay, 1, 2, 111) == NET_HASH_AGREE);
+    CHECK(netRelayAcceptHash(&relay, 0, 3, 111) == NET_HASH_PENDING);
+    CHECK(netRelayAcceptHash(&relay, 1, 3, 222) == NET_HASH_DISAGREE);
+
+    /* Once the second player leaves, only the first is waited for. */
+    sendTurn(&first, &relay, 0, 4);
+    CHECK(!netRelayTakeTurn(&relay, &handedOut));
+    CHECK(netRelayRemoveSlot(&relay, 1) == NET_INPUT_DELAY + 1);
+    CHECK(netRelayTakeTurn(&relay, &handedOut) && handedOut.turn == NET_INPUT_DELAY + 1);
+    CHECK(netRelayAcceptHash(&relay, 0, 4, 5) == NET_HASH_AGREE);
+
+    netLockstepDestroy(&first);
+    netLockstepDestroy(&second);
+    netRelayDestroy(&relay);
+}
+
+int main(void) {
+    testMessages();
+    testLockstep();
+    return EXIT_SUCCESS;
+}
