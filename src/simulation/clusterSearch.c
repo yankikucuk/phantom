@@ -1,5 +1,7 @@
 #include "simulation/clusterSearch.h"
 
+#include "simulation/searchMarks.h"
+
 #include <stdalign.h>
 #include <string.h>
 
@@ -162,4 +164,59 @@ uint32_t clusterSearchTrace(ClusterSearch* search, uint32_t lastNode) {
         }
         node = search->parent[node];
     }
+}
+
+static SearchMarks marksOf(ClusterSearch* search) {
+    return (SearchMarks){search->nodeCount, search->costSoFar,     search->parent, search->stamp,
+                         search->chain,     &search->currentStamp, &search->open};
+}
+
+void clusterSearchSave(const ClusterSearch* search, ByteWriter* writer) {
+    byteWriteNumber(writer, search->movementClass, 1);
+    byteWriteNumber(writer, search->reverse, 1);
+    byteWriteNumber(writer, search->goalCell, 4);
+    byteWriteNumber(writer, search->goalCluster, 4);
+    for (uint32_t slot = 0; slot < CLUSTER_SLOTS; slot++) {
+        byteWriteNumber(writer, search->goalLinks[slot], 4);
+    }
+    byteWriteNumber(writer, search->lowestWeight, 4);
+    byteWriteNumber(writer, search->closestNode, 4);
+    byteWriteNumber(writer, search->closestEstimate, 4);
+    byteWriteNumber(writer, search->wanted != NULL, 1);
+    byteWriteNumber(writer, search->wantedRemaining, 4);
+    /* The marks are only read, but the shared description holds writable pointers. */
+    ClusterSearch copy = *search;
+    SearchMarks marks = marksOf(&copy);
+    searchMarksSave(&marks, writer);
+}
+
+bool clusterSearchRestore(ClusterSearch* search, const ClusterMap* map, const Grid* grid,
+                          ByteReader* reader, uint8_t* wanted) {
+    search->movementClass = (uint8_t)byteReadNumber(reader, 1);
+    search->reverse = byteReadNumber(reader, 1) != 0;
+    search->goalCell = (uint32_t)byteReadNumber(reader, 4);
+    search->goalCluster = (uint32_t)byteReadNumber(reader, 4);
+    for (uint32_t slot = 0; slot < CLUSTER_SLOTS; slot++) {
+        search->goalLinks[slot] = (uint32_t)byteReadNumber(reader, 4);
+    }
+    search->lowestWeight = (uint32_t)byteReadNumber(reader, 4);
+    search->closestNode = (uint32_t)byteReadNumber(reader, 4);
+    search->closestEstimate = (uint32_t)byteReadNumber(reader, 4);
+    search->wanted = byteReadNumber(reader, 1) != 0 ? wanted : NULL;
+    search->wantedRemaining = (uint32_t)byteReadNumber(reader, 4);
+    SearchMarks marks = marksOf(search);
+    if (reader->broken || search->nodeCount != map->count * CLUSTER_SLOTS + 1 ||
+        !searchMarksRestore(&marks, reader)) {
+        return false;
+    }
+    /* A search that never ran has empty fields, which are never read. */
+    if (search->currentStamp == 0) {
+        return true;
+    }
+    bool closestFits = search->closestNode == ROUTE_NO_PATH ||
+                       (search->closestNode < search->nodeCount &&
+                        search->stamp[search->closestNode] == search->currentStamp);
+    return search->movementClass < map->movementClassCount &&
+           search->goalCell < grid->width * grid->height && search->goalCluster < map->count &&
+           search->wantedRemaining <= map->count && closestFits;
 }

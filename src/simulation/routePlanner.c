@@ -1,5 +1,7 @@
 #include "simulation/routePlanner.h"
 
+#include <string.h>
+
 size_t routePlannerMemory(uint32_t cellCount, uint32_t clusterCount) {
     return clusterSearchMemory(clusterCount) + routeFinderMemory(cellCount) + clusterCount;
 }
@@ -141,4 +143,63 @@ bool routePlannerContinue(RoutePlanner* planner, const RouteContext* context, ui
 
 uint32_t routePlannerEnd(const RoutePlanner* planner) {
     return planner->endCell;
+}
+
+void routePlannerSave(const RoutePlanner* planner, const ClusterMap* clusters, ByteWriter* writer) {
+    byteWriteNumber(writer, planner->phase, 1);
+    byteWriteNumber(writer, planner->movementClass, 1);
+    byteWriteNumber(writer, planner->startCell, 4);
+    byteWriteNumber(writer, planner->goalCell, 4);
+    byteWriteNumber(writer, planner->endCell, 4);
+    byteWriteNumber(writer, planner->capacity, 4);
+    byteWriteNumber(writer, planner->complete, 1);
+    byteWriteNumber(writer, planner->waypointCount, 4);
+    for (uint32_t index = 0; index < planner->waypointCount; index++) {
+        byteWriteNumber(writer, planner->waypoints[index], 4);
+    }
+    byteWrite(writer, planner->corridor, clusters->count);
+    clusterSearchSave(&planner->search, writer);
+    routeFinderSave(&planner->finder, writer);
+}
+
+static bool planFitsMap(const RoutePlanner* planner, const RouteContext* context) {
+    uint32_t cellCount = context->grid->width * context->grid->height;
+    bool cellsFit = true;
+    for (uint32_t index = 0; index < planner->waypointCount; index++) {
+        cellsFit &= planner->waypoints[index] < cellCount;
+    }
+    /* A planner that never planned holds zeros, which lie on the map as well. */
+    return cellsFit && planner->phase <= PLANNER_FINISHED &&
+           planner->movementClass < context->grid->movementClassCount &&
+           planner->startCell < cellCount && planner->goalCell < cellCount &&
+           planner->endCell < cellCount && planner->capacity <= ROUTE_PLANNER_MAX_WAYPOINTS &&
+           planner->waypointCount <= planner->capacity;
+}
+
+bool routePlannerRestore(RoutePlanner* planner, const RouteContext* context, ByteReader* reader) {
+    const ClusterMap* clusters = context->clusters;
+    uint64_t phase = byteReadNumber(reader, 1);
+    planner->phase = phase <= PLANNER_FINISHED ? (PlannerPhase)phase : PLANNER_IDLE;
+    planner->movementClass = (uint8_t)byteReadNumber(reader, 1);
+    planner->startCell = (uint32_t)byteReadNumber(reader, 4);
+    planner->goalCell = (uint32_t)byteReadNumber(reader, 4);
+    planner->endCell = (uint32_t)byteReadNumber(reader, 4);
+    planner->capacity = (uint32_t)byteReadNumber(reader, 4);
+    planner->complete = byteReadNumber(reader, 1) != 0;
+    uint64_t waypointCount = byteReadNumber(reader, 4);
+    if (reader->broken || phase > PLANNER_FINISHED || waypointCount > ROUTE_PLANNER_MAX_WAYPOINTS) {
+        return false;
+    }
+    planner->waypointCount = (uint32_t)waypointCount;
+    for (uint32_t index = 0; index < planner->waypointCount; index++) {
+        planner->waypoints[index] = (uint32_t)byteReadNumber(reader, 4);
+    }
+    const uint8_t* corridor = byteRead(reader, clusters->count);
+    if (corridor == NULL || !planFitsMap(planner, context)) {
+        return false;
+    }
+    memcpy(planner->corridor, corridor, clusters->count);
+    return clusterSearchRestore(&planner->search, clusters, context->grid, reader, NULL) &&
+           routeFinderRestore(&planner->finder, context->grid, reader, planner->corridor,
+                              CLUSTER_EDGE, clusters->columns);
 }

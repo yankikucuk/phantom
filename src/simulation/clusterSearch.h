@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/arena.h"
+#include "core/byteStream.h"
 #include "simulation/clusterMap.h"
 #include "simulation/grid.h"
 #include "simulation/routeHeap.h"
@@ -85,3 +86,20 @@ uint32_t clusterSearchCost(const ClusterSearch* search, uint32_t node);
  * node it was reached from, and returns their number.
  */
 uint32_t clusterSearchTrace(ClusterSearch* search, uint32_t lastNode);
+
+/*
+ * Writes the state of the current search for a saved game. The chain is
+ * not written, because it only lives within the call that traces a route,
+ * and the wanted marks belong to the flow fields, so only whether the
+ * search uses them is written.
+ */
+void clusterSearchSave(const ClusterSearch* search, ByteWriter* writer);
+
+/*
+ * Restores a search that clusterSearchSave wrote into a search over the
+ * same cluster map. A search that used wanted marks gets the given ones. It
+ * returns false when the bytes are malformed or name nodes, cells or
+ * clusters outside the map.
+ */
+bool clusterSearchRestore(ClusterSearch* search, const ClusterMap* map, const Grid* grid,
+                          ByteReader* reader, uint8_t* wanted);

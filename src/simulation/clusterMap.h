@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/arena.h"
+#include "core/byteStream.h"
 #include "simulation/grid.h"
 #include "simulation/routeFinding.h"
 
@@ -102,3 +103,19 @@ RouteArea clusterArea(const ClusterMap* map, const Grid* grid, uint32_t cluster)
 
 /* Returns the cached cost from one slot of a cluster to another, or ROUTE_NO_PATH. */
 uint32_t clusterCost(const ClusterLayer* layer, uint32_t cluster, uint32_t from, uint32_t to);
+
+/*
+ * Rebuilds every graph from the grid as it is now, which gives the same
+ * nodes and costs as the updates that led to this grid, because an update
+ * rebuilds the borders and caches it touches completely. A restored game
+ * rebuilds the map this way instead of reading it from the saved game,
+ * where it would take tens of megabytes on the largest maps. The marks are
+ * cleared, so the caller restores them afterwards.
+ */
+void clusterMapRebuild(ClusterMap* map, const Grid* grid, RouteFinder* finder);
+
+/* Writes the marks of the clusters that wait for an update or that the last update changed. */
+void clusterMapSaveMarks(const ClusterMap* map, ByteWriter* writer);
+
+/* Restores the marks that clusterMapSaveMarks wrote. It returns false when they are malformed. */
+bool clusterMapRestoreMarks(ClusterMap* map, ByteReader* reader);

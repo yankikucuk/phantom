@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/arena.h"
+#include "core/byteStream.h"
 #include "core/handle.h"
 
 #include <stdbool.h>
@@ -51,3 +52,18 @@ void* poolGet(const Pool* pool, Handle handle);
  * every system the same, deterministic order.
  */
 Handle poolHandleAt(const Pool* pool, uint32_t index);
+
+/*
+ * Writes which slots are live, their generations and the order of the free
+ * slots, which decides the slots that later acquisitions take. The items
+ * are not written, because only their owner knows what they hold.
+ */
+void poolSave(const Pool* pool, ByteWriter* writer);
+
+/*
+ * Restores what poolSave wrote into a pool of the same capacity. The items
+ * of the live slots are cleared for their owner to fill. It returns false
+ * when the bytes do not describe a valid pool of this capacity, and the
+ * pool may then be half restored.
+ */
+bool poolRestore(Pool* pool, ByteReader* reader);

@@ -101,3 +101,18 @@ void flowFieldsInvalidate(FlowFields* fields, const ClusterMap* map);
  */
 bool flowFieldNext(const FlowField* field, const RouteContext* context, uint32_t cell,
                    uint32_t* next);
+
+/*
+ * Writes the fields for a saved game: every field's goal and members, the
+ * corridor of every field in use and the costs of a ready field's corridor
+ * cells, which are the only costs ever read, followed by the searches of
+ * the field being computed.
+ */
+void flowFieldsSave(const FlowFields* fields, const RouteContext* context, ByteWriter* writer);
+
+/*
+ * Restores what flowFieldsSave wrote into fields of the same grid and
+ * cluster map. It returns false when the bytes are malformed or describe
+ * fields outside the map.
+ */
+bool flowFieldsRestore(FlowFields* fields, const RouteContext* context, ByteReader* reader);

@@ -222,3 +222,33 @@ bool clusterMapUpdate(ClusterMap* map, const Grid* grid, RouteFinder* finder) {
     map->anyDirty = false;
     return true;
 }
+
+void clusterMapRebuild(ClusterMap* map, const Grid* grid, RouteFinder* finder) {
+    memset(map->dirty, 1, map->count);
+    map->anyDirty = true;
+    clusterMapUpdate(map, grid, finder);
+    memset(map->changed, 0, map->count);
+}
+
+void clusterMapSaveMarks(const ClusterMap* map, ByteWriter* writer) {
+    byteWriteNumber(writer, map->count, 4);
+    byteWrite(writer, map->dirty, map->count);
+    byteWrite(writer, map->changed, map->count);
+    byteWriteNumber(writer, map->anyDirty, 1);
+}
+
+bool clusterMapRestoreMarks(ClusterMap* map, ByteReader* reader) {
+    if (byteReadNumber(reader, 4) != map->count) {
+        return false;
+    }
+    const uint8_t* dirty = byteRead(reader, map->count);
+    const uint8_t* changed = byteRead(reader, map->count);
+    uint64_t anyDirty = byteReadNumber(reader, 1);
+    if (dirty == NULL || changed == NULL || anyDirty > 1) {
+        return false;
+    }
+    memcpy(map->dirty, dirty, map->count);
+    memcpy(map->changed, changed, map->count);
+    map->anyDirty = anyDirty == 1;
+    return true;
+}

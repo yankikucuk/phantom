@@ -2,6 +2,7 @@
 
 #include "core/angle.h"
 #include "core/arena.h"
+#include "core/byteStream.h"
 #include "core/fixedPoint.h"
 #include "core/handle.h"
 #include "core/pool.h"
@@ -43,6 +44,8 @@ enum {
     WORLD_MAX_EVENTS = 4096,
     /* A unit that a mission creates appears at most this many rings of cells from its place. */
     WORLD_SPAWN_RINGS = 8,
+    /* The version of the simulation section that worldSave writes. */
+    WORLD_STATE_VERSION = 1,
 };
 
 /* These are the states of a moving entity. */
@@ -387,3 +390,19 @@ uint64_t worldHash(const World* world);
 
 /* Writes the description of the world for renderers into a snapshot. */
 void worldPublish(const World* world, WorldSnapshot* snapshot);
+
+/*
+ * Writes the simulation section of a saved game, everything that later
+ * ticks read, as worldState.c describes. The section's version is
+ * WORLD_STATE_VERSION.
+ */
+void worldSave(const World* world, ByteWriter* writer);
+
+/*
+ * Restores a simulation section of the given version into a world that
+ * was created for the same definitions, map and players, whatever it has
+ * done since. It returns false when the version is unknown, the section
+ * belongs to another kind of world, or its bytes are malformed; the world
+ * is then half restored and must be destroyed.
+ */
+bool worldRestore(World* world, uint32_t version, ByteReader* reader);

@@ -71,3 +71,66 @@ Handle poolHandleAt(const Pool* pool, uint32_t index) {
     }
     return handleMake(index, pool->generations[index]);
 }
+
+void poolSave(const Pool* pool, ByteWriter* writer) {
+    byteWriteNumber(writer, pool->capacity, 4);
+    for (uint32_t slot = 0; slot < pool->capacity; slot++) {
+        byteWriteNumber(writer, pool->generations[slot], 2);
+        byteWriteNumber(writer, pool->live[slot], 1);
+    }
+    byteWriteNumber(writer, pool->freeCount, 4);
+    for (uint32_t number = 0; number < pool->freeCount; number++) {
+        byteWriteNumber(writer, pool->freeIndices[number], 4);
+    }
+}
+
+/*
+ * Every slot must be either live or on the free stack exactly once, or
+ * acquiring would hand out a live slot twice.
+ */
+static bool freeStackIsValid(const Pool* pool) {
+    uint32_t liveCount = 0;
+    for (uint32_t slot = 0; slot < pool->capacity; slot++) {
+        liveCount += pool->live[slot];
+    }
+    if (liveCount + pool->freeCount != pool->capacity) {
+        return false;
+    }
+    /* The items serve as marks of the free slots seen, and are cleared afterwards. */
+    for (uint32_t number = 0; number < pool->freeCount; number++) {
+        uint32_t slot = pool->freeIndices[number];
+        if (slot >= pool->capacity || pool->live[slot] ||
+            pool->items[(size_t)slot * pool->itemSize]) {
+            return false;
+        }
+        pool->items[(size_t)slot * pool->itemSize] = 1;
+    }
+    return true;
+}
+
+bool poolRestore(Pool* pool, ByteReader* reader) {
+    if (byteReadNumber(reader, 4) != pool->capacity) {
+        return false;
+    }
+    for (uint32_t slot = 0; slot < pool->capacity; slot++) {
+        uint16_t generation = (uint16_t)byteReadNumber(reader, 2);
+        uint64_t live = byteReadNumber(reader, 1);
+        if (generation == 0 || generation > HANDLE_MAX_GENERATION || live > 1) {
+            return false;
+        }
+        pool->generations[slot] = generation;
+        pool->live[slot] = live == 1;
+    }
+    uint64_t freeCount = byteReadNumber(reader, 4);
+    if (reader->broken || freeCount > pool->capacity) {
+        return false;
+    }
+    pool->freeCount = (uint32_t)freeCount;
+    for (uint32_t number = 0; number < pool->freeCount; number++) {
+        pool->freeIndices[number] = (uint32_t)byteReadNumber(reader, 4);
+    }
+    memset(pool->items, 0, (size_t)pool->itemSize * pool->capacity);
+    bool valid = !reader->broken && freeStackIsValid(pool);
+    memset(pool->items, 0, (size_t)pool->itemSize * pool->capacity);
+    return valid;
+}

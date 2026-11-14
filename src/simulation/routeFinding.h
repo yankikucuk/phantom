@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/arena.h"
+#include "core/byteStream.h"
 #include "simulation/grid.h"
 #include "simulation/routeHeap.h"
 
@@ -173,3 +174,22 @@ uint32_t routeEstimate(const Grid* grid, uint32_t lowestWeight, uint32_t from, u
  */
 bool routeCutsCorner(const Grid* grid, uint8_t movementClass, int32_t x, int32_t y, int32_t stepX,
                      int32_t stepY);
+
+/*
+ * Writes the state of the finder's current search for a saved game: its
+ * query, its open list and the cells it has marked. The chain is not
+ * written, because it only lives within the call that traces a route. A
+ * cluster mask is a pointer into its owner's memory, so only whether the
+ * query has one is written.
+ */
+void routeFinderSave(const RouteFinder* finder, ByteWriter* writer);
+
+/*
+ * Restores a search that routeFinderSave wrote into a finder of the same
+ * grid. A query that had a cluster mask gets the given mask, which its
+ * owner knows, with the edge and the number of columns of the clusters. It
+ * returns false when the bytes are malformed or describe a search outside
+ * the grid.
+ */
+bool routeFinderRestore(RouteFinder* finder, const Grid* grid, ByteReader* reader,
+                        const uint8_t* clusterMask, uint32_t clusterEdge, uint32_t clusterColumns);

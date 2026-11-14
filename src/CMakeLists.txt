@@ -32,7 +32,9 @@ add_library(phantomSimulation STATIC
     simulation/routeHeap.c
     simulation/routePlanner.c
     simulation/routeSystem.c
-    simulation/world.c)
+    simulation/searchMarks.c
+    simulation/world.c
+    simulation/worldState.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
 
 # The script host is the only part of the engine that uses the Lua

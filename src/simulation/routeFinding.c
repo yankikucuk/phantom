@@ -1,5 +1,7 @@
 #include "simulation/routeFinding.h"
 
+#include "simulation/searchMarks.h"
+
 #include <stdalign.h>
 #include <string.h>
 
@@ -238,4 +240,71 @@ uint32_t routeSearchWaypoints(RouteFinder* finder, uint32_t* waypoints, uint32_t
         waypoints[count++] = cell;
     }
     return count;
+}
+
+static SearchMarks marksOf(RouteFinder* finder) {
+    return (SearchMarks){finder->cellCount, finder->costSoFar,     finder->parent, finder->stamp,
+                         finder->chain,     &finder->currentStamp, &finder->open};
+}
+
+void routeFinderSave(const RouteFinder* finder, ByteWriter* writer) {
+    const RouteQuery* query = &finder->query;
+    byteWriteNumber(writer, query->movementClass, 1);
+    byteWriteNumber(writer, query->start, 4);
+    byteWriteNumber(writer, query->goal, 4);
+    byteWriteNumber(writer, query->reverse, 1);
+    byteWriteNumber(writer, (uint32_t)query->area.left, 4);
+    byteWriteNumber(writer, (uint32_t)query->area.bottom, 4);
+    byteWriteNumber(writer, (uint32_t)query->area.right, 4);
+    byteWriteNumber(writer, (uint32_t)query->area.top, 4);
+    byteWriteNumber(writer, query->area.clusterMask != NULL, 1);
+    byteWriteNumber(writer, finder->lowestWeight, 4);
+    byteWriteNumber(writer, finder->endCell, 4);
+    byteWriteNumber(writer, finder->endEstimate, 4);
+    /* The marks are only read, but the shared description holds writable pointers. */
+    RouteFinder copy = *finder;
+    SearchMarks marks = marksOf(&copy);
+    searchMarksSave(&marks, writer);
+}
+
+static bool areaFitsGrid(const RouteArea* area, const Grid* grid) {
+    return area->left >= 0 && area->bottom >= 0 && area->left <= area->right &&
+           area->bottom <= area->top && area->right < (int32_t)grid->width &&
+           area->top < (int32_t)grid->height;
+}
+
+bool routeFinderRestore(RouteFinder* finder, const Grid* grid, ByteReader* reader,
+                        const uint8_t* clusterMask, uint32_t clusterEdge, uint32_t clusterColumns) {
+    RouteQuery* query = &finder->query;
+    *query = (RouteQuery){0};
+    query->movementClass = (uint8_t)byteReadNumber(reader, 1);
+    query->start = (uint32_t)byteReadNumber(reader, 4);
+    query->goal = (uint32_t)byteReadNumber(reader, 4);
+    query->reverse = byteReadNumber(reader, 1) != 0;
+    query->area.left = (int32_t)byteReadNumber(reader, 4);
+    query->area.bottom = (int32_t)byteReadNumber(reader, 4);
+    query->area.right = (int32_t)byteReadNumber(reader, 4);
+    query->area.top = (int32_t)byteReadNumber(reader, 4);
+    if (byteReadNumber(reader, 1) != 0) {
+        query->area.clusterMask = clusterMask;
+        query->area.clusterEdge = clusterEdge;
+        query->area.clusterColumns = clusterColumns;
+    }
+    finder->lowestWeight = (uint32_t)byteReadNumber(reader, 4);
+    finder->endCell = (uint32_t)byteReadNumber(reader, 4);
+    finder->endEstimate = (uint32_t)byteReadNumber(reader, 4);
+    SearchMarks marks = marksOf(finder);
+    if (reader->broken || finder->cellCount != grid->width * grid->height ||
+        !searchMarksRestore(&marks, reader)) {
+        return false;
+    }
+    /* A finder that never searched has an empty query, which is never read. */
+    if (finder->currentStamp == 0) {
+        return true;
+    }
+    bool goalFits = query->goal == GRID_OUTSIDE || query->goal < finder->cellCount;
+    bool endMarked = finder->endCell < finder->cellCount &&
+                     finder->stamp[finder->endCell] == finder->currentStamp;
+    return query->movementClass < grid->movementClassCount && query->start < finder->cellCount &&
+           goalFits && endMarked && areaFitsGrid(&query->area, grid);
 }

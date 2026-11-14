@@ -84,3 +84,13 @@ bool routePlannerContinue(RoutePlanner* planner, const RouteContext* context, ui
  * reached, and otherwise a reachable cell close to it.
  */
 uint32_t routePlannerEnd(const RoutePlanner* planner);
+
+/* Writes the planner's state, with both of its searches, for a saved game. */
+void routePlannerSave(const RoutePlanner* planner, const ClusterMap* clusters, ByteWriter* writer);
+
+/*
+ * Restores what routePlannerSave wrote into a planner of the same grid and
+ * cluster map. It returns false when the bytes are malformed or describe a
+ * plan outside the map.
+ */
+bool routePlannerRestore(RoutePlanner* planner, const RouteContext* context, ByteReader* reader);

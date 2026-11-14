@@ -280,3 +280,113 @@ bool flowFieldNext(const FlowField* field, const RouteContext* context, uint32_t
     }
     return best != ROUTE_NO_PATH;
 }
+
+/*
+ * Writes or reads the costs of a ready field's corridor cells, cluster by
+ * cluster, in the order that keepCosts uses.
+ */
+static void transferCosts(const FlowField* field, const RouteContext* context, ByteWriter* writer,
+                          ByteReader* reader) {
+    const ClusterMap* map = context->clusters;
+    for (uint32_t cluster = 0; cluster < map->count; cluster++) {
+        if (!field->corridor[cluster]) {
+            continue;
+        }
+        RouteArea area = clusterArea(map, context->grid, cluster);
+        for (int32_t y = area.bottom; y <= area.top; y++) {
+            for (int32_t x = area.left; x <= area.right; x++) {
+                uint32_t cell = gridCell(context->grid, x, y);
+                if (writer != NULL) {
+                    byteWriteNumber(writer, field->integration[cell], 4);
+                } else {
+                    field->integration[cell] = (uint32_t)byteReadNumber(reader, 4);
+                }
+            }
+        }
+    }
+}
+
+static void saveField(const FlowField* field, const RouteContext* context, ByteWriter* writer) {
+    byteWriteNumber(writer, field->state, 1);
+    byteWriteNumber(writer, field->movementClass, 1);
+    byteWriteNumber(writer, field->goalCell, 4);
+    byteWriteNumber(writer, field->memberCount, 4);
+    byteWriteNumber(writer, field->memberClusterCount, 4);
+    for (uint32_t index = 0; index < field->memberClusterCount; index++) {
+        byteWriteNumber(writer, field->memberClusters[index], 4);
+    }
+    if (field->state != FLOW_FIELD_FREE) {
+        byteWrite(writer, field->corridor, context->clusters->count);
+    }
+    if (field->state == FLOW_FIELD_READY) {
+        transferCosts(field, context, writer, NULL);
+    }
+}
+
+void flowFieldsSave(const FlowFields* fields, const RouteContext* context, ByteWriter* writer) {
+    for (uint32_t slot = 0; slot < FLOW_FIELD_COUNT; slot++) {
+        saveField(&fields->fields[slot], context, writer);
+    }
+    byteWriteNumber(writer, (uint32_t)fields->active, 4);
+    byteWrite(writer, fields->wanted, context->clusters->count);
+    clusterSearchSave(&fields->search, writer);
+    routeFinderSave(&fields->integrator, writer);
+}
+
+static bool restoreField(FlowField* field, const RouteContext* context, ByteReader* reader) {
+    const ClusterMap* map = context->clusters;
+    field->state = (uint8_t)byteReadNumber(reader, 1);
+    field->movementClass = (uint8_t)byteReadNumber(reader, 1);
+    field->goalCell = (uint32_t)byteReadNumber(reader, 4);
+    field->memberCount = (uint32_t)byteReadNumber(reader, 4);
+    uint64_t clusterCount = byteReadNumber(reader, 4);
+    if (reader->broken || field->state > FLOW_FIELD_READY ||
+        clusterCount > FLOW_FIELD_MAX_CLUSTERS) {
+        return false;
+    }
+    field->memberClusterCount = (uint32_t)clusterCount;
+    for (uint32_t index = 0; index < field->memberClusterCount; index++) {
+        field->memberClusters[index] = (uint32_t)byteReadNumber(reader, 4);
+        if (field->memberClusters[index] >= map->count) {
+            return false;
+        }
+    }
+    if (field->state == FLOW_FIELD_FREE) {
+        return !reader->broken;
+    }
+    const uint8_t* corridor = byteRead(reader, map->count);
+    if (corridor == NULL || field->movementClass >= map->movementClassCount ||
+        field->goalCell >= context->grid->width * context->grid->height) {
+        return false;
+    }
+    memcpy(field->corridor, corridor, map->count);
+    if (field->state == FLOW_FIELD_READY) {
+        transferCosts(field, context, NULL, reader);
+    }
+    return !reader->broken;
+}
+
+bool flowFieldsRestore(FlowFields* fields, const RouteContext* context, ByteReader* reader) {
+    for (uint32_t slot = 0; slot < FLOW_FIELD_COUNT; slot++) {
+        if (!restoreField(&fields->fields[slot], context, reader)) {
+            return false;
+        }
+    }
+    fields->active = (int32_t)byteReadNumber(reader, 4);
+    const uint8_t* wanted = byteRead(reader, context->clusters->count);
+    if (wanted == NULL || fields->active < -1 || fields->active >= FLOW_FIELD_COUNT) {
+        return false;
+    }
+    memcpy(fields->wanted, wanted, context->clusters->count);
+    /*
+     * The integrator's corridor is the active field's. Without an active
+     * field the integrator is not read before its next search, which sets
+     * its own corridor, so any field's corridor serves.
+     */
+    int32_t owner = fields->active >= 0 ? fields->active : 0;
+    return clusterSearchRestore(&fields->search, context->clusters, context->grid, reader,
+                                fields->wanted) &&
+           routeFinderRestore(&fields->integrator, context->grid, reader,
+                              fields->fields[owner].corridor, CLUSTER_EDGE,
+                              context->clusters->columns);
+}
