@@ -1,0 +1,5 @@
+# The shaderCheck test compares the SHA-256 of the shader sources and of
+# their translations with a manifest, so their bytes must stay exactly as
+# committed, without line-ending conversion on checkout.
+shaders/** -text
+tests/fixtures/shaders/** -text

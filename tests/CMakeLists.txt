@@ -45,6 +45,17 @@ add_test(NAME floatCheckDetectsFloats
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
 
+# The committed shader translations must belong to the current sources. The
+# second test runs the check on a fixture whose source has changed since its
+# manifest was written, and passes only if the check fails.
+add_test(NAME shaderCheck
+    COMMAND ${CMAKE_COMMAND} -D "folder=${PROJECT_SOURCE_DIR}/shaders"
+            -P "${PROJECT_SOURCE_DIR}/cmake/shaderCheck.cmake")
+add_test(NAME shaderCheckDetectsChanges
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/shaders"
+            -P "${PROJECT_SOURCE_DIR}/cmake/shaderCheck.cmake")
+set_tests_properties(shaderCheckDetectsChanges PROPERTIES WILL_FAIL TRUE)
+
 # The headless mode must run the test game and print the final state hash.
 # The program finds the game folder relative to the repository root.
 add_test(NAME headlessRun COMMAND phantom --headless --ticks 600

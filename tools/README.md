@@ -1,0 +1,60 @@
+# Tools
+
+The scripts in this folder serve the people who work on Phantom. The
+build itself never runs them.
+
+| Script | Purpose |
+|---|---|
+| `format.sh` | Formats `src/` and `tests/` with clang-format, or only reports with `--check` |
+| `tidy.sh` | Runs clang-tidy over `src/` and `tests/`, using a configured build folder |
+| `sineTable.sh` | Prints the sine table that `src/core/angle.c` contains |
+| `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
+
+## Translating shaders
+
+`compileShaders.sh` turns every `shaders/name.hlsl` into SPIR-V, Metal
+Shading Language and DXIL in `shaders/compiled/`, one file per format for
+the vertex stage and one for the fragment stage, and writes
+`shaders/compiled/manifest.txt` with the SHA-256 of every source and every
+output. The outputs and the manifest are committed together with the
+shader, as `docs/decisions/shaders.md` explains, and the `shaderCheck`
+test fails when they no longer match the sources. Only whoever changes a
+shader needs the translator.
+
+The script runs the `shadercross` program of SDL_shadercross. It looks
+for it in the `SHADERCROSS` environment variable, then in
+`~/Developer/tools/sdlshadercross/current/bin/shadercross`, and then on
+the `PATH`. The tool lives outside the repository.
+
+### How SDL_shadercross was obtained
+
+SDL_shadercross has no tagged releases. Its continuous integration on
+GitHub builds the tool for every commit to its main branch and publishes
+the result as build artifacts, so the macOS build was taken from there:
+
+| Item | Value |
+|---|---|
+| Project | <https://github.com/libsdl-org/SDL_shadercross> |
+| Workflow run | Build, run 33781992136 on main, 3 September 2026 |
+| Artifact | `SDL3_shadercross-macos-arm64` |
+| Archive | `SDL3_shadercross-3.0.0-darwin-arm64-x64.tar.gz` |
+| SHA-256 of the archive | `0836ec296bf928f85ce6c9af317f60669207991a30e749d6a31fa23d552883ff` |
+
+The archive was downloaded with `gh run download 33781992136 -R
+libsdl-org/SDL_shadercross -n SDL3_shadercross-macos-arm64`, unpacked into
+`~/Developer/tools/sdlshadercross/unpacked/`, and the link
+`~/Developer/tools/sdlshadercross/current` points at the unpacked folder.
+The build is a universal binary for Apple silicon and Intel Macs.
+
+The archive brings everything that the translation needs. Microsoft's
+DirectX Shader Compiler (`libdxcompiler.dylib`) compiles HLSL to SPIR-V
+and to DXIL, its validator (`libdxil.dylib`) signs the DXIL containers,
+and SPIRV-Cross (`libspirv-cross-c-shared.dylib`) writes the Metal
+Shading Language. DXIL output therefore works on a Mac, and the DXIL files
+in `shaders/compiled/` are validated and signed.
+
+The artifacts of a workflow run expire after some time. To refresh the
+tool, take the newest successful run of the Build workflow on main,
+download the macOS artifact in the same way, and record its run and
+checksum here. Building it from its sources with CMake is the
+alternative when no artifact is available.
