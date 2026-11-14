@@ -241,6 +241,13 @@ EntityRecord* entityAtIndex(const World* world, uint32_t index) {
     return poolGet(&world->entities, poolHandleAt(&world->entities, index));
 }
 
+bool isUnpowered(const World* world, uint32_t index) {
+    const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
+    const PlayerEconomy* economy = &world->players[world->owners[index]];
+    return (type->components & COMPONENT_BUILDING) && type->building.needsPower &&
+           economy->powerUsed > economy->powerMade;
+}
+
 int32_t livingIndex(const World* world, Handle entity) {
     const EntityRecord* record = poolGet(&world->entities, entity);
     if (record == NULL || record->dying) {
@@ -534,6 +541,7 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
             .shotAt = world->weapons[index].shotAt,
             .cargo = world->harvesters[index].cargo,
             .repairing = world->repairs[index].active,
+            .unpowered = isUnpowered(world, index),
         };
         if (record->components & COMPONENT_FACTORY) {
             snapshot->factories[snapshot->factoryCount++] = viewFactory(world, index);

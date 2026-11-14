@@ -237,14 +237,18 @@ static bool readBuild(Loader* loader, const GameDefinitions* definitions, const 
     return valid;
 }
 
-/* Reads the optional power of a building, which is positive when it makes power. */
+/*
+ * Reads the optional power of a building, which is positive when it makes
+ * power, and whether the building needs power to operate.
+ */
 static bool readPower(Loader* loader, const char* place, BuildingDefinition* building) {
     if (!loaderOpenTable(loader, place, "building")) {
         return false;
     }
     int64_t power = 0;
-    bool valid = !scriptHasField(loader->script, "power") ||
-                 loaderInteger(loader, place, "power", -LARGEST_POWER, LARGEST_POWER, &power);
+    bool valid = (!scriptHasField(loader->script, "power") ||
+                  loaderInteger(loader, place, "power", -LARGEST_POWER, LARGEST_POWER, &power)) &&
+                 loaderOptionalBoolean(loader, place, "needsPower", false, &building->needsPower);
     scriptClose(loader->script);
     building->power = (int32_t)power;
     return valid;
@@ -388,6 +392,7 @@ bool economyLinkTypes(Loader* loader, GameDefinitions* definitions, uint32_t uni
 
 void economyHashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, (uint32_t)type->building.power);
+    stateHashUint32(hash, type->building.needsPower);
     stateHashUint32(hash, type->building.hasFreeUnit);
     stateHashUint32(hash, type->building.freeUnit);
     stateHashUint32(hash, type->harvester.resource);

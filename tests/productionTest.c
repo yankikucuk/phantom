@@ -433,6 +433,62 @@ static void testPrimaryFactory(void) {
     worldDestroy(world);
 }
 
+/* Returns the health of an entity in whole points. */
+static int32_t healthOf(const World* world, Handle entity) {
+    return fixedFloor(world->healths[handleIndex(entity)]);
+}
+
+/*
+ * A tower that needs power fires at a dummy while its owner has enough
+ * power, holds its fire while the player is short, and fires again once a
+ * new plant brings the power back. The snapshot shows the stop.
+ */
+static void testPowerDependentBuildings(void) {
+    GameDefinitions definitions = testEconomyDefinitions();
+    definitions.entityTypes[TEST_TOWER].building.power = -10;
+    definitions.entityTypes[TEST_TOWER].building.needsPower = true;
+    static uint8_t terrain[FIELD_EDGE * FIELD_EDGE];
+    World* world = malloc(sizeof *world);
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    CHECK(world != NULL && snapshot != NULL);
+    CHECK(worldCreate(world, &definitions, FIELD_EDGE, FIELD_EDGE, terrain, 2, 4));
+    Handle plant = worldSpawn(world, TEST_PLANT, 0, testPosition(5, 5), 0);
+    Handle tower = worldSpawn(world, TEST_TOWER, 0, testCellCentre(10, 10), 0);
+    Handle target = worldSpawn(world, TEST_DUMMY, 1, testCellCentre(12, 10), 0);
+    tickTimes(world, 10);
+    int32_t afterPowered = healthOf(world, target);
+    CHECK(afterPowered < 40);
+
+    /* The plant is gone, so the tower uses 10 power of none made and stops. */
+    world->pendingDamage[handleIndex(plant)] = 1000 * FIXED_ONE;
+    tickTimes(world, 2);
+    worldPublish(world, snapshot);
+    int32_t atStop = healthOf(world, target);
+    tickTimes(world, 30);
+    CHECK(healthOf(world, target) == atStop);
+    CHECK(world->weapons[handleIndex(tower)].lastShotTick < world->tick - 30);
+    bool shownUnpowered = false;
+    for (uint32_t number = 0; number < snapshot->entityCount; number++) {
+        const EntityView* view = &snapshot->entities[number];
+        if (handleEquals(view->entity, tower)) {
+            shownUnpowered = view->unpowered;
+        }
+        CHECK(!handleEquals(view->entity, target) || !view->unpowered);
+    }
+    CHECK(shownUnpowered);
+
+    worldSpawn(world, TEST_PLANT, 0, testPosition(5, 5), 0);
+    tickTimes(world, 10);
+    CHECK(healthOf(world, target) < atStop);
+    worldPublish(world, snapshot);
+    for (uint32_t number = 0; number < snapshot->entityCount; number++) {
+        CHECK(!snapshot->entities[number].unpowered);
+    }
+    worldDestroy(world);
+    free(world);
+    free(snapshot);
+}
+
 int main(void) {
     testStagedCostAndRefund();
     testProductionWaitsForMoney();
@@ -445,5 +501,6 @@ int main(void) {
     testSellAndRepair();
     testCommandValidation();
     testPrimaryFactory();
+    testPowerDependentBuildings();
     return EXIT_SUCCESS;
 }

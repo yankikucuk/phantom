@@ -93,6 +93,7 @@ static void testUnitConversion(void) {
     CHECK(outpost->components & COMPONENT_BUILDING);
     CHECK(outpost->components & COMPONENT_WEAPON);
     CHECK(outpost->building.width == 2 && outpost->building.height == 2);
+    CHECK(outpost->building.needsPower && !findType(&definitions, "barracks")->building.needsPower);
     CHECK(outpost->weapon.cooldownTicks == 45);
     CHECK(outpost->placeholder == PLACEHOLDER_BLOCK && strcmp(outpost->sprite, "outpost") == 0);
     CHECK(scout->placeholder == PLACEHOLDER_BODY && scout->sprite[0] == '\0');

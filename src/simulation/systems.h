@@ -100,6 +100,13 @@ void factoryRemoveOrder(Factory* factory, uint32_t position);
 /* Returns the record of the live entity in the slot, or NULL when the slot is free. */
 EntityRecord* entityAtIndex(const World* world, uint32_t index);
 
+/*
+ * Tells whether the entity in the slot is a building that needs power while
+ * its owner's buildings use more power than they make, so it does not
+ * operate.
+ */
+bool isUnpowered(const World* world, uint32_t index);
+
 /* Returns the slot of a live entity that is not dying, or -1 when there is none. */
 int32_t livingIndex(const World* world, Handle entity);
 

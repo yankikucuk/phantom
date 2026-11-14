@@ -187,6 +187,8 @@ typedef struct EntityView {
     /* A harvester shows how much it carries. */
     uint16_t cargo;
     bool repairing;
+    /* A building that needs power shows that it has stopped for the lack of it. */
+    bool unpowered;
 } EntityView;
 
 /* The part of a factory that a renderer or an interface may see. */

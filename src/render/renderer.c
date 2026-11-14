@@ -39,6 +39,9 @@ static const Color RALLY = {245, 240, 150, 255};
 static const Color CARGO_BACK = {20, 20, 20, 220};
 static const Color MARK_BACK = {14, 15, 18, 210};
 static const Color PRIMARY_MARK = {250, 228, 120, 255};
+static const Color UNPOWERED_MARK = {245, 92, 72, 255};
+/* A building that has stopped for the lack of power is drawn this much darker. */
+static const Color UNPOWERED_TINT = {120, 120, 132, 255};
 
 /* A mark on the map keeps this much room around its word. */
 static const float MARK_PADDING = 3.0F;
@@ -616,19 +619,23 @@ static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
     }
 }
 
-/* Draws the parts in their order, each turning part by the turret's angle. */
+/*
+ * Draws the parts in their order, each turning part by the turret's angle.
+ * A building that has stopped for the lack of power is drawn darker.
+ */
 static void drawSprite(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
     const SpriteIndex* index = &renderer->sheet.index;
     const Sprite* sprite = &index->sprites[entity->sprite];
     Color owner = playerColor(scene->map, entity->view->owner);
+    Color tint = entity->view->unpowered ? UNPOWERED_TINT : WHITE;
     ScreenPoint anchor = spriteAnchor(renderer, entity);
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         const SpriteAnimation* animation = pickAnimation(index, part, entity->view->moving);
         Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
-        addSpriteImage(renderer, frameImage(index, sprite, animation, angle, frame, false), anchor,
-                       owner);
+        addScaledImage(renderer, frameImage(index, sprite, animation, angle, frame, false), anchor,
+                       renderer->spriteScale, tint, owner);
     }
 }
 
@@ -965,6 +972,17 @@ static void drawPrimaryMarks(Renderer* renderer, const RenderScene* scene) {
     }
 }
 
+/* Every building that has stopped for the lack of power says so over its middle. */
+static void drawUnpoweredMarks(Renderer* renderer) {
+    for (uint32_t index = 0; index < renderer->drawnCount; index++) {
+        const DrawnEntity* entity = &renderer->drawn[index];
+        if (entity->view->unpowered) {
+            ScreenPoint centre = {entity->centre.x, (entity->top + entity->bottom) / 2.0F};
+            drawMark(renderer, "No power", centre, UNPOWERED_MARK);
+        }
+    }
+}
+
 /*
  * Draws a sprite as an icon: the first frame of every part at the icon's
  * facing, scaled so that the facing's selection bounds fill the rectangle.
@@ -1101,6 +1119,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     }
     drawRallies(renderer, camera, scene);
     drawPrimaryMarks(renderer, scene);
+    drawUnpoweredMarks(renderer);
     if (scene->overlay->placement.visible) {
         drawPlacement(renderer, camera, &scene->overlay->placement);
     }

@@ -4,7 +4,9 @@
 -- code in the engine.
 --
 -- The power of a building is what it adds to its owner's supply, so a
--- building that uses power has a negative value. A factory works through
+-- building that uses power has a negative value. A building that says
+-- needsPower stops operating while its owner's buildings use more power
+-- than they make, so the outpost's gun falls silent. A factory works through
 -- a queue of orders for the types that name it in their build table, and
 -- the construction yard is the factory of buildings. A building with a
 -- free unit brings that unit with it once it has been placed.
@@ -15,7 +17,7 @@ buildings = {
         radius = 1,
         sprite = "outpost",
         health = { maximum = 600 },
-        building = { width = 2, height = 2, power = -20 },
+        building = { width = 2, height = 2, power = -20, needsPower = true },
         weapon = { range = 5, damage = 12, cooldown = 1.5 },
         sight = { range = 8 },
         build = {

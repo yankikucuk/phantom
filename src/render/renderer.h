@@ -157,6 +157,8 @@ const Fonts* rendererFonts(const Renderer* renderer);
  * drawn from the frame of its facing, with a turret by its own angle and
  * its owner's colour through the mask; any other entity is drawn as a
  * simple placeholder shape in its owner's colour that shows its facing.
+ * The local player's primary factories and every building that has
+ * stopped for the lack of power carry a word that says so.
  * The renderer reads only the snapshots, never the simulation itself.
  */
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene);

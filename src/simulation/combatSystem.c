@@ -8,7 +8,9 @@
  * damage that waits for the damage system, so every shot of a tick lands,
  * whatever the order of the shooters. The damage system then lowers the
  * health and marks the entities that die, and the clean-up at the end of
- * the tick removes them.
+ * the tick removes them. A defence that needs power holds its fire while
+ * its owner is short of power, and takes up its targets again once the
+ * power is back.
  */
 
 enum {
@@ -202,7 +204,8 @@ void fireWeapons(World* world) {
     rebuildNeighbours(world);
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
-        if (record != NULL && !record->dying && (record->components & COMPONENT_WEAPON)) {
+        if (record != NULL && !record->dying && (record->components & COMPONENT_WEAPON) &&
+            !isUnpowered(world, index)) {
             useWeapon(world, index, record->components);
         }
     }

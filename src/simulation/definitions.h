@@ -121,13 +121,16 @@ typedef struct TurretDefinition {
 /*
  * A building occupies a rectangle of cells that nothing can move through.
  * Its power is what it adds to its owner's supply, so a building that
- * uses power has a negative value. The free unit, when the definition
- * names one, appears beside the building once it has been placed.
+ * uses power has a negative value. A building that needs power stops
+ * operating while its owner's buildings use more power than they make; a
+ * defence then stops firing. The free unit, when the definition names one,
+ * appears beside the building once it has been placed.
  */
 typedef struct BuildingDefinition {
     uint8_t width;
     uint8_t height;
     int32_t power;
+    bool needsPower;
     bool hasFreeUnit;
     uint16_t freeUnit;
 } BuildingDefinition;
