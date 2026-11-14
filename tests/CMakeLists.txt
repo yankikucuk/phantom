@@ -124,3 +124,13 @@ add_test(NAME headlessMission COMMAND phantom --headless --mission foothold --ti
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 set_tests_properties(headlessMission PROPERTIES
     PASS_REGULAR_EXPRESSION "tick 300 hash 0x[0-9a-f]+\nmission: undecided")
+
+# A headless run of the test mission draws its objectives and its first
+# message over the map into a PNG file.
+add_test(NAME headlessDumpMission
+    COMMAND phantom --headless --mission foothold --ticks 90
+            --dump "${CMAKE_CURRENT_BINARY_DIR}/missionFront.png"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessDumpMission PROPERTIES
+    PASS_REGULAR_EXPRESSION "frame saved to"
+    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")

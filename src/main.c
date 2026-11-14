@@ -245,6 +245,7 @@ static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camer
             camera->viewWidth + SIDEBAR_WIDTH,
             camera->viewHeight,
             rendererFonts(renderer),
+            matchMissionStatus(match),
         };
         interfaceDescribe(interface, &view);
         RenderOverlay overlay = {0};
@@ -349,6 +350,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         (float)width,
         (float)height,
         rendererFonts(screen->renderer),
+        matchMissionStatus(match),
     };
     interfaceUpdate(&screen->interface, &screen->input, &screen->camera, &view, seconds);
     RenderOverlay overlay;

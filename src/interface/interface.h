@@ -22,7 +22,8 @@
  * A right click on an enemy attacks it. A right click on the ground moves
  * the selected units there, sends selected harvesters to harvest when the
  * ground holds resources, and sets the rally point of selected factories.
- * The arrow keys or the edges of the window scroll the view.
+ * The arrow keys or the edges of the window scroll the view. A mission shows
+ * its objectives, messages and outcome over the map.
  *
  * On the sidebar, a left click on a button queues the entity type in a
  * factory and a right click cancels the last order of it. A left click on

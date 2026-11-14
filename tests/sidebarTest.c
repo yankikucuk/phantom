@@ -79,6 +79,7 @@ static bool openStage(Stage* stage, const Match* match, ViewProjection projectio
         (float)(width + SIDEBAR_WIDTH),
         (float)height,
         rendererFonts(stage->renderer),
+        NULL,
     };
     return true;
 }

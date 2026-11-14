@@ -1,5 +1,6 @@
 #include "interface/interface.h"
 
+#include "interface/missionPanel.h"
 #include "interface/placement.h"
 
 #include <math.h>
@@ -446,9 +447,15 @@ static void handleMouse(Interface* interface, const PlatformInput* input, const 
     handleMap(interface, input, camera, view, overMap);
 }
 
-/* Describes everything that the interface draws over the map, which is the sidebar for now. */
+/*
+ * Describes everything that the interface draws over the map: the
+ * mission's objectives, messages and outcome over the map area, and the
+ * sidebar on the right.
+ */
 static void describePanel(Interface* interface, const InterfaceView* view) {
     panelClear(&interface->panel);
+    float mapWidth = view->windowWidth - SIDEBAR_WIDTH;
+    missionPanelDescribe(view, interface->localPlayer, mapWidth, &interface->panel);
     sidebarDescribe(&interface->sidebar, view, interface->localPlayer, &interface->panel);
 }
 

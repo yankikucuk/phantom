@@ -2,13 +2,15 @@
  * Tests the interface without a graphics card: every label of the test
  * game must fit its sidebar button without being shortened, the panel
  * builder must shrink, wrap and shorten texts that are too wide, with a
- * visible ellipsis rather than a silent cut, and the orders of a kind must
- * go to its primary factory and fall back to the shortest queue.
+ * visible ellipsis rather than a silent cut, the orders of a kind must go
+ * to its primary factory and fall back to the shortest queue, and a
+ * mission's objectives, messages and outcome must appear over the map.
  */
 
 #include "check.h"
 #include "data/definitionsLoader.h"
 #include "economyDefinitions.h"
+#include "interface/missionPanel.h"
 #include "interface/panelBuilder.h"
 #include "interface/sidebar.h"
 
@@ -146,7 +148,7 @@ static void testPrimaryFactoryTakesOrders(void) {
     Handle second = worldSpawn(world, TEST_BARRACKS, 0, testPosition(12, 4), 0);
     worldTick(world, NULL, 0);
     worldPublish(world, snapshot);
-    InterfaceView view = {&definitions, NULL, snapshot, NULL, 1280.0F, 720.0F, NULL};
+    InterfaceView view = {&definitions, NULL, snapshot, NULL, 1280.0F, 720.0F, NULL, NULL};
     CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, first));
 
     giveAndPublish(world, factoryOrder(COMMAND_PRIMARY, second, 0), snapshot);
@@ -168,12 +170,92 @@ static void testPrimaryFactoryTakesOrders(void) {
     free(snapshot);
 }
 
+/* Finds the text item with the text, or returns NULL. */
+static const PanelItem* findText(const PanelList* list, const char* text) {
+    for (uint32_t number = 0; number < list->count; number++) {
+        if (list->items[number].kind == PANEL_TEXT && strcmp(list->items[number].text, text) == 0) {
+            return &list->items[number];
+        }
+    }
+    return NULL;
+}
+
+/* Tells whether a box of exactly the colour lies in the list. */
+static bool hasBox(const PanelList* list, Color color) {
+    for (uint32_t number = 0; number < list->count; number++) {
+        const PanelItem* item = &list->items[number];
+        if (item->kind == PANEL_BOX && item->color.red == color.red &&
+            item->color.green == color.green && item->color.blue == color.blue) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * The objectives show with their marks, a message shows until its end
+ * tick, and the banner tells the local player the outcome once the
+ * mission is over.
+ */
+static void testMissionPanel(const Game* game) {
+    MissionStatus* status = calloc(1, sizeof *status);
+    WorldSnapshot* snapshot = calloc(1, sizeof *snapshot);
+    PanelList* list = calloc(1, sizeof *list);
+    CHECK(status != NULL && snapshot != NULL && list != NULL);
+    strcpy(status->title, "Foothold");
+    status->objectiveCount = 2;
+    status->objectives[0] = (MissionObjective){"pass", "Take the pass.", MISSION_OBJECTIVE_DONE};
+    status->objectives[1] = (MissionObjective){"yard", "Keep the yard.", MISSION_OBJECTIVE_FAILED};
+    status->messageCount = 1;
+    status->messages[0] = (MissionMessage){"Reinforcements have arrived.", 100, 280};
+    snapshot->tick = 200;
+    InterfaceView view = {&game->definitions, NULL,  snapshot, NULL, 1280.0F, 720.0F,
+                          game->fonts,        status};
+    missionPanelDescribe(&view, 0, 1040.0F, list);
+    CHECK(findText(list, "Foothold") != NULL && findText(list, "Take the pass.") != NULL);
+    CHECK(findText(list, "Foothold")->font == FONT_ROLE_HEADING);
+    CHECK(findText(list, "Keep the yard.")->font == FONT_ROLE_TEXT);
+    CHECK(hasBox(list, (Color){110, 210, 100, 255}) && hasBox(list, (Color){235, 80, 60, 255}));
+    const PanelItem* message = findText(list, "Reinforcements have arrived.");
+    CHECK(message != NULL && message->top > 600.0F && message->color.alpha == 255);
+    CHECK(findText(list, "Mission accomplished") == NULL);
+
+    /* In its last second the message fades, and once it has ended it is gone. */
+    panelClear(list);
+    snapshot->tick = 265;
+    missionPanelDescribe(&view, 0, 1040.0F, list);
+    message = findText(list, "Reinforcements have arrived.");
+    CHECK(message != NULL && message->color.alpha < 255);
+    panelClear(list);
+    snapshot->tick = 280;
+    status->over = true;
+    status->outcomes[0] = MISSION_LOST;
+    status->outcomes[1] = MISSION_WON;
+    missionPanelDescribe(&view, 0, 1040.0F, list);
+    CHECK(findText(list, "Reinforcements have arrived.") == NULL);
+    const PanelItem* banner = findText(list, "Mission failed");
+    CHECK(banner != NULL && banner->fontSize == 2 * fontsSize(game->fonts, FONT_ROLE_HEADING));
+    panelClear(list);
+    missionPanelDescribe(&view, 1, 1040.0F, list);
+    CHECK(findText(list, "Mission accomplished") != NULL);
+
+    /* A game that is not a mission shows nothing of it. */
+    panelClear(list);
+    view.mission = NULL;
+    missionPanelDescribe(&view, 0, 1040.0F, list);
+    CHECK(list->count == 0);
+    free(status);
+    free(snapshot);
+    free(list);
+}
+
 int main(void) {
     testPrimaryFactoryTakesOrders();
     Game* game = loadGame();
     testLabelsFit(game);
     testFittingShrinksThenShortens(game);
     testWrappedText(game);
+    testMissionPanel(game);
     unloadGame(game);
     testWithoutFonts();
     return EXIT_SUCCESS;

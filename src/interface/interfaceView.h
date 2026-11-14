@@ -3,6 +3,7 @@
 #include "core/handle.h"
 #include "data/mapLoader.h"
 #include "render/fonts.h"
+#include "script/missionStatus.h"
 #include "simulation/commands.h"
 #include "simulation/definitions.h"
 #include "simulation/world.h"
@@ -10,9 +11,9 @@
 /*
  * What the interface looks at in one frame: the definitions, the map, the
  * latest snapshot of the world, the queue that takes the local player's
- * commands, the size of the window and the fonts that measure its texts.
- * The interface never reads the world itself, only its snapshots, like the
- * renderer.
+ * commands, the size of the window, the fonts that measure its texts and
+ * the status of the mission. The interface never reads the world itself,
+ * only its snapshots, like the renderer.
  */
 typedef struct InterfaceView {
     const GameDefinitions* definitions;
@@ -24,6 +25,8 @@ typedef struct InterfaceView {
     float windowHeight;
     /* The fonts come from the renderer, and they are NULL when nothing is drawn. */
     const Fonts* fonts;
+    /* The mission's status, or NULL when the game is not a mission. */
+    const MissionStatus* mission;
 } InterfaceView;
 
 /*
