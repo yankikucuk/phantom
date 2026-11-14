@@ -81,7 +81,7 @@ target_compile_definitions(phantomSave PRIVATE PHANTOM_ENGINE_VERSION="${PROJECT
 # replays together.
 add_library(phantomMatch STATIC
     match/match.c)
-target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission
+target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission phantomSave
     PRIVATE phantomWarnings)
 
 # The translated shaders in shaders/compiled are embedded into a generated

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 enum {
     PATH_CAPACITY = 1024,
@@ -47,11 +48,12 @@ static char* readText(const char* path) {
 }
 
 /*
- * Reads the map's mission script, creates its runtime and starts it. The
- * script's hash goes into replays, so a replay is never played back with
- * another script.
+ * Reads the map's mission script and creates its runtime, which the caller
+ * starts or restores. The script's hash goes into replays and saved games,
+ * so neither is ever continued with another script.
  */
-static bool startMission(Match* match, const char* gameFolder, const char* mapName, uint64_t seed) {
+static bool createMission(Match* match, const char* gameFolder, const char* mapName,
+                          uint64_t seed) {
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
     char* source = readText(path);
@@ -67,11 +69,7 @@ static bool startMission(Match* match, const char* gameFolder, const char* mapNa
     match->mission =
         missionCreate(&match->world, chunkName, source, seed, match->error, sizeof match->error);
     free(source);
-    if (match->mission == NULL) {
-        return false;
-    }
-    missionStart(match->mission);
-    return true;
+    return match->mission != NULL;
 }
 
 /* Makes sure that a replay was recorded with these definitions and this map. */
@@ -88,6 +86,169 @@ static bool replayFits(Match* match) {
         return fail(match, "the replay was recorded with another version of its mission");
     }
     return true;
+}
+
+/* The map, seed and kind of game that a match starts with. */
+typedef struct StartPlan {
+    const char* mapName;
+    uint64_t seed;
+    bool isMission;
+} StartPlan;
+
+static const char SIMULATION_TAG[4] = {'S', 'I', 'M', 'U'};
+static const char QUEUE_TAG[4] = {'Q', 'U', 'E', 'U'};
+static const char MISSION_TAG[4] = {'M', 'I', 'S', 'S'};
+
+enum {
+    QUEUE_SECTION_VERSION = 1,
+    MISSION_SECTION_VERSION = 1,
+};
+
+static SaveSection sectionOf(const char tag[4], uint32_t version, const uint8_t* bytes,
+                             size_t size) {
+    SaveSection section = {.version = version, .bytes = bytes, .size = size};
+    memcpy(section.tag, tag, 4);
+    return section;
+}
+
+/* Makes sure that a saved game was made with these definitions, this map and this mission. */
+static bool savedGameFits(Match* match) {
+    const SaveHeader* header = &match->loadedFile.header;
+    if (header->definitionsHash != definitionsHash(&match->definitions) ||
+        header->ticksPerSecond != match->definitions.ticksPerSecond) {
+        return fail(match, "the game was saved with other game definitions");
+    }
+    if (header->mapHash != mapHash(&match->map)) {
+        return fail(match, "the game was saved on another version of its map");
+    }
+    if (header->mission && header->missionHash != match->missionHash) {
+        return fail(match, "the game was saved with another version of its mission");
+    }
+    return true;
+}
+
+/* Writes the commands that wait in the queue for a later tick, in the queue's order. */
+static void writeQueue(const CommandQueue* queue, ByteWriter* writer) {
+    byteWriteNumber(writer, queue->count, 4);
+    for (uint32_t index = 0; index < queue->count; index++) {
+        uint8_t encoded[COMMAND_MAX_ENCODED_SIZE];
+        size_t size = commandEncode(&queue->commands[index], encoded);
+        byteWrite(writer, encoded, size);
+    }
+}
+
+static bool readQueue(CommandQueue* queue, const SaveSection* section) {
+    ByteReader reader = byteReaderOf(section->bytes, section->size);
+    uint64_t count = byteReadNumber(&reader, 4);
+    if (section->version != QUEUE_SECTION_VERSION || reader.broken ||
+        count > COMMAND_QUEUE_CAPACITY) {
+        return false;
+    }
+    queue->count = 0;
+    for (uint32_t index = 0; index < count; index++) {
+        Command command;
+        size_t used =
+            commandDecode(reader.bytes + reader.offset, byteReaderRemaining(&reader), &command);
+        if (used == 0) {
+            return false;
+        }
+        byteRead(&reader, used);
+        queue->commands[queue->count++] = command;
+    }
+    return byteReaderRemaining(&reader) == 0;
+}
+
+/* Restores the simulation, the queue and the mission from the loaded file. */
+static bool restoreSavedGame(Match* match) {
+    if (!savedGameFits(match)) {
+        return false;
+    }
+    const SaveFile* file = &match->loadedFile;
+    const SaveSection* simulation = saveFileSection(file, SIMULATION_TAG);
+    const SaveSection* queue = saveFileSection(file, QUEUE_TAG);
+    const SaveSection* mission = saveFileSection(file, MISSION_TAG);
+    if (simulation == NULL || queue == NULL || (match->mission != NULL) != (mission != NULL)) {
+        return fail(match, "the saved game is incomplete");
+    }
+    if (simulation->version > WORLD_STATE_VERSION || queue->version > QUEUE_SECTION_VERSION ||
+        (mission != NULL && mission->version > MISSION_SECTION_VERSION)) {
+        return fail(match, "the saved game comes from a newer version of the engine");
+    }
+    ByteReader reader = byteReaderOf(simulation->bytes, simulation->size);
+    if (!worldRestore(&match->world, simulation->version, &reader) ||
+        match->world.tick != file->header.tick || !readQueue(&match->queue, queue)) {
+        return fail(match, "the saved game is damaged");
+    }
+    return mission == NULL || missionRestore(match->mission, mission->bytes, mission->size,
+                                             match->error, sizeof match->error);
+}
+
+static void fillHeader(const Match* match, const MatchSaveExtras* extras, SaveHeader* header) {
+    *header = (SaveHeader){
+        .definitionsHash = definitionsHash(&match->definitions),
+        .mapHash = mapHash(&match->map),
+        .mission = match->mission != NULL,
+        .missionHash = match->missionHash,
+        .seed = match->seed,
+        .ticksPerSecond = match->definitions.ticksPerSecond,
+        .tick = match->world.tick,
+        .savedAt = (int64_t)time(NULL),
+    };
+    snprintf(header->mapName, sizeof header->mapName, "%s", match->mapName);
+    if (extras != NULL && extras->thumbnail != NULL) {
+        header->thumbnail = extras->thumbnail;
+        header->thumbnailWidth = extras->thumbnailWidth;
+        header->thumbnailHeight = extras->thumbnailHeight;
+    }
+}
+
+bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, char* error,
+               size_t errorCapacity) {
+    uint32_t extraCount = extras != NULL ? extras->sectionCount : 0;
+    if (match->replaying) {
+        snprintf(error, errorCapacity, "a replay cannot be saved");
+        return false;
+    }
+    if (extraCount > SAVE_MAX_SECTIONS - 4) {
+        snprintf(error, errorCapacity, "a saved game holds at most %d extra sections",
+                 SAVE_MAX_SECTIONS - 4);
+        return false;
+    }
+    ByteWriter world = {0};
+    worldSave(&match->world, &world);
+    ByteWriter queue = {0};
+    writeQueue(&match->queue, &queue);
+    MissionBytes mission = {0};
+    bool saved =
+        match->mission == NULL || missionSave(match->mission, &mission, error, errorCapacity);
+    if (saved && (world.failed || queue.failed)) {
+        snprintf(error, errorCapacity, "there is not enough memory to save the game");
+        saved = false;
+    }
+    if (saved) {
+        SaveSection sections[SAVE_MAX_SECTIONS];
+        uint32_t count = 0;
+        sections[count++] = sectionOf(SIMULATION_TAG, WORLD_STATE_VERSION, world.bytes, world.size);
+        sections[count++] = sectionOf(QUEUE_TAG, QUEUE_SECTION_VERSION, queue.bytes, queue.size);
+        if (match->mission != NULL) {
+            sections[count++] =
+                sectionOf(MISSION_TAG, MISSION_SECTION_VERSION, mission.bytes, mission.size);
+        }
+        for (uint32_t number = 0; number < extraCount; number++) {
+            sections[count++] = extras->sections[number];
+        }
+        SaveHeader header;
+        fillHeader(match, extras, &header);
+        saved = saveFileWrite(path, &header, sections, count, error, errorCapacity);
+    }
+    missionFreeBytes(&mission);
+    byteWriterRelease(&queue);
+    byteWriterRelease(&world);
+    return saved;
+}
+
+const SaveSection* matchLoadedSection(const Match* match, const char tag[4]) {
+    return match->loaded ? saveFileSection(&match->loadedFile, tag) : NULL;
 }
 
 static bool loadGame(Match* match, const char* gameFolder, const char* mapName) {
@@ -125,46 +286,86 @@ static bool abandon(Match* match) {
     match->mission = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
+    saveFileRelease(&match->loadedFile);
     return false;
+}
+
+/* Opens the replay to play back, which names its own map, seed and mission. */
+static bool openReplay(Match* match, const char* path, StartPlan* plan) {
+    if (!replayReaderOpen(&match->reader, path, match->error, sizeof match->error)) {
+        return false;
+    }
+    match->replaying = true;
+    plan->mapName = match->reader.header.mapName;
+    plan->seed = match->reader.header.seed;
+    plan->isMission = match->reader.header.mission;
+    return true;
+}
+
+/*
+ * Opens the saved game to continue, which names its own map, seed and
+ * mission. Recording a loaded game would need a replay that starts from a
+ * saved state, which does not exist yet.
+ */
+static bool openSavedGame(Match* match, const MatchSettings* settings, StartPlan* plan) {
+    if (settings->recordPath != NULL || settings->replayPath != NULL) {
+        return fail(match, "a loaded game can be neither recorded nor replayed yet");
+    }
+    if (!saveFileRead(settings->loadPath, &match->loadedFile, match->error, sizeof match->error)) {
+        return false;
+    }
+    match->loaded = true;
+    const SaveHeader* header = &match->loadedFile.header;
+    plan->mapName = header->mapName;
+    plan->seed = header->seed;
+    plan->isMission = header->mission;
+    return true;
+}
+
+/* Creates the world for the map, with its resources and, for a new game, its starting units. */
+static bool createWorld(Match* match, uint64_t seed) {
+    if (!worldCreate(&match->world, &match->definitions, match->map.width, match->map.height,
+                     match->map.terrain, match->map.playerCount, seed)) {
+        return fail(match, "the world could not be created");
+    }
+    if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
+        return fail(match, "the map holds resources in too many cells");
+    }
+    if (!match->loaded) {
+        spawnStartingUnits(match);
+    }
+    return true;
 }
 
 bool matchStart(Match* match, const MatchSettings* settings) {
     *match = (Match){0};
-    const char* mapName = settings->missionName != NULL ? settings->missionName : settings->mapName;
-    bool isMission = settings->missionName != NULL;
-    uint64_t seed = settings->seed;
-    if (settings->replayPath != NULL) {
-        if (!replayReaderOpen(&match->reader, settings->replayPath, match->error,
-                              sizeof match->error)) {
-            return false;
-        }
-        match->replaying = true;
-        mapName = match->reader.header.mapName;
-        seed = match->reader.header.seed;
-        isMission = match->reader.header.mission;
-    }
-    if (!loadGame(match, settings->gameFolder, mapName)) {
+    StartPlan plan = {
+        .mapName = settings->missionName != NULL ? settings->missionName : settings->mapName,
+        .seed = settings->seed,
+        .isMission = settings->missionName != NULL,
+    };
+    if ((settings->replayPath != NULL && !openReplay(match, settings->replayPath, &plan)) ||
+        (settings->loadPath != NULL && !openSavedGame(match, settings, &plan))) {
         return abandon(match);
     }
+    if (!loadGame(match, settings->gameFolder, plan.mapName)) {
+        return abandon(match);
+    }
+    match->seed = plan.seed;
+    snprintf(match->mapName, sizeof match->mapName, "%s", plan.mapName);
     /* A state hash once per second of play catches a drifting replay quickly. */
     match->hashInterval =
         match->replaying ? match->reader.header.hashInterval : match->definitions.ticksPerSecond;
-    if (!worldCreate(&match->world, &match->definitions, match->map.width, match->map.height,
-                     match->map.terrain, match->map.playerCount, seed)) {
-        fail(match, "the world could not be created");
+    if (!createWorld(match, plan.seed) ||
+        (plan.isMission && !createMission(match, settings->gameFolder, plan.mapName, plan.seed)) ||
+        (match->replaying && !replayFits(match)) || (match->loaded && !restoreSavedGame(match))) {
         return abandon(match);
     }
-    if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
-        fail(match, "the map holds resources in too many cells");
-        return abandon(match);
-    }
-    spawnStartingUnits(match);
-    if ((isMission && !startMission(match, settings->gameFolder, mapName, seed)) ||
-        (match->replaying && !replayFits(match))) {
-        return abandon(match);
+    if (match->mission != NULL && !match->loaded) {
+        missionStart(match->mission);
     }
     if (settings->recordPath != NULL &&
-        !startRecording(match, settings->recordPath, mapName, seed)) {
+        !startRecording(match, settings->recordPath, plan.mapName, plan.seed)) {
         return abandon(match);
     }
     return true;
@@ -233,5 +434,6 @@ bool matchEnd(Match* match) {
     match->mission = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
+    saveFileRelease(&match->loadedFile);
     return written;
 }

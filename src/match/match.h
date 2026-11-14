@@ -2,6 +2,7 @@
 
 #include "data/mapLoader.h"
 #include "replay/replay.h"
+#include "save/saveFile.h"
 #include "script/mission.h"
 #include "simulation/commands.h"
 #include "simulation/definitions.h"
@@ -41,6 +42,11 @@ typedef struct MatchSettings {
     const char* recordPath;
     /* This names the replay file to play back instead of using the queue. */
     const char* replayPath;
+    /*
+     * This names a saved game to continue, which brings its own map,
+     * mission and seed. A loaded game can be neither recorded nor replayed.
+     */
+    const char* loadPath;
 } MatchSettings;
 
 /*
@@ -67,6 +73,12 @@ typedef struct Match {
     /* The mission's runtime, or NULL when the game is not a mission. */
     Mission* mission;
     uint64_t missionHash;
+    /* The seed the match started with, which a saved game records. */
+    uint64_t seed;
+    char mapName[SAVE_TEXT_CAPACITY];
+    /* A loaded game keeps its file until the end, so the interface can read its own section. */
+    bool loaded;
+    SaveFile loadedFile;
     char error[MATCH_ERROR_CAPACITY];
 } Match;
 
@@ -90,6 +102,34 @@ bool matchMissionOver(const Match* match);
 
 /* Returns the status of the match's mission, or NULL when the game is not a mission. */
 const MissionStatus* matchMissionStatus(const Match* match);
+
+/* What the caller adds to a saved game besides the match's own sections. */
+typedef struct MatchSaveExtras {
+    /* Sections of the caller's own, such as the interface's. */
+    const SaveSection* sections;
+    uint32_t sectionCount;
+    /* A small picture of the game for the header, or NULL for none. */
+    const uint8_t* thumbnail;
+    uint32_t thumbnailWidth;
+    uint32_t thumbnailHeight;
+} MatchSaveExtras;
+
+/*
+ * Writes a saved game of the match as it stands between two ticks: the
+ * header, the simulation, the commands that wait in the queue and the
+ * mission, followed by the extras, which may be NULL. It returns false and
+ * writes the reason into the error buffer when the game cannot be saved;
+ * a replay that is being played back cannot.
+ */
+bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, char* error,
+               size_t errorCapacity);
+
+/*
+ * Returns a section of the saved game that the match was loaded from, such
+ * as the interface's, or NULL when the match was not loaded or the file has
+ * no such section.
+ */
+const SaveSection* matchLoadedSection(const Match* match, const char tag[4]);
 
 /*
  * Ends the match. A recording receives its end record here. It returns
