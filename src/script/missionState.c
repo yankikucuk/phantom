@@ -2,6 +2,7 @@
 
 #include "core/byteStream.h"
 #include "script/scriptState.h"
+#include "script/stateValue.h"
 
 #include <lauxlib.h>
 
@@ -23,22 +24,11 @@
  *   timers    count (u32) and each timer's name, due tick (u32), period (u32)
  *   areas     count (u32) and each area's name, x, y, width and height (i32
  *             each) and its bits of the slots inside
- *   state     one value
- *
- * A value starts with its kind: 1 false, 2 true, 3 a whole number (i64),
- * 4 a string, whose length is four bytes, and 5 a table, which holds its
- * number of pairs (u32) and its keys and values in sorted order of keys.
+ *   state     one value, as stateValue.c writes it
  */
 
 enum {
     SECTION_VERSION = 1,
-    /* Tables nest at most this deep, which also stops a table that holds itself. */
-    MAX_DEPTH = 32,
-    VALUE_FALSE = 1,
-    VALUE_TRUE = 2,
-    VALUE_INTEGER = 3,
-    VALUE_STRING = 4,
-    VALUE_TABLE = 5,
 };
 
 static const char MAGIC[4] = {'P', 'H', 'M', 'S'};
@@ -148,119 +138,6 @@ static void readRuntime(ByteReader* reader, Mission* mission) {
     }
 }
 
-/* Orders keys by kind, booleans before whole numbers before strings, and then by value. */
-static int keyRank(lua_State* state, int index) {
-    int type = lua_type(state, index);
-    return type == LUA_TBOOLEAN ? 0 : (type == LUA_TNUMBER ? 1 : 2);
-}
-
-/* Tells whether the key at the first index comes after the key at the second. */
-static bool keyComesAfter(lua_State* state, int first, int second) {
-    int firstRank = keyRank(state, first);
-    int secondRank = keyRank(state, second);
-    if (firstRank != secondRank) {
-        return firstRank > secondRank;
-    }
-    if (firstRank == 0) {
-        return lua_toboolean(state, first) > lua_toboolean(state, second);
-    }
-    if (firstRank == 1) {
-        return lua_tointeger(state, first) > lua_tointeger(state, second);
-    }
-    size_t firstLength = 0;
-    size_t secondLength = 0;
-    const char* firstText = lua_tolstring(state, first, &firstLength);
-    const char* secondText = lua_tolstring(state, second, &secondLength);
-    int order =
-        memcmp(firstText, secondText, firstLength < secondLength ? firstLength : secondLength);
-    return order > 0 || (order == 0 && firstLength > secondLength);
-}
-
-/*
- * Sorts the sequence of keys on the top of the stack by insertion. The
- * tables of a mission's state are small, so the simple sort is enough, and
- * unlike table.sort it cannot be changed by the script.
- */
-static void sortKeys(lua_State* state, lua_Integer count) {
-    int keys = lua_gettop(state);
-    for (lua_Integer position = 2; position <= count; position++) {
-        lua_rawgeti(state, keys, position);
-        lua_Integer place = position - 1;
-        while (place >= 1) {
-            lua_rawgeti(state, keys, place);
-            if (!keyComesAfter(state, -1, -2)) {
-                lua_pop(state, 1);
-                break;
-            }
-            lua_rawseti(state, keys, place + 1);
-            place--;
-        }
-        lua_rawseti(state, keys, place + 1);
-    }
-}
-
-static void writeValue(lua_State* state, int index, int depth, ByteWriter* writer);
-
-/* Writes a table with its pairs in the order of their sorted keys. */
-static void writeTable(lua_State* state, int table, int depth, ByteWriter* writer) {
-    if (depth == MAX_DEPTH) {
-        luaL_error(state, "mission.state nests tables more than %d deep", MAX_DEPTH);
-    }
-    /* Each level of tables holds its keys, a key and a value on the stack. */
-    luaL_checkstack(state, 6, "mission.state nests tables too deep");
-    lua_newtable(state);
-    int keys = lua_gettop(state);
-    lua_Integer count = 0;
-    lua_pushnil(state);
-    while (lua_next(state, table) != 0) {
-        lua_pop(state, 1);
-        int type = lua_type(state, -1);
-        if (type != LUA_TBOOLEAN && type != LUA_TNUMBER && type != LUA_TSTRING) {
-            luaL_error(state, "the keys of mission.state must be booleans, numbers or strings");
-        }
-        lua_pushvalue(state, -1);
-        lua_rawseti(state, keys, ++count);
-    }
-    sortKeys(state, count);
-    byteWriteNumber(writer, VALUE_TABLE, 1);
-    byteWriteNumber(writer, (uint64_t)count, 4);
-    for (lua_Integer position = 1; position <= count; position++) {
-        lua_rawgeti(state, keys, position);
-        writeValue(state, lua_gettop(state), depth, writer);
-        lua_pushvalue(state, -1);
-        lua_rawget(state, table);
-        writeValue(state, lua_gettop(state), depth, writer);
-        lua_pop(state, 2);
-    }
-    lua_pop(state, 1);
-}
-
-static void writeValue(lua_State* state, int index, int depth, ByteWriter* writer) {
-    switch (lua_type(state, index)) {
-    case LUA_TBOOLEAN:
-        byteWriteNumber(writer, lua_toboolean(state, index) ? VALUE_TRUE : VALUE_FALSE, 1);
-        break;
-    case LUA_TNUMBER:
-        byteWriteNumber(writer, VALUE_INTEGER, 1);
-        byteWriteNumber(writer, (uint64_t)lua_tointeger(state, index), 8);
-        break;
-    case LUA_TSTRING: {
-        size_t length = 0;
-        const char* text = lua_tolstring(state, index, &length);
-        byteWriteNumber(writer, VALUE_STRING, 1);
-        byteWriteNumber(writer, length, 4);
-        byteWrite(writer, text, length);
-        break;
-    }
-    case LUA_TTABLE:
-        writeTable(state, index, depth + 1, writer);
-        break;
-    default:
-        luaL_error(state,
-                   "mission.state may only hold booleans, whole numbers, strings and tables");
-    }
-}
-
 /* The mission and the buffer or the bytes that a protected save or restore works on. */
 typedef struct StateWork {
     Mission* mission;
@@ -279,7 +156,7 @@ static int saveState(lua_State* state) {
     pushMissionTable(state, work->mission);
     lua_pushliteral(state, "state");
     lua_rawget(state, -2);
-    writeValue(state, lua_gettop(state), 0, work->writer);
+    stateValueWrite(state, lua_gettop(state), work->writer, "mission.state");
     return 0;
 }
 
@@ -305,55 +182,12 @@ bool missionSave(Mission* mission, MissionBytes* saved, char* error, size_t erro
     return true;
 }
 
-static void readValue(lua_State* state, ByteReader* reader, int depth, bool isKey);
-
-static void readTable(lua_State* state, ByteReader* reader, int depth) {
-    if (depth == MAX_DEPTH) {
-        luaL_error(state, "the saved mission.state nests tables too deep");
-    }
-    luaL_checkstack(state, 4, "the saved mission.state nests tables too deep");
-    uint32_t count = (uint32_t)byteReadNumber(reader, 4);
-    /* Every pair takes at least two bytes, which bounds the count before anything is made. */
-    if (reader->broken || count > byteReaderRemaining(reader) / 2) {
-        luaL_error(state, "the saved mission.state is malformed");
-    }
-    lua_createtable(state, 0, (int)count);
-    for (uint32_t pair = 0; pair < count; pair++) {
-        readValue(state, reader, depth, true);
-        readValue(state, reader, depth, false);
-        lua_rawset(state, -3);
-    }
-}
-
-static void readValue(lua_State* state, ByteReader* reader, int depth, bool isKey) {
-    uint64_t kind = byteReadNumber(reader, 1);
-    if (kind == VALUE_FALSE || kind == VALUE_TRUE) {
-        lua_pushboolean(state, kind == VALUE_TRUE);
-    } else if (kind == VALUE_INTEGER) {
-        lua_pushinteger(state, (lua_Integer)byteReadNumber(reader, 8));
-    } else if (kind == VALUE_STRING) {
-        size_t length = (size_t)byteReadNumber(reader, 4);
-        const uint8_t* bytes = byteRead(reader, length);
-        if (bytes == NULL) {
-            luaL_error(state, "the saved mission.state is malformed");
-        }
-        lua_pushlstring(state, (const char*)bytes, length);
-    } else if (kind == VALUE_TABLE && !isKey) {
-        readTable(state, reader, depth + 1);
-    } else {
-        luaL_error(state, "the saved mission.state is malformed");
-    }
-    if (reader->broken) {
-        luaL_error(state, "the saved mission.state is malformed");
-    }
-}
-
 /* Reads mission.state and puts it into the mission table, in protected mode. */
 static int restoreState(lua_State* state) {
     const StateWork* work = lua_touserdata(state, 1);
     pushMissionTable(state, work->mission);
     lua_pushliteral(state, "state");
-    readValue(state, work->reader, 0, false);
+    stateValueRead(state, work->reader, "mission.state");
     if (byteReaderRemaining(work->reader) != 0) {
         luaL_error(state, "the saved mission section has bytes left over");
     }

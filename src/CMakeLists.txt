@@ -50,7 +50,8 @@ target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnin
 add_library(phantomMission STATIC
     script/mission.c
     script/missionApi.c
-    script/missionState.c)
+    script/missionState.c
+    script/stateValue.c)
 target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)
 
