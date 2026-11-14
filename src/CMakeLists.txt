@@ -88,14 +88,18 @@ target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 # The renderer draws the snapshots on the graphics card through the camera,
 # and the interface layer turns the local player's input into commands.
 # Both use floating point, which is why they stay outside the simulation.
+# The renderer's fonts rasterise their glyphs with stb_truetype.
 add_library(phantomRender STATIC
     render/atlas.c
     render/bitmapFont.c
     render/camera.c
+    render/fonts.c
     render/renderer.c
     render/spriteBatch.c
-    render/spriteSheet.c)
-target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData PRIVATE phantomWarnings)
+    render/spriteSheet.c
+    render/utf8.c)
+target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData
+    PRIVATE stbTruetype phantomWarnings)
 
 add_library(phantomInterface STATIC
     interface/interface.c
