@@ -36,8 +36,8 @@ bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outg
     return true;
 }
 
-bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn, uint32_t currentTick) {
-    uint32_t current = netTurnOf(currentTick + 1);
+bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn) {
+    uint32_t current = lockstep->running ? lockstep->runningTurn + 1 : NET_INPUT_DELAY;
     uint32_t slot = turn->turn % NET_LOCKSTEP_WINDOW;
     if (turn->turn < current || turn->turn >= current + NET_LOCKSTEP_WINDOW ||
         (lockstep->arrived[slot] && lockstep->arrivedTurn[slot] == turn->turn)) {

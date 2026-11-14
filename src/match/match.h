@@ -120,6 +120,15 @@ bool matchStart(Match* match, const MatchSettings* settings);
  */
 void matchStep(Match* match);
 
+/*
+ * Lets a computer opponent take over a player during the game, as when a
+ * player of a multiplayer game leaves. It starts at once, so every machine
+ * must add it before the same tick. It returns false and writes the reason
+ * when the opponent cannot be created, during a playback, or when another
+ * opponent plays the player already.
+ */
+bool matchAddOpponent(Match* match, const char* gameFolder, const MatchOpponent* settings);
+
 /* Tells whether the match's mission has decided its outcome, which ends the game. */
 bool matchMissionOver(const Match* match);
 

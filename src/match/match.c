@@ -162,6 +162,18 @@ static bool startOpponents(Match* match, const MatchSettings* settings) {
     return true;
 }
 
+bool matchAddOpponent(Match* match, const char* gameFolder, const MatchOpponent* settings) {
+    if (match->replaying || match->opponentCount == WORLD_MAX_PLAYERS ||
+        !createOpponent(match, gameFolder, settings)) {
+        return false;
+    }
+    Command commands[OPPONENT_MAX_COMMANDS];
+    uint32_t count =
+        opponentStart(match->opponents[match->opponentCount - 1], commands, OPPONENT_MAX_COMMANDS);
+    queueOpponentCommands(match, commands, count);
+    return true;
+}
+
 static void destroyOpponents(Match* match) {
     for (uint32_t number = 0; number < match->opponentCount; number++) {
         opponentDestroy(match->opponents[number]);

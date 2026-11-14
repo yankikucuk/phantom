@@ -147,7 +147,7 @@ static void testLockstep(void) {
     CHECK(handedOut.turn == NET_INPUT_DELAY && handedOut.count == 1);
     CHECK(handedOut.commands[0].player == 0 && handedOut.commands[0].tick == firstWaitingTick);
 
-    CHECK(netLockstepDeliver(&first, &handedOut, 3) && !netLockstepDeliver(&first, &handedOut, 3));
+    CHECK(netLockstepDeliver(&first, &handedOut) && !netLockstepDeliver(&first, &handedOut));
     CHECK(netLockstepMayRun(&first, firstWaitingTick));
     const NetTurn* started = netLockstepTurnStartingAt(&first, firstWaitingTick);
     CHECK(started != NULL && started->count == 1);

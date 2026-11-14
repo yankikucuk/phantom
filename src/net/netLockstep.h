@@ -48,8 +48,11 @@ void netLockstepDestroy(NetLockstep* lockstep);
  */
 bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outgoing);
 
-/* Keeps a turn from the relay. It returns false for a turn outside the window or a repeat. */
-bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn, uint32_t currentTick);
+/*
+ * Keeps a turn from the relay. It returns false for a turn the match has
+ * passed, one beyond the window ahead of the turn it runs, or a repeat.
+ */
+bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn);
 
 /* Tells whether the match may run the tick, because its turn has arrived or needs none. */
 bool netLockstepMayRun(const NetLockstep* lockstep, uint32_t tick);
