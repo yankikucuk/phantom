@@ -111,3 +111,32 @@ error names the right line, and that the mode is off by default.
 
 When Lua is updated, the new sources are copied over the old ones and
 every marked change is applied again.
+
+## stb_truetype 1.28
+
+stb_truetype reads TrueType fonts and rasterises their glyphs, which the
+renderer packs into a glyph atlas for the interface's text. It is a single
+header, so `vendor/stb/CMakeLists.txt` and `vendor/stb/truetype.c`, which
+belong to Phantom, build it as a small static library that compiles the
+implementation once.
+
+| Item | Value |
+|---|---|
+| Version | 1.28, as the header names itself |
+| Source | <https://github.com/nothings/stb>, commit `9f755b604db3492df2cbeb39bf84b81e3e3932e3` of 12 November 2026, the newest commit that changed `stb_truetype.h` |
+| File | `stb_truetype.h`, downloaded from `https://raw.githubusercontent.com/nothings/stb/9f755b604db3492df2cbeb39bf84b81e3e3932e3/stb_truetype.h` |
+| SHA-256 of the header | `428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f` |
+| Licence | MIT licence or public domain, at the user's choice, see `stb/LICENSE` |
+
+The copy holds the upstream header unchanged and the repository's
+`LICENSE`, whose SHA-256 is
+`eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7`.
+
+The header warns that it does not check the offsets inside a font file,
+so a malicious font could make it read outside the file. Phantom only
+loads the fonts that a game folder ships, which are trusted in the same
+way as its scripts. A game that accepted fonts from untrusted sources
+would need a checked font reader first.
+
+When stb_truetype is updated, the header and the licence are copied
+again, and the table above is updated.
