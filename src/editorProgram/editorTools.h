@@ -28,6 +28,11 @@ typedef enum EditorTool {
     EDITOR_TOOL_RESOURCE,
     /* Raises, lowers, smooths or flattens the ground. */
     EDITOR_TOOL_HEIGHT,
+    /*
+     * Lays a decal with a left click, or a road of its pieces while the
+     * mouse is dragged, and removes the latest near decal with a right click.
+     */
+    EDITOR_TOOL_DECAL,
     /* Places a unit or building with a left click, and removes the nearest with a right click. */
     EDITOR_TOOL_UNIT,
     /* Draws the rectangle of the named area by dragging. */
@@ -67,6 +72,11 @@ typedef struct EditorTools {
     float amount;
     bool erasing;
     EditorHeightMode heightMode;
+    uint32_t decal;
+    float decalDegrees;
+    float decalScale;
+    /* Dragging lays a road of pieces of the decal along the way of the mouse. */
+    bool decalRoad;
     uint8_t player;
     uint16_t entityType;
     float facingDegrees;

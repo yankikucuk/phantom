@@ -4,8 +4,9 @@
  * the class of their strongest material; painting classes and resources
  * must change only the cells inside the brush. A stroke across several
  * tiles must undo and redo as one step, back to the same bytes; units,
- * areas and players must undo too; the history must forget its oldest
- * steps past its limit; and a saved map must load back as it was edited.
+ * areas and players must undo too; decals and props must be laid and
+ * removed, a road laid in pieces during a stroke must undo as one step; the history must forget its
+ * oldest steps past its limit; and a saved map must load back as it was edited.
  */
 
 #include "check.h"
@@ -240,6 +241,51 @@ static void testHeights(const TestGame* game) {
     editorClose(&document);
 }
 
+static void testLooks(const TestGame* game) {
+    EditorDocument document;
+    createDocument(game, &document);
+    GameMap* map = &document.map;
+    CHECK(editorPlaceDecal(&document, "crater", 10.0F, 12.0F, 0, 1.0F));
+    CHECK(!editorPlaceDecal(&document, "lava", 10.0F, 12.0F, 0, 1.0F));
+    CHECK(!editorPlaceDecal(&document, "crater", -3.0F, 12.0F, 0, 1.0F));
+    CHECK(!editorPlaceDecal(&document, "crater", 3.0F, 12.0F, 0, 0.0F));
+    CHECK(map->decalCount == 1 && strcmp(map->decalKinds[map->decals[0].kind], "crater") == 0);
+    CHECK(map->decals[0].x == 10 * FIXED_ONE && map->decals[0].scale == FIXED_ONE);
+
+    /* A road dragged as a stroke lays several pieces and undoes as one step. */
+    editorBeginStroke(&document);
+    for (int piece = 0; piece < 5; piece++) {
+        CHECK(editorPlaceDecal(&document, "road", 20.0F + 2.0F * (float)piece, 30.0F, 0, 1.0F));
+    }
+    editorPaintMaterial(&document, 1, 24.0F, 30.0F, 2.0F, 1.0F);
+    editorEndStroke(&document);
+    CHECK(map->decalCount == 6 && map->decalKindCount == 2);
+    CHECK(editorUndo(&document) && map->decalCount == 1 && map->decalKindCount == 1);
+    CHECK(editorRedo(&document) && map->decalCount == 6);
+
+    /* The latest decal near the place is removed, which is the one drawn on top. */
+    CHECK(editorPlaceDecal(&document, "tracks", 10.5F, 12.0F, 100, 2.0F));
+    CHECK(editorRemoveDecalNear(&document, 10.2F, 12.0F, 1.0F));
+    CHECK(map->decalCount == 6 && strcmp(map->decalKinds[map->decals[0].kind], "crater") == 0);
+    CHECK(!editorRemoveDecalNear(&document, 60.0F, 60.0F, 1.0F));
+
+    CHECK(editorPlaceProp(&document, "rock", 5.0F, 5.0F, 16384, 1.5F));
+    CHECK(editorPlaceProp(&document, "wreck", 40.0F, 40.0F, 0, 1.0F));
+    CHECK(!editorPlaceProp(&document, "", 5.0F, 5.0F, 0, 1.0F));
+    CHECK(map->propCount == 2 && map->props[0].angle == 16384);
+    CHECK(editorRemovePropNear(&document, 5.5F, 5.0F, 1.0F) && map->propCount == 1);
+    CHECK(editorUndo(&document) && map->propCount == 2);
+
+    char error[512];
+    CHECK(editorSave(&document, PACKAGE, NULL, error, sizeof error));
+    GameMap loaded;
+    CHECK(mapPackageLoad(PACKAGE, game->definitions, &loaded, error, sizeof error));
+    CHECK(loaded.decalCount == map->decalCount && loaded.propCount == map->propCount);
+    CHECK(strcmp(loaded.propKinds[loaded.props[1].kind], "wreck") == 0);
+    mapRelease(&loaded);
+    editorClose(&document);
+}
+
 /* A stroke whose brushes cross several tiles is one step, and undo gives back the same bytes. */
 static void testUndoRedo(const TestGame* game) {
     EditorDocument document;
@@ -417,6 +463,7 @@ int main(void) {
     testDescription(&game);
     testHistoryLimit(&game);
     testHeights(&game);
+    testLooks(&game);
     testSave(&game);
     free(game.definitions);
     puts("editorTest passed");

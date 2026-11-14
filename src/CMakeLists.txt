@@ -203,7 +203,8 @@ add_library(phantomEditor STATIC
     editor/editorBrush.c
     editor/editorDocument.c
     editor/editorHeights.c
-    editor/editorHistory.c)
+    editor/editorHistory.c
+    editor/editorLooks.c)
 target_link_libraries(phantomEditor PUBLIC phantomData PRIVATE phantomWarnings)
 if(UNIX AND NOT APPLE)
     target_link_libraries(phantomEditor PUBLIC m)

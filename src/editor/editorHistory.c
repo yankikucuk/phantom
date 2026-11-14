@@ -12,6 +12,14 @@ typedef struct EditorDescription {
     MapUnit units[MAP_MAX_START_UNITS];
     uint32_t areaCount;
     MapArea areas[MAP_MAX_AREAS];
+    uint32_t decalKindCount;
+    char decalKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t decalCount;
+    MapLook decals[MAP_MAX_DECALS];
+    uint32_t propKindCount;
+    char propKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t propCount;
+    MapLook props[MAP_MAX_PROPS];
 } EditorDescription;
 
 /* The state of one tile before and after a stroke, packed as tilePack lays it out. */
@@ -276,11 +284,30 @@ static void commitPending(EditorHistory* history) {
     forgetOldest(history);
 }
 
+static void readDescription(const GameMap* map, EditorDescription* description);
+
+/* Keeps the description after a stroke that changed it, or forgets the change when memory runs out.
+ */
+static void finishStrokeDescription(EditorDocument* document, HistoryStep* step) {
+    if (step->before == NULL) {
+        return;
+    }
+    step->after = malloc(sizeof(EditorDescription));
+    if (step->after == NULL) {
+        free(step->before);
+        step->before = NULL;
+        return;
+    }
+    readDescription(&document->map, step->after);
+    step->bytes += 2 * sizeof(EditorDescription);
+}
+
 void editorHistoryEndStroke(EditorDocument* document) {
     EditorHistory* history = document->history;
     HistoryStep* step = &history->pending;
     history->stroking = false;
-    if (step->tileCount == 0) {
+    finishStrokeDescription(document, step);
+    if (step->tileCount == 0 && step->before == NULL) {
         releaseStep(step);
         return;
     }
@@ -299,7 +326,7 @@ void editorHistoryEndStroke(EditorDocument* document) {
         step->bytes += 2 * bytes;
     }
     step->tileCount = kept;
-    if (kept == 0) {
+    if (kept == 0 && step->before == NULL) {
         releaseStep(step);
         return;
     }
@@ -314,6 +341,14 @@ static void readDescription(const GameMap* map, EditorDescription* description) 
     memcpy(description->units, map->units, sizeof description->units);
     description->areaCount = map->areaCount;
     memcpy(description->areas, map->areas, sizeof description->areas);
+    description->decalKindCount = map->decalKindCount;
+    memcpy(description->decalKinds, map->decalKinds, sizeof description->decalKinds);
+    description->decalCount = map->decalCount;
+    memcpy(description->decals, map->decals, sizeof description->decals);
+    description->propKindCount = map->propKindCount;
+    memcpy(description->propKinds, map->propKinds, sizeof description->propKinds);
+    description->propCount = map->propCount;
+    memcpy(description->props, map->props, sizeof description->props);
 }
 
 static void writeDescription(GameMap* map, const EditorDescription* description) {
@@ -324,13 +359,28 @@ static void writeDescription(GameMap* map, const EditorDescription* description)
     memcpy(map->units, description->units, sizeof map->units);
     map->areaCount = description->areaCount;
     memcpy(map->areas, description->areas, sizeof map->areas);
+    map->decalKindCount = description->decalKindCount;
+    memcpy(map->decalKinds, description->decalKinds, sizeof map->decalKinds);
+    map->decalCount = description->decalCount;
+    memcpy(map->decals, description->decals, sizeof map->decals);
+    map->propKindCount = description->propKindCount;
+    memcpy(map->propKinds, description->propKinds, sizeof map->propKinds);
+    map->propCount = description->propCount;
+    memcpy(map->props, description->props, sizeof map->props);
 }
 
 void editorHistoryBeginDescription(EditorDocument* document) {
-    if (document->history->stroking) {
-        editorHistoryEndStroke(document);
-    }
     HistoryStep* step = &document->history->pending;
+    /* A change during a stroke joins the stroke's step, with the description from before it. */
+    if (document->history->stroking) {
+        if (step->before == NULL) {
+            step->before = malloc(sizeof(EditorDescription));
+            if (step->before != NULL) {
+                readDescription(&document->map, step->before);
+            }
+        }
+        return;
+    }
     releaseStep(step);
     step->before = malloc(sizeof(EditorDescription));
     if (step->before != NULL) {
@@ -339,6 +389,9 @@ void editorHistoryBeginDescription(EditorDocument* document) {
 }
 
 void editorHistoryEndDescription(EditorDocument* document) {
+    if (document->history->stroking) {
+        return;
+    }
     HistoryStep* step = &document->history->pending;
     step->after = malloc(sizeof(EditorDescription));
     if (step->before == NULL || step->after == NULL) {

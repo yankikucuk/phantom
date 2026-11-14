@@ -99,6 +99,9 @@ typedef struct Editor {
     /* Flattening brings the ground to the height where the stroke began. */
     float flattenHeight;
     uint64_t lastDab;
+    /* Where the last piece of the road being dragged ends. */
+    float roadEndX;
+    float roadEndY;
     float lastDabX;
     float lastDabY;
     bool drawingArea;
@@ -497,6 +500,70 @@ static void useBrush(Editor* editor, bool overMap, float x, float y) {
     }
 }
 
+/* Returns a fraction of a whole turn as the steps of an angle. */
+static uint16_t angleOfDegrees(float degrees) {
+    return (uint16_t)((uint32_t)lroundf(degrees / 360.0F * 65536.0F) & 0xFFFFU);
+}
+
+/* Lays one decal of the chosen kind, saying so when it cannot be laid. */
+static void layDecal(Editor* editor, float x, float y, uint16_t angle) {
+    const EditorTools* tools = &editor->tools;
+    const char* kind = editor->document.set.decals[tools->decal].name;
+    if (!editorPlaceDecal(&editor->document, kind, x, y, angle, tools->decalScale)) {
+        editorToolsSay(&editor->tools, "The decal cannot be laid there");
+    }
+}
+
+/*
+ * Lays the pieces of a road along the way of the dragged mouse: each time
+ * the mouse is a piece's length from where the last piece ended, the next
+ * piece is laid between them, turned along the way, so the pieces join.
+ */
+static void layRoad(Editor* editor, float x, float y) {
+    const TerrainDecal* kind = &editor->document.set.decals[editor->tools.decal];
+    float spacing = (float)kind->length / (float)FIXED_ONE * editor->tools.decalScale * 0.9F;
+    float apartX = x - editor->roadEndX;
+    float apartY = y - editor->roadEndY;
+    float distance = hypotf(apartX, apartY);
+    while (distance >= spacing) {
+        float stepX = apartX / distance * spacing;
+        float stepY = apartY / distance * spacing;
+        uint16_t angle = angleOfDegrees(atan2f(stepY, stepX) * 180.0F / 3.14159265F + 360.0F);
+        layDecal(editor, editor->roadEndX + stepX / 2.0F, editor->roadEndY + stepY / 2.0F, angle);
+        editor->roadEndX += stepX;
+        editor->roadEndY += stepY;
+        apartX = x - editor->roadEndX;
+        apartY = y - editor->roadEndY;
+        distance = hypotf(apartX, apartY);
+    }
+}
+
+static void useDecalTool(Editor* editor, bool overMap, float x, float y) {
+    const PlatformInput* input = &editor->input;
+    if (editor->document.set.decalCount == 0) {
+        return;
+    }
+    if (overMap && input->rightPressed &&
+        !editorRemoveDecalNear(&editor->document, x, y, REMOVE_REACH * editor->tools.decalScale)) {
+        editorToolsSay(&editor->tools, "There is no decal to remove there");
+    }
+    if (!editor->tools.decalRoad) {
+        if (overMap && input->leftPressed) {
+            layDecal(editor, x, y, angleOfDegrees(editor->tools.decalDegrees));
+        }
+        return;
+    }
+    if (overMap && input->leftPressed) {
+        /* The road is one stroke, so the whole of it undoes at once. */
+        editorBeginStroke(&editor->document);
+        editor->stroking = true;
+        editor->roadEndX = x;
+        editor->roadEndY = y;
+    } else if (overMap && editor->stroking && input->leftDown) {
+        layRoad(editor, x, y);
+    }
+}
+
 static void useUnitTool(Editor* editor, float x, float y) {
     const EditorTools* tools = &editor->tools;
     if (editor->input.leftPressed) {
@@ -549,7 +616,14 @@ static void useAreaTool(Editor* editor, bool overMap, float x, float y) {
     }
 }
 
-/* Moves the view with the arrows and with the middle button, or the right one outside units. */
+/* Tells whether the tool removes things with the right button, which then does not move the view.
+ */
+static bool removesWithRightButton(EditorTool tool) {
+    return tool == EDITOR_TOOL_UNIT || tool == EDITOR_TOOL_DECAL;
+}
+
+/* Moves the view with the arrows and the middle button, and the right one where it removes nothing.
+ */
 static void moveView(Editor* editor, float seconds) {
     const PlatformInput* input = &editor->input;
     float stepX = 0.0F;
@@ -560,7 +634,7 @@ static void moveView(Editor* editor, float seconds) {
     }
     cameraScroll(&editor->camera, stepX * SCROLL_SPEED * seconds, stepY * SCROLL_SPEED * seconds);
     bool dragging =
-        input->middleDown || (input->rightDown && editor->tools.tool != EDITOR_TOOL_UNIT);
+        input->middleDown || (input->rightDown && !removesWithRightButton(editor->tools.tool));
     if (dragging) {
         cameraScroll(&editor->camera, editor->lastMouseX - input->mouseX,
                      editor->lastMouseY - input->mouseY);
@@ -605,6 +679,8 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
         useUnitTool(editor, x, y);
     } else if (tool == EDITOR_TOOL_AREA) {
         useAreaTool(editor, overMap, x, y);
+    } else if (tool == EDITOR_TOOL_DECAL) {
+        useDecalTool(editor, overMap, x, y);
     }
     if (editor->stroking && (input->leftReleased || !input->leftDown)) {
         editorEndStroke(&editor->document);

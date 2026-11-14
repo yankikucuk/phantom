@@ -89,8 +89,10 @@ bool editorSave(EditorDocument* document, const char* path, const char* missionT
 void editorBeginStroke(EditorDocument* document);
 
 /*
- * Ends the stroke; a stroke that changed nothing leaves no step. Undo, redo
- * and changes to the description end an open stroke themselves.
+ * Ends the stroke; a stroke that changed nothing leaves no step. Changes to
+ * the description during a stroke, such as the pieces of a road laid while
+ * the mouse is dragged, join the stroke's step. Undo and redo end an open
+ * stroke themselves.
  */
 void editorEndStroke(EditorDocument* document);
 
@@ -177,6 +179,33 @@ bool editorAddPlayer(EditorDocument* document, const char* name, uint8_t red, ui
  * player. It returns false when the map has only one.
  */
 bool editorRemoveLastPlayer(EditorDocument* document);
+
+/*
+ * Lays a decal of the terrain set's kind on the ground, over the decals
+ * laid before it, with its length turned by the angle in steps of a whole
+ * turn of 65536 and its size multiplied by the scale. It returns false when
+ * the terrain set has no such decal, the place lies outside the map, the
+ * scale is not positive, or the map is full.
+ */
+bool editorPlaceDecal(EditorDocument* document, const char* kind, float x, float y, uint16_t angle,
+                      float scale);
+
+/*
+ * Places a prop of the named kind with its front turned by the facing and
+ * its size multiplied by the scale. The editor offers the kinds of the
+ * game's props, and the renderer skips a kind the game lacks. It returns
+ * false when the name is empty, the place lies outside the map, the scale
+ * is not positive, or the map is full.
+ */
+bool editorPlaceProp(EditorDocument* document, const char* kind, float x, float y, uint16_t facing,
+                     float scale);
+
+/* Removes the decal laid last whose middle lies within the reach. It returns false when there is
+ * none. */
+bool editorRemoveDecalNear(EditorDocument* document, float x, float y, float reach);
+
+/* Removes the prop nearest to the place within the reach. It returns false when there is none. */
+bool editorRemovePropNear(EditorDocument* document, float x, float y, float reach);
 
 /* Undoes the last step. It returns false when there is nothing to undo. */
 bool editorUndo(EditorDocument* document);

@@ -32,7 +32,10 @@ void editorHistoryTouchCell(EditorDocument* document, uint32_t x, uint32_t y);
  */
 void editorHistoryTouchCorner(EditorDocument* document, uint32_t x, uint32_t y);
 
-/* Must be called before the description of the map changes, which then becomes a step. */
+/*
+ * Must be called before the description of the map changes, which then
+ * becomes a step; during a stroke the change joins the stroke's step.
+ */
 void editorHistoryBeginDescription(EditorDocument* document);
 
 /* Must be called after the description changed, which ends the step. */

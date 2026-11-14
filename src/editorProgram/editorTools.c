@@ -40,10 +40,13 @@ enum {
     WIDGET_NEW_WIDTH,
     WIDGET_NEW_HEIGHT,
     WIDGET_SHOW_CLASSES,
+    WIDGET_DECAL_ANGLE,
+    WIDGET_DECAL_SCALE,
+    WIDGET_DECAL_ROAD,
 };
 
 static const char* const TOOL_NAMES[EDITOR_TOOL_COUNT] = {
-    "Paint", "Class", "Resource", "Height", "Units", "Areas", "Map",
+    "Paint", "Class", "Resource", "Height", "Decals", "Units", "Areas", "Map",
 };
 
 static const char* const HEIGHT_MODE_NAMES[EDITOR_HEIGHT_MODE_COUNT] = {
@@ -68,6 +71,7 @@ void editorToolsCreate(EditorTools* tools) {
         .strength = 0.5F,
         .amount = 500.0F,
         .facingDegrees = 0.0F,
+        .decalScale = 1.0F,
     };
     snprintf(tools->newWidth, sizeof tools->newWidth, "64");
     snprintf(tools->newHeight, sizeof tools->newHeight, "64");
@@ -226,6 +230,24 @@ static void heightTool(EditorTools* tools, WidgetContext* widgets, Layout* layou
     slider(widgets, layout, WIDGET_STRENGTH, "Strength", &tools->strength, 0.05F, 1.0F);
 }
 
+static void decalTool(EditorTools* tools, WidgetContext* widgets, Layout* layout,
+                      const EditorDocument* document) {
+    const char* labels[TERRAIN_SET_MAX_DECALS];
+    uint32_t count = document->set.decalCount;
+    for (uint32_t index = 0; index < count; index++) {
+        labels[index] = document->set.decals[index].name;
+    }
+    addHeading(widgets, layout, count > 0 ? "Decal" : "The terrain set has no decals");
+    tools->decal =
+        (uint32_t)chooseFrom(tools, widgets, layout, 3, labels, count, (int32_t)tools->decal, 5);
+    slider(widgets, layout, WIDGET_DECAL_ANGLE, "Angle", &tools->decalDegrees, 0.0F, 359.0F);
+    slider(widgets, layout, WIDGET_DECAL_SCALE, "Scale", &tools->decalScale, 0.25F, 4.0F);
+    if (widgetButton(widgets, WIDGET_DECAL_ROAD, takeRow(layout, ROW_HEIGHT),
+                     "Lay a road by dragging", tools->decalRoad)) {
+        tools->decalRoad = !tools->decalRoad;
+    }
+}
+
 static void unitTool(EditorTools* tools, WidgetContext* widgets, Layout* layout,
                      const EditorDocument* document) {
     const char* labels[MAX_LABELS];
@@ -374,6 +396,9 @@ EditorCommand editorToolsUpdate(EditorTools* tools, WidgetContext* widgets,
         break;
     case EDITOR_TOOL_HEIGHT:
         heightTool(tools, widgets, &layout);
+        break;
+    case EDITOR_TOOL_DECAL:
+        decalTool(tools, widgets, &layout, document);
         break;
     case EDITOR_TOOL_UNIT:
         unitTool(tools, widgets, &layout, document);
