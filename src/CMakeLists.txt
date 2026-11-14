@@ -72,11 +72,12 @@ add_library(phantomData STATIC
     data/economyDefinitions.c
     data/loader.c
     data/mapLoader.c
+    data/mapPackage.c
     data/settings.c
     data/spriteIndex.c
     data/terrainSet.c
     data/terrainWeights.c)
-target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE phantomWarnings)
+target_link_libraries(phantomData PUBLIC phantomScript phantomSimulation PRIVATE miniz phantomWarnings)
 
 # Replay files, which record the start of a game and its commands.
 add_library(phantomReplay STATIC

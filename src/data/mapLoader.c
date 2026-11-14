@@ -3,6 +3,8 @@
 #include "core/stateHash.h"
 #include "data/definitionsLoader.h"
 #include "data/loader.h"
+#include "data/mapDescription.h"
+#include "data/mapPackage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -185,20 +187,35 @@ static bool readResourceRow(Loader* loader, const GameDefinitions* definitions, 
 }
 
 /* Lists the cells that hold resources, in rising order. */
-static bool listFields(Loader* loader, GameMap* map) {
+bool mapListFields(GameMap* map) {
     uint32_t cellCount = map->width * map->height;
+    uint32_t count = 0;
     for (uint32_t cell = 0; cell < cellCount; cell++) {
-        map->fieldCount += map->resourceAmounts[cell] > 0;
+        count += map->resourceAmounts[cell] > 0;
     }
-    map->fieldCells = malloc(sizeof(uint32_t) * (map->fieldCount > 0 ? map->fieldCount : 1));
-    if (map->fieldCells == NULL) {
-        return loaderFail(loader, "map: the fields do not fit in memory");
+    uint32_t* cells = malloc(sizeof(uint32_t) * (count > 0 ? count : 1));
+    if (cells == NULL) {
+        return false;
     }
     uint32_t field = 0;
-    for (uint32_t cell = 0; cell < cellCount && field < map->fieldCount; cell++) {
+    for (uint32_t cell = 0; cell < cellCount && field < count; cell++) {
         if (map->resourceAmounts[cell] > 0) {
-            map->fieldCells[field++] = cell;
+            cells[field++] = cell;
         }
+    }
+    free(map->fieldCells);
+    map->fieldCells = cells;
+    map->fieldCount = count;
+    return true;
+}
+
+static bool listFields(Loader* loader, GameMap* map) {
+    if (!mapListFields(map)) {
+        return loaderFail(loader, "map: the fields do not fit in memory");
+    }
+    if (map->fieldCount > MAP_MAX_RESOURCE_CELLS) {
+        return loaderFail(loader, "map: at most %d cells may hold resources",
+                          MAP_MAX_RESOURCE_CELLS);
     }
     return true;
 }
@@ -258,9 +275,15 @@ static bool readTerrain(Loader* loader, const GameDefinitions* definitions, Game
     return valid;
 }
 
-/* Converts degrees, counted from east toward north, into an angle. */
+/*
+ * Converts degrees, counted from east toward north, into an angle, rounded
+ * to the nearest step, so the degrees that the map editor writes for an
+ * angle come back as the same angle.
+ */
 static Angle angleFromDegrees(Fixed degrees) {
-    int64_t steps = (int64_t)degrees * STEPS_PER_TURN / DEGREES_PER_TURN / FIXED_ONE;
+    int64_t scaled = (int64_t)degrees * STEPS_PER_TURN;
+    int64_t divisor = (int64_t)DEGREES_PER_TURN * FIXED_ONE;
+    int64_t steps = (scaled + (scaled >= 0 ? divisor / 2 : -divisor / 2)) / divisor;
     return (Angle)(uint16_t)(steps % STEPS_PER_TURN + STEPS_PER_TURN);
 }
 
@@ -339,31 +362,104 @@ static bool readWeightsPerCell(Loader* loader, GameMap* map) {
     return true;
 }
 
-static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
-    int64_t width = 0;
-    int64_t height = 0;
-    if (!loaderOpenGlobal(loader, "map")) {
+/* The whole numbers of an area, in the order of MapArea. */
+static const char* const AREA_KEYS[4] = {"x", "y", "width", "height"};
+
+static bool readArea(Loader* loader, const GameMap* map, const char* place, MapArea* area) {
+    int64_t values[4] = {0};
+    *area = (MapArea){0};
+    bool valid = loaderText(loader, place, "name", area->name, sizeof area->name);
+    for (uint32_t key = 0; key < 4 && valid; key++) {
+        valid = loaderInteger(loader, place, AREA_KEYS[key], key < 2 ? 0 : 1, MAP_MAX_EDGE,
+                              &values[key]);
+    }
+    if (!valid) {
         return false;
     }
+    if (values[0] + values[2] > map->width || values[1] + values[3] > map->height) {
+        return loaderFail(loader, "%s: the area does not fit inside the map", place);
+    }
+    area->x = (int32_t)values[0];
+    area->y = (int32_t)values[1];
+    area->width = (int32_t)values[2];
+    area->height = (int32_t)values[3];
+    return true;
+}
+
+/* Reads the optional named areas, whose names must differ. */
+static bool readAreas(Loader* loader, GameMap* map) {
+    if (!scriptHasField(loader->script, "areas")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "map", "areas")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count <= MAP_MAX_AREAS ||
+                 loaderFail(loader, "map: areas must list at most %d areas", MAP_MAX_AREAS);
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char place[PLACE_CAPACITY];
+        snprintf(place, sizeof place, "map area %u", position);
+        valid = scriptOpenElement(loader->script, position) ||
+                loaderFail(loader, "%s must be a table", place);
+        if (!valid) {
+            break;
+        }
+        valid = readArea(loader, map, place, &map->areas[position - 1]);
+        scriptClose(loader->script);
+        for (uint32_t earlier = 0; valid && earlier + 1 < position; earlier++) {
+            if (strcmp(map->areas[earlier].name, map->areas[position - 1].name) == 0) {
+                valid = loaderFail(loader, "%s: another area has the name %s", place,
+                                   map->areas[earlier].name);
+            }
+        }
+    }
+    map->areaCount = valid ? count : 0;
+    scriptClose(loader->script);
+    return valid;
+}
+
+bool mapCreateEmpty(GameMap* map, uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0 || width > MAP_MAX_EDGE || height > MAP_MAX_EDGE) {
+        return false;
+    }
+    map->width = width;
+    map->height = height;
+    map->terrain = calloc((size_t)width * (size_t)height, 1);
+    map->cornerHeights = calloc(((size_t)width + 1) * ((size_t)height + 1), sizeof(Fixed));
+    map->resourceTypes = calloc((size_t)width * (size_t)height, 1);
+    map->resourceAmounts = calloc((size_t)width * (size_t)height, sizeof(uint16_t));
+    bool created = map->terrain != NULL && map->cornerHeights != NULL &&
+                   map->resourceTypes != NULL && map->resourceAmounts != NULL && mapListFields(map);
+    if (!created) {
+        mapRelease(map);
+    }
+    return created;
+}
+
+bool mapReadDescription(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    int64_t width = 0;
+    int64_t height = 0;
     bool valid = loaderText(loader, "map", "title", map->title, sizeof map->title) &&
                  loaderInteger(loader, "map", "width", 1, MAP_MAX_EDGE, &width) &&
                  loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height) &&
                  loaderText(loader, "map", "terrainSet", map->terrainSet, sizeof map->terrainSet) &&
                  readWeightsPerCell(loader, map);
-    if (valid) {
-        map->width = (uint32_t)width;
-        map->height = (uint32_t)height;
-        map->terrain = calloc((size_t)width * (size_t)height, 1);
-        map->cornerHeights = calloc(((size_t)width + 1) * ((size_t)height + 1), sizeof(Fixed));
-        map->resourceTypes = calloc((size_t)width * (size_t)height, 1);
-        map->resourceAmounts = calloc((size_t)width * (size_t)height, sizeof(uint16_t));
-        valid = (map->terrain != NULL && map->cornerHeights != NULL && map->resourceTypes != NULL &&
-                 map->resourceAmounts != NULL) ||
-                loaderFail(loader, "map: the cells do not fit in memory");
+    if (valid && !mapCreateEmpty(map, (uint32_t)width, (uint32_t)height)) {
+        valid = loaderFail(loader, "map: the cells do not fit in memory");
     }
-    valid = valid && readPlayers(loader, map) && readTerrain(loader, definitions, map) &&
-            readResources(loader, definitions, map) && listFields(loader, map) &&
-            readUnits(loader, definitions, map);
+    return valid && readPlayers(loader, map) && readUnits(loader, definitions, map) &&
+           readAreas(loader, map);
+}
+
+/* Reads a map folder's map.lua, whose cell and resource layers are text rows. */
+static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    if (!loaderOpenGlobal(loader, "map")) {
+        return false;
+    }
+    bool valid = mapReadDescription(loader, definitions, map) &&
+                 readTerrain(loader, definitions, map) && readResources(loader, definitions, map) &&
+                 listFields(loader, map);
     scriptClose(loader->script);
     return valid;
 }
@@ -371,6 +467,11 @@ static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap*
 bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
              GameMap* map, char* error, size_t errorCapacity) {
     *map = (GameMap){0};
+    char packagePath[PATH_CAPACITY];
+    snprintf(packagePath, sizeof packagePath, "%s/maps/%s.phx", gameFolder, mapName);
+    if (mapPackageExists(packagePath)) {
+        return mapPackageLoad(packagePath, definitions, map, error, errorCapacity);
+    }
     char folder[PATH_CAPACITY];
     snprintf(folder, sizeof folder, "%s/maps/%s", gameFolder, mapName);
     Loader loader;
@@ -383,7 +484,42 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
     return loaded;
 }
 
+/* Reads a whole text file into memory that the caller frees, or returns NULL. */
+static char* readTextFile(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    long length = -1;
+    if (fseek(file, 0, SEEK_END) == 0) {
+        length = ftell(file);
+    }
+    char* text = NULL;
+    if (length >= 0 && fseek(file, 0, SEEK_SET) == 0) {
+        text = calloc((size_t)length + 1, 1);
+    }
+    if (text != NULL && fread(text, 1, (size_t)length, file) != (size_t)length) {
+        free(text);
+        text = NULL;
+    }
+    fclose(file);
+    return text;
+}
+
+char* mapReadFile(const char* gameFolder, const char* mapName, const char* fileName) {
+    char path[PATH_CAPACITY];
+    snprintf(path, sizeof path, "%s/maps/%s.phx", gameFolder, mapName);
+    if (mapPackageExists(path)) {
+        return mapPackageReadFile(path, fileName);
+    }
+    snprintf(path, sizeof path, "%s/maps/%s/%s", gameFolder, mapName, fileName);
+    return readTextFile(path);
+}
+
 void mapRelease(GameMap* map) {
+    free(map->weights);
+    map->weights = NULL;
+    map->weightLayers = 0;
     free(map->terrain);
     free(map->cornerHeights);
     free(map->resourceTypes);

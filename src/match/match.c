@@ -56,9 +56,9 @@ static bool createMission(Match* match, const char* gameFolder, const char* mapN
                           uint64_t seed) {
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
-    char* source = readText(path);
+    char* source = mapReadFile(gameFolder, mapName, "mission.lua");
     if (source == NULL) {
-        snprintf(match->error, sizeof match->error, "%s cannot be read", path);
+        snprintf(match->error, sizeof match->error, "the map %s has no mission.lua", mapName);
         return false;
     }
     StateHash hash = stateHashBegin();

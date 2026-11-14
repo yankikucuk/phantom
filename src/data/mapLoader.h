@@ -9,11 +9,14 @@
 #include <stdint.h>
 
 /*
- * A map as it is loaded from maps/<name>/map.lua inside a game folder. The
- * file gives the title, the players, the terrain set and the resolution of
- * its material weights, the cell layer, the resources in the cells and the
- * units on the map at the start. The cell layer and the heights will move into terrain.bin, as the
- * terrain decision describes, once the map editor exists.
+ * A map of a game folder, loaded either from the package maps/<name>.phx,
+ * which the map editor writes, or, during development, from the folder
+ * maps/<name>/ with a map.lua whose cell and resource layers are written as
+ * text rows. Both give the title, the players, the terrain set and the
+ * resolution of its material weights, the units on the map at the start,
+ * the named areas that missions use, and the cells with their terrain
+ * classes, resources and heights. A package also holds the material
+ * weights that the editor painted; mapPackage.c describes it.
  */
 
 enum {
@@ -24,7 +27,18 @@ enum {
     /* A map holds resources in at most this many cells, and a cell at most this many units. */
     MAP_MAX_RESOURCE_CELLS = 16384,
     MAP_MAX_CELL_RESOURCES = 65535,
+    /* A map names at most this many areas for its mission. */
+    MAP_MAX_AREAS = 64,
 };
+
+/* A named rectangle of cells, which a mission finds by its name. */
+typedef struct MapArea {
+    char name[MAP_NAME_CAPACITY];
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} MapArea;
 
 /* A player slot describes one player of the map, and only the renderer uses its colour. */
 typedef struct MapPlayer {
@@ -74,6 +88,15 @@ typedef struct GameMap {
     MapPlayer players[MAP_MAX_PLAYERS];
     uint32_t unitCount;
     MapUnit units[MAP_MAX_START_UNITS];
+    uint32_t areaCount;
+    MapArea areas[MAP_MAX_AREAS];
+    /*
+     * The painted material weights, laid out as terrainWeights.h describes
+     * with weightLayers layers of four materials, or NULL when the map has
+     * none and the weights are generated from the cells.
+     */
+    uint8_t* weights;
+    uint32_t weightLayers;
 } GameMap;
 
 /*
@@ -84,6 +107,23 @@ typedef struct GameMap {
  */
 bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
              GameMap* map, char* error, size_t errorCapacity);
+
+/*
+ * Creates an empty map of the given size, every cell of terrain class zero
+ * and without resources, units or areas, as the map editor starts a new
+ * map. It returns false when memory runs out.
+ */
+bool mapCreateEmpty(GameMap* map, uint32_t width, uint32_t height);
+
+/* Rebuilds the list of field cells from the resource amounts, after the cells changed. */
+bool mapListFields(GameMap* map);
+
+/*
+ * Reads a text file of the map, such as its mission.lua, from its package
+ * or its folder. It returns the text, which the caller frees, or NULL when
+ * the map has no such file.
+ */
+char* mapReadFile(const char* gameFolder, const char* mapName, const char* fileName);
 
 /* Frees the arrays of a loaded map. */
 void mapRelease(GameMap* map);

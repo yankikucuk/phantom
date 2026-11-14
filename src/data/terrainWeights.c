@@ -1,6 +1,7 @@
 #include "data/terrainWeights.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     MATERIALS_PER_LAYER = 4,
@@ -57,6 +58,27 @@ static void sumAlongColumns(TerrainWeights* weights, const uint8_t* counts, uint
                 (uint8_t)((total * FULL_WEIGHT + boxSize / 2) / boxSize);
         }
     }
+}
+
+bool terrainWeightsOfMap(const GameMap* map, const TerrainSet* set, TerrainWeights* weights) {
+    uint32_t layerCount = (set->materialCount + MATERIALS_PER_LAYER - 1) / MATERIALS_PER_LAYER;
+    if (map->weights == NULL || map->weightLayers != layerCount) {
+        return terrainWeightsGenerate(map, set, weights);
+    }
+    uint32_t perCell = map->weightsPerCell;
+    *weights = (TerrainWeights){
+        .weightsPerCell = perCell,
+        .width = map->width * perCell,
+        .height = map->height * perCell,
+        .layerCount = layerCount,
+    };
+    size_t size = (size_t)weights->width * weights->height * MATERIALS_PER_LAYER * layerCount;
+    weights->bytes = malloc(size);
+    if (weights->bytes == NULL) {
+        return false;
+    }
+    memcpy(weights->bytes, map->weights, size);
+    return true;
 }
 
 bool terrainWeightsGenerate(const GameMap* map, const TerrainSet* set, TerrainWeights* weights) {

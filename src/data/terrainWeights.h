@@ -35,5 +35,12 @@ typedef struct TerrainWeights {
  */
 bool terrainWeightsGenerate(const GameMap* map, const TerrainSet* set, TerrainWeights* weights);
 
+/*
+ * Takes the weights that the map editor painted into the map, or generates
+ * them from the cells when the map has none or they belong to a terrain set
+ * with another number of materials. It returns false when memory runs out.
+ */
+bool terrainWeightsOfMap(const GameMap* map, const TerrainSet* set, TerrainWeights* weights);
+
 /* Frees the bytes of the weights. */
 void terrainWeightsRelease(TerrainWeights* weights);

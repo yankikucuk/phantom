@@ -34,6 +34,9 @@ void loaderEnd(Loader* loader);
 /* Runs the file at folder/file in the loading state. */
 bool loaderRun(Loader* loader, const char* folder, const char* file);
 
+/* Runs Lua source text under the chunk name, such as a file read from a package. */
+bool loaderRunText(Loader* loader, const char* chunkName, const char* text);
+
 /* Writes a formatted error message and returns false. */
 bool loaderFail(Loader* loader, const char* format, ...);
 

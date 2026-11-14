@@ -165,7 +165,7 @@ static bool uploadTerrain(Renderer* renderer, const GameMap* map, const TerrainS
     TerrainWeights weights = {0};
     float* heights = convertHeights(map);
     bool ready = heights != NULL && loadMaterialImages(set, gameFolder, images) &&
-                 terrainWeightsGenerate(map, set, &weights);
+                 terrainWeightsOfMap(map, set, &weights);
     if (ready) {
         GraphicsTerrainInfo info = {
             .width = map->width,

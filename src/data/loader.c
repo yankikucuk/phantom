@@ -50,6 +50,13 @@ bool loaderRun(Loader* loader, const char* folder, const char* file) {
     return true;
 }
 
+bool loaderRunText(Loader* loader, const char* chunkName, const char* text) {
+    if (!scriptRunText(loader->script, chunkName, text)) {
+        return loaderFail(loader, "%s", scriptError(loader->script));
+    }
+    return true;
+}
+
 bool loaderOpenTable(Loader* loader, const char* place, const char* key) {
     if (!scriptOpenField(loader->script, key)) {
         return loaderFail(loader, "%s: %s must be a table", place, key);
