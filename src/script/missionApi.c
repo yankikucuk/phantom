@@ -31,6 +31,9 @@
  *   mission.playSound(path, x, y)         plays a sound file of the game folder at the
  *                                         cell, or everywhere without a cell
  *   mission.playMusic(name)               plays the piece of audio.lua's music of the name
+ *   mission.playVideo(name)               plays videos/name.webm as a cut-scene, which
+ *                                         holds the game until it ends or is skipped
+ *   mission.showVideoPanel(name)          plays videos/name.webm in a frame over the map
  *
  *   world.unitsInArea(x, y, width, height, player)
  *                                         the units in the area, of one player if given
@@ -366,6 +369,33 @@ static int missionPlaySound(lua_State* state) {
     return 0;
 }
 
+/* Reads the name of a video, which may only hold letters and digits, so it stays in its folder. */
+static const char* checkVideoName(lua_State* state, int argument) {
+    const char* name = checkName(state, argument);
+    for (const char* letter = name; *letter != '\0'; letter++) {
+        bool plain = (*letter >= 'a' && *letter <= 'z') || (*letter >= 'A' && *letter <= 'Z') ||
+                     (*letter >= '0' && *letter <= '9');
+        luaL_argcheck(state, plain, argument, "a video's name may only hold letters and digits");
+    }
+    return name;
+}
+
+static int missionPlayVideo(lua_State* state) {
+    Mission* mission = missionOf(state);
+    missionCopyText(mission->status.cutscene, sizeof mission->status.cutscene,
+                    checkVideoName(state, 1));
+    mission->status.cutsceneTick = mission->world->tick;
+    return 0;
+}
+
+static int missionShowVideoPanel(lua_State* state) {
+    Mission* mission = missionOf(state);
+    missionCopyText(mission->status.panelVideo, sizeof mission->status.panelVideo,
+                    checkVideoName(state, 1));
+    mission->status.panelVideoTick = mission->world->tick;
+    return 0;
+}
+
 static int missionPlayMusic(lua_State* state) {
     Mission* mission = missionOf(state);
     missionCopyText(mission->status.music, sizeof mission->status.music, checkName(state, 1));
@@ -609,6 +639,8 @@ static const luaL_Reg MISSION_FUNCTIONS[] = {
     {"lose", missionLose},
     {"playSound", missionPlaySound},
     {"playMusic", missionPlayMusic},
+    {"playVideo", missionPlayVideo},
+    {"showVideoPanel", missionShowVideoPanel},
     {NULL, NULL},
 };
 

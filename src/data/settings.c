@@ -14,7 +14,7 @@ static const char* const VOLUME_NAMES[SETTINGS_VOLUME_COUNT] = {
 };
 
 GameSettings settingsDefaults(void) {
-    return (GameSettings){{80, 60, 100, 100, 100}};
+    return (GameSettings){{80, 60, 100, 100, 100}, "en"};
 }
 
 bool settingsWrite(const char* folder, const GameSettings* settings) {
@@ -24,8 +24,11 @@ bool settingsWrite(const char* folder, const GameSettings* settings) {
     if (file == NULL) {
         return false;
     }
-    fprintf(file, "-- The player's settings. Volumes are whole percents from 0 to 100.\n"
-                  "settings = {\n    volume = {\n");
+    fprintf(file,
+            "-- The player's settings. Volumes are whole percents from 0 to 100, and the\n"
+            "-- language chooses the subtitles of videos.\n"
+            "settings = {\n    language = \"%s\",\n    volume = {\n",
+            settings->language);
     for (uint32_t volume = 0; volume < SETTINGS_VOLUME_COUNT; volume++) {
         fprintf(file, "        %s = %u,\n", VOLUME_NAMES[volume], settings->volumes[volume]);
     }
@@ -54,6 +57,27 @@ static bool readVolumes(Loader* loader, GameSettings* settings) {
     return valid;
 }
 
+/* Reads the language, a short code of letters, keeping the default when it is missing. */
+static bool readLanguage(Loader* loader, GameSettings* settings) {
+    if (!scriptHasField(loader->script, "language")) {
+        return true;
+    }
+    char language[SETTINGS_LANGUAGE_CAPACITY];
+    if (!loaderText(loader, "settings", "language", language, sizeof language)) {
+        return false;
+    }
+    for (const char* letter = language; *letter != '\0'; letter++) {
+        if (*letter < 'a' || *letter > 'z') {
+            return loaderFail(loader, "settings: language must be a short code of small letters");
+        }
+    }
+    if (language[0] == '\0') {
+        return loaderFail(loader, "settings: language must not be empty");
+    }
+    snprintf(settings->language, sizeof settings->language, "%s", language);
+    return true;
+}
+
 bool settingsLoad(const char* folder, GameSettings* settings, char* error, size_t errorCapacity) {
     *settings = settingsDefaults();
     char path[PATH_CAPACITY];
@@ -79,7 +103,8 @@ bool settingsLoad(const char* folder, GameSettings* settings, char* error, size_
         trimmed[length - 1] = '\0';
     }
     bool valid = loaderRun(&loader, trimmed, "settings.lua") &&
-                 loaderOpenGlobal(&loader, "settings") && readVolumes(&loader, settings);
+                 loaderOpenGlobal(&loader, "settings") && readLanguage(&loader, settings) &&
+                 readVolumes(&loader, settings);
     loaderEnd(&loader);
     if (!valid) {
         *settings = settingsDefaults();

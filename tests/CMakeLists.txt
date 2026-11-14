@@ -72,6 +72,7 @@ if(UNIX)
     target_link_libraries(audioTest PRIVATE m)
     target_link_libraries(gameAudioTest PRIVATE m)
     target_link_libraries(videoRenderTest PRIVATE m)
+    target_link_libraries(interfaceTest PRIVATE m)
     target_link_libraries(angleTest PRIVATE m)
     target_link_libraries(cameraTest PRIVATE m)
 endif()
@@ -135,6 +136,12 @@ foreach(viewName IN ITEMS Front Isometric)
         PASS_REGULAR_EXPRESSION "frame saved to"
         SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
 endforeach()
+
+# A headless run plays the test video before the game, decoding every picture.
+add_test(NAME headlessVideo
+    COMMAND phantom --headless --video games/proving/videos/tourSmall.webm --ticks 30
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessVideo PROPERTIES PASS_REGULAR_EXPRESSION "video: 540 pictures")
 
 # A headless run plays the test mission for ten seconds and reports that its
 # outcome is still open.

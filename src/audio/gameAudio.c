@@ -52,6 +52,8 @@ struct GameAudio {
     LoadedChoice game[GAME_SOUND_COUNT];
     Mixer mixer;
     AudioOutput* output;
+    /* The music's volume while a stream hushes it, or a negative number when none does. */
+    float hushedMusicVolume;
 };
 
 static bool fileExists(const char* path) {
@@ -144,6 +146,7 @@ GameAudio* gameAudioCreate(const char* gameFolder, const AudioDefinitions* defin
     }
     snprintf(audio->gameFolder, sizeof audio->gameFolder, "%s", gameFolder);
     audio->localPlayer = localPlayer;
+    audio->hushedMusicVolume = -1.0F;
     audio->definitions = *definitions;
     mixerCreate(&audio->mixer);
     if (!loadEverything(audio, error, errorCapacity)) {
@@ -311,6 +314,23 @@ bool gameAudioPlayMusic(GameAudio* audio, const char* name) {
         return true;
     }
     return false;
+}
+
+void gameAudioPlayStream(GameAudio* audio, MixerStream stream, bool hushMusic) {
+    gameAudioStopStream(audio);
+    if (hushMusic) {
+        audio->hushedMusicVolume = audio->mixer.volumes[SOUND_MUSIC];
+        audio->mixer.volumes[SOUND_MUSIC] = 0.0F;
+    }
+    mixerSetStream(&audio->mixer, stream);
+}
+
+void gameAudioStopStream(GameAudio* audio) {
+    mixerSetStream(&audio->mixer, (MixerStream){0});
+    if (audio->hushedMusicVolume >= 0.0F) {
+        audio->mixer.volumes[SOUND_MUSIC] = audio->hushedMusicVolume;
+        audio->hushedMusicVolume = -1.0F;
+    }
 }
 
 void gameAudioListen(GameAudio* audio, const Listener* listener) {

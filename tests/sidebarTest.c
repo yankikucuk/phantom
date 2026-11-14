@@ -72,14 +72,12 @@ static bool openStage(Stage* stage, const Match* match, ViewProjection projectio
                                      PHANTOM_GAME_FOLDER);
     CHECK(stage->renderer != NULL);
     stage->view = (InterfaceView){
-        &match->definitions,
-        &match->map,
-        snapshot,
-        NULL,
-        (float)(width + SIDEBAR_WIDTH),
-        (float)height,
-        rendererFonts(stage->renderer),
-        NULL,
+        .definitions = &match->definitions,
+        .map = &match->map,
+        .snapshot = snapshot,
+        .windowWidth = (float)(width + SIDEBAR_WIDTH),
+        .windowHeight = (float)height,
+        .fonts = rendererFonts(stage->renderer),
     };
     return true;
 }

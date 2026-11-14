@@ -91,4 +91,14 @@ typedef struct MissionStatus {
     uint32_t soundTick;
     uint32_t soundCount;
     MissionSound sounds[MISSION_MAX_SOUNDS];
+    /*
+     * The video asked for as a cut-scene on the tick of cutsceneTick and the
+     * one asked for in a panel on the tick of panelVideoTick, by their names
+     * in the game's videos folder. They only play; saved games do not keep
+     * them.
+     */
+    char cutscene[MISSION_KEY_CAPACITY];
+    uint32_t cutsceneTick;
+    char panelVideo[MISSION_KEY_CAPACITY];
+    uint32_t panelVideoTick;
 } MissionStatus;

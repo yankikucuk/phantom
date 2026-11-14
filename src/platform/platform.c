@@ -133,12 +133,14 @@ static void readKeys(PlatformInput* input) {
     input->keys[PLATFORM_KEY_ESCAPE] = keys[SDL_SCANCODE_ESCAPE];
     input->keys[PLATFORM_KEY_F5] = keys[SDL_SCANCODE_F5];
     input->keys[PLATFORM_KEY_F9] = keys[SDL_SCANCODE_F9];
+    input->keys[PLATFORM_KEY_SPACE] = keys[SDL_SCANCODE_SPACE];
 }
 
 /* The scan codes of the keys, in the order of PlatformKey. */
 static const SDL_Scancode KEY_CODES[PLATFORM_KEY_COUNT] = {
-    SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP, SDL_SCANCODE_DOWN,
-    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_F5, SDL_SCANCODE_F9,
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UP,
+    SDL_SCANCODE_DOWN, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_ESCAPE,
+    SDL_SCANCODE_F5,   SDL_SCANCODE_F9,     SDL_SCANCODE_SPACE,
 };
 
 static void notePressedKey(const SDL_KeyboardEvent* key, PlatformInput* input) {

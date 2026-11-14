@@ -13,7 +13,9 @@
 #include "interface/missionPanel.h"
 #include "interface/panelBuilder.h"
 #include "interface/sidebar.h"
+#include "interface/videoPanel.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,7 +150,10 @@ static void testPrimaryFactoryTakesOrders(void) {
     Handle second = worldSpawn(world, TEST_BARRACKS, 0, testPosition(12, 4), 0);
     worldTick(world, NULL, 0);
     worldPublish(world, snapshot);
-    InterfaceView view = {&definitions, NULL, snapshot, NULL, 1280.0F, 720.0F, NULL, NULL};
+    InterfaceView view = {.definitions = &definitions,
+                          .snapshot = snapshot,
+                          .windowWidth = 1280.0F,
+                          .windowHeight = 720.0F};
     CHECK(handleEquals(sidebarStatus(&view, 0, TEST_DUMMY).freeFactory, first));
 
     giveAndPublish(world, factoryOrder(COMMAND_PRIMARY, second, 0), snapshot);
@@ -209,8 +214,12 @@ static void testMissionPanel(const Game* game) {
     status->messageCount = 1;
     status->messages[0] = (MissionMessage){"Reinforcements have arrived.", 100, 280};
     snapshot->tick = 200;
-    InterfaceView view = {&game->definitions, NULL,  snapshot, NULL, 1280.0F, 720.0F,
-                          game->fonts,        status};
+    InterfaceView view = {.definitions = &game->definitions,
+                          .snapshot = snapshot,
+                          .windowWidth = 1280.0F,
+                          .windowHeight = 720.0F,
+                          .fonts = game->fonts,
+                          .mission = status};
     missionPanelDescribe(&view, 0, 1040.0F, list);
     CHECK(findText(list, "Foothold") != NULL && findText(list, "Take the pass.") != NULL);
     CHECK(findText(list, "Foothold")->font == FONT_ROLE_HEADING);
@@ -249,6 +258,51 @@ static void testMissionPanel(const Game* game) {
     free(list);
 }
 
+/* Returns the first item of the kind in the list, or NULL. */
+static const PanelItem* findKind(const PanelList* list, PanelItemKind kind) {
+    for (uint32_t number = 0; number < list->count; number++) {
+        if (list->items[number].kind == kind) {
+            return &list->items[number];
+        }
+    }
+    return NULL;
+}
+
+/*
+ * A cut-scene covers the window in black, fits the picture without
+ * changing its shape and centres its subtitle near the bottom; a panel
+ * video sits at the top right of the map area with its subtitle below.
+ * The picture is a stand-in pointer, because the layout never reads it.
+ */
+static void testVideoPanels(const Game* game) {
+    PanelList* list = calloc(1, sizeof *list);
+    CHECK(list != NULL);
+    const GraphicsVideo* picture = (const GraphicsVideo*)list;
+    InterfaceVideo video = {picture, 1920, 1080, "Hold the line, commander."};
+    videoPanelDescribeCutscene(list, game->fonts, 1280.0F, 1024.0F, &video);
+    CHECK(list->items[0].kind == PANEL_BOX && list->items[0].width == 1280.0F);
+    const PanelItem* shown = findKind(list, PANEL_VIDEO);
+    CHECK(shown != NULL && shown->video == picture && shown->width == 1280.0F);
+    CHECK(shown->height == 720.0F && shown->top == 152.0F);
+    const PanelItem* subtitle = findText(list, "Hold the line, commander.");
+    CHECK(subtitle != NULL && subtitle->top > 800.0F);
+    float subtitleWidth =
+        fontsTextWidth(game->fonts, FONT_ROLE_TEXT, subtitle->fontSize, subtitle->text);
+    CHECK(fabsf(subtitle->left + subtitleWidth / 2.0F - 640.0F) < 1.0F);
+
+    panelClear(list);
+    video.subtitle = NULL;
+    video.picture = NULL;
+    videoPanelDescribeCorner(list, game->fonts, 1040.0F, &video);
+    CHECK(findKind(list, PANEL_VIDEO) == NULL && findKind(list, PANEL_TEXT) == NULL);
+    video.picture = picture;
+    videoPanelDescribeCorner(list, game->fonts, 1040.0F, &video);
+    shown = findKind(list, PANEL_VIDEO);
+    CHECK(shown != NULL && shown->left + shown->width <= 1040.0F && shown->top < 20.0F);
+    CHECK(fabsf(shown->width / shown->height - 16.0F / 9.0F) < 0.01F);
+    free(list);
+}
+
 int main(void) {
     testPrimaryFactoryTakesOrders();
     Game* game = loadGame();
@@ -256,6 +310,7 @@ int main(void) {
     testFittingShrinksThenShortens(game);
     testWrappedText(game);
     testMissionPanel(game);
+    testVideoPanels(game);
     unloadGame(game);
     testWithoutFonts();
     return EXIT_SUCCESS;

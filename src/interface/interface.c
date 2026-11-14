@@ -522,14 +522,32 @@ static void describePanel(Interface* interface, const InterfaceView* view) {
     panelClear(&interface->panel);
     float mapWidth = view->windowWidth - SIDEBAR_WIDTH;
     missionPanelDescribe(view, interface->localPlayer, mapWidth, &interface->panel);
+    if (view->panelVideo != NULL) {
+        videoPanelDescribeCorner(&interface->panel, view->fonts, mapWidth, view->panelVideo);
+    }
     describeNotice(interface, view, mapWidth);
     sidebarDescribe(&interface->sidebar, view, interface->localPlayer, &interface->panel);
+}
+
+/* Shows the cut-scene alone and notes a request to skip it. */
+static void playCutscene(Interface* interface, const PlatformInput* input,
+                         const InterfaceView* view) {
+    interface->skipAsked |=
+        input->keysPressed[PLATFORM_KEY_ESCAPE] || input->keysPressed[PLATFORM_KEY_SPACE];
+    interface->dragging = false;
+    panelClear(&interface->panel);
+    videoPanelDescribeCutscene(&interface->panel, view->fonts, view->windowWidth,
+                               view->windowHeight, view->cutscene);
 }
 
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds) {
     sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
     interface->cueCount = 0;
+    if (view->cutscene != NULL) {
+        playCutscene(interface, input, view);
+        return;
+    }
     scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
     handleMouse(interface, input, camera, view);

@@ -73,6 +73,16 @@ bool gameAudioPlayFile(GameAudio* audio, const char* path, bool placed, float x,
  */
 bool gameAudioPlayMusic(GameAudio* audio, const char* name);
 
+/*
+ * Plays a stream, such as the sound of a video, in place of any earlier
+ * one. A cut-scene brings its own music, so it may hush the game's music
+ * until the stream stops.
+ */
+void gameAudioPlayStream(GameAudio* audio, MixerStream stream, bool hushMusic);
+
+/* Stops the stream and lets the game's music be heard again. */
+void gameAudioStopStream(GameAudio* audio);
+
 /* Moves the listener, so sounds are placed by the view. */
 void gameAudioListen(GameAudio* audio, const Listener* listener);
 

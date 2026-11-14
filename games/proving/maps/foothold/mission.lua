@@ -42,6 +42,7 @@ function mission.onStart()
     mission.startTimer("reinforcements", REINFORCEMENT_SECONDS)
     mission.startTimer("firstRaid", FIRST_RAID_SECONDS)
     mission.showMessage("The enemy holds the hills beyond the ridge. Take the pass.", 8)
+    mission.showVideoPanel("tour")
 end
 
 function mission.onUnitEntersArea(area, unit)

@@ -22,6 +22,7 @@ typedef enum PlatformKey {
     PLATFORM_KEY_ESCAPE,
     PLATFORM_KEY_F5,
     PLATFORM_KEY_F9,
+    PLATFORM_KEY_SPACE,
     PLATFORM_KEY_COUNT,
 } PlatformKey;
 

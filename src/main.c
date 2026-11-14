@@ -24,6 +24,7 @@
 #include "render/camera.h"
 #include "render/renderer.h"
 #include "simulation/world.h"
+#include "video/videoPlayer.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -44,6 +45,8 @@ typedef struct Settings {
     const char* dumpPath;
     /* A headless run saves the game it ends with into this file when it is set. */
     const char* savePath;
+    /* This video plays as a cut-scene before the game, when it is set. */
+    const char* videoPath;
     MatchSettings match;
 } Settings;
 
@@ -87,6 +90,7 @@ static void printUsage(void) {
                     "               [--view front|isometric]\n"
                     "               [--record file.phr] [--replay file.phr]\n"
                     "               [--load file.phs] [--save file.phs]\n"
+                    "               [--video file.webm]\n"
                     "               [--opponent player=script[:easy|normal|hard]] ...\n"
                     "               [--dump file.png]\n");
 }
@@ -167,6 +171,7 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
                    !parseText(option, "--replay", value, &match->replayPath) &&
                    !parseText(option, "--load", value, &match->loadPath) &&
                    !parseText(option, "--save", value, &settings->savePath) &&
+                   !parseText(option, "--video", value, &settings->videoPath) &&
                    !parseText(option, "--dump", value, &settings->dumpPath)) {
             return false;
         }
@@ -292,14 +297,13 @@ static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camer
         worldPublish(&match->world, snapshot);
         interfaceCreate(interface, LOCAL_PLAYER);
         InterfaceView view = {
-            &match->definitions,
-            &match->map,
-            snapshot,
-            NULL,
-            camera->viewWidth + SIDEBAR_WIDTH,
-            camera->viewHeight,
-            rendererFonts(renderer),
-            matchMissionStatus(match),
+            .definitions = &match->definitions,
+            .map = &match->map,
+            .snapshot = snapshot,
+            .windowWidth = camera->viewWidth + SIDEBAR_WIDTH,
+            .windowHeight = camera->viewHeight,
+            .fonts = rendererFonts(renderer),
+            .mission = matchMissionStatus(match),
         };
         interfaceDescribe(interface, &view);
         RenderOverlay overlay = {0};
@@ -357,7 +361,30 @@ static bool saveHeadless(Match* match, const char* path) {
     return true;
 }
 
+/*
+ * Plays a video without a window or sound, as fast as it decodes, and
+ * reports how many pictures it showed and how long it lasted.
+ */
+static bool playHeadlessVideo(const char* path) {
+    char error[VIDEO_ERROR_CAPACITY];
+    VideoPlayer* player = videoPlayerOpen(NULL, path, NULL, 0.0, error, sizeof error);
+    if (player == NULL) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    while (!videoPlayerFinished(player)) {
+        videoPlayerAdvance(player, 1.0 / 30.0);
+    }
+    printf("video: %u pictures, %.1f seconds\n", videoPlayerPicturesShown(player),
+           videoPlayerTime(player));
+    videoPlayerClose(player);
+    return true;
+}
+
 static int runHeadless(const Settings* settings) {
+    if (settings->videoPath != NULL && !playHeadlessVideo(settings->videoPath)) {
+        return EXIT_FAILURE;
+    }
     Match* match = startMatch(&settings->match);
     if (match == NULL) {
         return EXIT_FAILURE;
@@ -397,7 +424,136 @@ typedef struct Screen {
     GameAudio* audio;
     /* The music that the mission chose last, which the audio plays. */
     char missionMusic[MISSION_KEY_CAPACITY];
+    /* The player's settings, read when the match starts. */
+    GameSettings playerSettings;
+    /* The cut-scene that holds the game, and the video in a panel over the map, or NULL. */
+    VideoPlayer* cutscene;
+    VideoPlayer* panelVideo;
+    /* The last videos that the mission asked for, by tick and name, so each plays once. */
+    uint32_t seenCutsceneTick;
+    char seenCutscene[MISSION_KEY_CAPACITY];
+    uint32_t seenPanelVideoTick;
+    char seenPanelVideo[MISSION_KEY_CAPACITY];
 } Screen;
+
+/* The sound queued for the sound card is heard this long after the mixer has taken it. */
+static const double SOUND_LATENCY = 0.06;
+
+/* Stops a video, its sound first, because the mixer pulls from it. */
+static void stopVideo(Screen* screen, VideoPlayer** player) {
+    if (*player == NULL) {
+        return;
+    }
+    if (screen->audio != NULL) {
+        gameAudioStopStream(screen->audio);
+    }
+    videoPlayerClose(*player);
+    *player = NULL;
+}
+
+/*
+ * Starts the video whose path is the stem followed by .webm, as a
+ * cut-scene or in a panel, with the subtitles of the stem followed by the
+ * player's language and .srt, or by en.srt when there are none in it. A
+ * cut-scene stops a panel video, and its sound hushes the game's music.
+ */
+static void startVideo(Screen* screen, const char* stem, bool cutscene) {
+    char videoPath[PATH_CAPACITY];
+    char subtitlePath[PATH_CAPACITY];
+    snprintf(videoPath, sizeof videoPath, "%s.webm", stem);
+    snprintf(subtitlePath, sizeof subtitlePath, "%s.%s.srt", stem, screen->playerSettings.language);
+    FILE* subtitles = fopen(subtitlePath, "rb");
+    if (subtitles != NULL) {
+        fclose(subtitles);
+    } else {
+        snprintf(subtitlePath, sizeof subtitlePath, "%s.en.srt", stem);
+    }
+    stopVideo(screen, &screen->panelVideo);
+    VideoPlayer** slot = cutscene ? &screen->cutscene : &screen->panelVideo;
+    stopVideo(screen, slot);
+    char error[VIDEO_ERROR_CAPACITY];
+    double latency = screen->audio != NULL ? SOUND_LATENCY : 0.0;
+    *slot =
+        videoPlayerOpen(screen->platform, videoPath, subtitlePath, latency, error, sizeof error);
+    if (*slot == NULL) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return;
+    }
+    if (screen->audio != NULL) {
+        gameAudioPlayStream(screen->audio, videoPlayerSoundStream(*slot), cutscene);
+    }
+}
+
+/* Starts a video of the game's videos folder by its name. */
+static void startNamedVideo(Screen* screen, const char* gameFolder, const char* name,
+                            bool cutscene) {
+    char stem[PATH_CAPACITY];
+    snprintf(stem, sizeof stem, "%s/videos/%s", gameFolder, name);
+    startVideo(screen, stem, cutscene);
+}
+
+/* Starts the video of the command line as a cut-scene; its path must end in .webm. */
+static void startCommandLineVideo(Screen* screen, const char* path) {
+    char stem[PATH_CAPACITY];
+    snprintf(stem, sizeof stem, "%s", path);
+    size_t length = strlen(stem);
+    if (length > 5 && strcmp(stem + length - 5, ".webm") == 0) {
+        stem[length - 5] = '\0';
+        startVideo(screen, stem, true);
+    } else {
+        fprintf(stderr, "phantom: %s: a video must be a .webm file\n", path);
+    }
+}
+
+/* Starts the videos that the mission asked for since it was last looked at. */
+static void startMissionVideos(const Match* match, Screen* screen, const char* gameFolder) {
+    const MissionStatus* status = matchMissionStatus(match);
+    if (status == NULL) {
+        return;
+    }
+    if (status->cutscene[0] != '\0' && (status->cutsceneTick != screen->seenCutsceneTick ||
+                                        strcmp(status->cutscene, screen->seenCutscene) != 0)) {
+        screen->seenCutsceneTick = status->cutsceneTick;
+        snprintf(screen->seenCutscene, sizeof screen->seenCutscene, "%s", status->cutscene);
+        startNamedVideo(screen, gameFolder, status->cutscene, true);
+    }
+    if (status->panelVideo[0] != '\0' &&
+        (status->panelVideoTick != screen->seenPanelVideoTick ||
+         strcmp(status->panelVideo, screen->seenPanelVideo) != 0)) {
+        screen->seenPanelVideoTick = status->panelVideoTick;
+        snprintf(screen->seenPanelVideo, sizeof screen->seenPanelVideo, "%s", status->panelVideo);
+        startNamedVideo(screen, gameFolder, status->panelVideo, false);
+    }
+}
+
+/* Describes a playing video for the interface. */
+static InterfaceVideo viewOfVideo(const VideoPlayer* player) {
+    InterfaceVideo video = {.picture = videoPlayerPicture(player),
+                            .subtitle = videoPlayerSubtitle(player)};
+    videoPlayerSize(player, &video.width, &video.height);
+    return video;
+}
+
+/*
+ * Moves the videos on by the time of the frame, and ends a cut-scene that
+ * has finished or that the player skipped, and a panel video that has
+ * finished.
+ */
+static void advanceVideos(Screen* screen, double seconds) {
+    if (screen->cutscene != NULL) {
+        videoPlayerAdvance(screen->cutscene, seconds);
+        if (videoPlayerFinished(screen->cutscene) || screen->interface.skipAsked) {
+            stopVideo(screen, &screen->cutscene);
+        }
+    }
+    screen->interface.skipAsked = false;
+    if (screen->panelVideo != NULL) {
+        videoPlayerAdvance(screen->panelVideo, seconds);
+        if (videoPlayerFinished(screen->panelVideo)) {
+            stopVideo(screen, &screen->panelVideo);
+        }
+    }
+}
 
 /* Writes the path of a saved game in the player's folder, or returns false when there is none. */
 static bool savedGamePath(const Screen* screen, const char* name, char* path) {
@@ -521,15 +677,25 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     cameraSetViewSize(&screen->camera, mapWidth, (float)height);
     CommandQueue* queue = match->replaying ? NULL : &match->queue;
     InterfaceView view = {
-        &match->definitions,
-        &match->map,
-        screen->current,
-        queue,
-        (float)width,
-        (float)height,
-        rendererFonts(screen->renderer),
-        matchMissionStatus(match),
+        .definitions = &match->definitions,
+        .map = &match->map,
+        .snapshot = screen->current,
+        .queue = queue,
+        .windowWidth = (float)width,
+        .windowHeight = (float)height,
+        .fonts = rendererFonts(screen->renderer),
+        .mission = matchMissionStatus(match),
     };
+    InterfaceVideo cutscene = {0};
+    InterfaceVideo panelVideo = {0};
+    if (screen->cutscene != NULL) {
+        cutscene = viewOfVideo(screen->cutscene);
+        view.cutscene = &cutscene;
+    }
+    if (screen->panelVideo != NULL) {
+        panelVideo = viewOfVideo(screen->panelVideo);
+        view.panelVideo = &panelVideo;
+    }
     interfaceUpdate(&screen->interface, &screen->input, &screen->camera, &view, seconds);
     RenderOverlay overlay;
     interfaceOverlay(&screen->interface, &overlay);
@@ -603,9 +769,17 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
         if (accumulator > MAX_TICKS_PER_FRAME * tickLength) {
             accumulator = MAX_TICKS_PER_FRAME * tickLength;
         }
+        /* A cut-scene holds the game: no tick runs and no time is saved up for later. */
+        if (screen->cutscene != NULL) {
+            accumulator = 0;
+        }
         while (accumulator >= tickLength && !shouldStop(match, settings)) {
             advanceTick(match, screen);
+            startMissionVideos(match, screen, settings->match.gameFolder);
             accumulator -= tickLength;
+            if (screen->cutscene != NULL) {
+                accumulator = 0;
+            }
         }
         if (settings->tickLimit != 0 && match->world.tick >= settings->tickLimit) {
             return NULL;
@@ -620,6 +794,7 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
             blend = 1.0F;
         }
         drawFrame(match, screen, blend, (float)elapsed / (float)NANOSECONDS_PER_SECOND);
+        advanceVideos(screen, (double)elapsed / (double)NANOSECONDS_PER_SECOND);
         Match* loaded = handleSaveKeys(match, screen, settings);
         if (loaded != NULL) {
             return loaded;
@@ -629,11 +804,11 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
 }
 
 /*
- * Starts the sound of the match with the volumes of the player's settings,
- * which are read from, or first written into, the player's folder. A game
- * whose sounds cannot be loaded runs silently and says why.
+ * Starts the sound of the match with the volumes of the player's settings.
+ * A game whose sounds cannot be loaded runs silently and says why.
  */
-static GameAudio* startAudio(const Match* match, const Settings* settings, const char* folder) {
+static GameAudio* startAudio(const Match* match, const Settings* settings,
+                             const GameSettings* playerSettings) {
     char error[MATCH_ERROR_CAPACITY] = "there is not enough memory for the sound";
     AudioDefinitions* definitions = malloc(sizeof *definitions);
     GameAudio* audio = NULL;
@@ -647,11 +822,7 @@ static GameAudio* startAudio(const Match* match, const Settings* settings, const
         fprintf(stderr, "phantom: the game runs without sound: %s\n", error);
         return NULL;
     }
-    GameSettings playerSettings = settingsDefaults();
-    if (folder[0] != '\0' && !settingsLoad(folder, &playerSettings, error, sizeof error)) {
-        fprintf(stderr, "phantom: %s; the default settings are used\n", error);
-    }
-    gameAudioSetVolumes(audio, &playerSettings);
+    gameAudioSetVolumes(audio, playerSettings);
     return audio;
 }
 
@@ -680,8 +851,16 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
                             sizeof screen->saveFolder)) {
         screen->saveFolder[0] = '\0';
     }
-    screen->audio = startAudio(match, settings, screen->saveFolder);
+    /* The settings are read from, or first written into, the player's folder. */
+    screen->playerSettings = settingsDefaults();
+    char error[MATCH_ERROR_CAPACITY];
+    if (screen->saveFolder[0] != '\0' &&
+        !settingsLoad(screen->saveFolder, &screen->playerSettings, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s; the default settings are used\n", error);
+    }
+    screen->audio = startAudio(match, settings, &screen->playerSettings);
     screen->missionMusic[0] = '\0';
+    startMissionVideos(match, screen, settings->match.gameFolder);
     return true;
 }
 
@@ -700,9 +879,15 @@ static int runWindowed(const Settings* settings) {
     screen.platform = platformCreate("Phantom", 1280, 720);
     bool ready = screen.previous != NULL && screen.current != NULL && screen.platform != NULL;
     bool written = true;
+    /* The video of the command line plays once, before the first match. */
+    const char* videoPath = settings->videoPath;
     while (match != NULL) {
         Match* next = NULL;
         if (ready && beginScreen(match, &screen, settings)) {
+            if (videoPath != NULL) {
+                startCommandLineVideo(&screen, videoPath);
+                videoPath = NULL;
+            }
             next = runMainLoop(match, &screen, settings);
         } else {
             ready = false;
@@ -712,6 +897,8 @@ static int runWindowed(const Settings* settings) {
             rendererDestroy(screen.renderer);
             screen.renderer = NULL;
         }
+        stopVideo(&screen, &screen.cutscene);
+        stopVideo(&screen, &screen.panelVideo);
         gameAudioDestroy(screen.audio);
         screen.audio = NULL;
         written &= endMatch(match);

@@ -181,7 +181,8 @@ add_library(phantomInterface STATIC
     interface/missionPanel.c
     interface/panelBuilder.c
     interface/placement.c
-    interface/sidebar.c)
+    interface/sidebar.c
+    interface/videoPanel.c)
 target_link_libraries(phantomInterface PUBLIC phantomRender PRIVATE phantomWarnings)
 
 if(UNIX AND NOT APPLE)
@@ -189,7 +190,8 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_executable(phantom main.c)
-target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomWarnings)
+target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomVideo
+    phantomWarnings)
 
 # The art pipeline turns the models of a game into sprites: it reads the
 # render recipes, keeps the render cache, packs atlases and writes the

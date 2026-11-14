@@ -449,6 +449,10 @@ static void testStateRefusesFunctions(void) {
 static const char* const SOUND_SCRIPT =
     "function mission.onStart()\n"
     "  mission.playMusic('battle')\n"
+    "  mission.playVideo('intro')\n"
+    "  mission.showVideoPanel('briefing2')\n"
+    "  assert(not pcall(mission.playVideo, '../intro'))\n"
+    "  assert(not pcall(mission.showVideoPanel, 'a.b'))\n"
     "  mission.startTimer('noise', 1)\n"
     "end\n"
     "function mission.onTimer(name)\n"
@@ -460,14 +464,17 @@ static const char* const SOUND_SCRIPT =
     "end\n";
 
 /*
- * Sounds and music only reach the status, which the audio reads: the
- * sounds of the tick they were asked on and the name of the music, which a
- * saved mission keeps.
+ * Sounds, music and videos only reach the status, which the audio and the
+ * program read: the sounds of the tick they were asked on, the name of the
+ * music, which a saved mission keeps, and the videos by their names, which
+ * may only hold letters and digits.
  */
 static void testSoundsAndMusic(void) {
     Stage* stage = openStage(SOUND_SCRIPT);
     const MissionStatus* status = missionStatus(stage->mission);
     CHECK(strcmp(status->music, "battle") == 0 && status->soundCount == 0);
+    CHECK(strcmp(status->cutscene, "intro") == 0 && status->cutsceneTick == 0);
+    CHECK(strcmp(status->panelVideo, "briefing2") == 0);
     step(stage, TICKS_PER_SECOND);
     checkNoErrors(stage);
     CHECK(status->soundTick == stage->world.tick && status->soundCount == MISSION_MAX_SOUNDS);

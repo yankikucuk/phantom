@@ -8,9 +8,11 @@
  * The player's own settings, kept in settings.lua in the player's folder
  * for the game, beside the saved games. The file is Lua like every other
  * data file of the engine and is read in the same sandbox. It holds the
- * volumes for now, each a whole percent from 0 to 100:
+ * volumes, each a whole percent from 0 to 100, and the language of the
+ * subtitles, as a short code such as "en" or "tr":
  *
  *   settings = {
+ *       language = "en",
  *       volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100 },
  *   }
  *
@@ -28,8 +30,13 @@ typedef enum SettingsVolume {
     SETTINGS_VOLUME_COUNT,
 } SettingsVolume;
 
+enum {
+    SETTINGS_LANGUAGE_CAPACITY = 8,
+};
+
 typedef struct GameSettings {
     uint32_t volumes[SETTINGS_VOLUME_COUNT];
+    char language[SETTINGS_LANGUAGE_CAPACITY];
 } GameSettings;
 
 /* Returns the settings that a first start writes. */

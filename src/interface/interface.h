@@ -37,7 +37,10 @@
  *
  * F5 asks for a quick save and F9 for a quick load. The interface only
  * notes the request, because saving and loading a game is the program's
- * work, and it shows the notice that the program sends back.
+ * work, and it shows the notice that the program sends back. While a
+ * cut-scene plays, the interface shows only the cut-scene and notes Escape
+ * or Space as a request to skip it; the map, the sidebar and the quick
+ * save rest until it ends. A panel video shows over the map.
  */
 
 enum {
@@ -96,6 +99,8 @@ typedef struct Interface {
     /* F5 asks for a quick save and F9 for a quick load, which the program carries out. */
     bool quickSaveAsked;
     bool quickLoadAsked;
+    /* Escape or Space during a cut-scene asks to skip it. */
+    bool skipAsked;
     /* A short notice, such as "Game saved", shows at the top of the map for a moment. */
     char notice[INTERFACE_NOTICE_CAPACITY];
     float noticeAge;
