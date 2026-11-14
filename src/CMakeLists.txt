@@ -52,19 +52,36 @@ add_library(phantomMatch STATIC
     match/match.c)
 target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay PRIVATE phantomWarnings)
 
-# The platform layer is the only part of the engine that sees SDL.
+# The translated shaders in shaders/compiled are embedded into a generated
+# C file, so the executable carries them. The file is generated again
+# whenever a translation changes; tools/compileShaders.sh makes them.
+set(compiledShaders "${PROJECT_SOURCE_DIR}/shaders/compiled")
+file(GLOB shaderTranslations CONFIGURE_DEPENDS
+    "${compiledShaders}/*.spv" "${compiledShaders}/*.msl" "${compiledShaders}/*.dxil")
+set(shaderCode "${CMAKE_CURRENT_BINARY_DIR}/generated/shaderCode.c")
+add_custom_command(OUTPUT "${shaderCode}"
+    COMMAND ${CMAKE_COMMAND} -D "folder=${compiledShaders}" -D "output=${shaderCode}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/embedShaders.cmake"
+    DEPENDS ${shaderTranslations} "${PROJECT_SOURCE_DIR}/cmake/embedShaders.cmake"
+    COMMENT "Embedding the translated shaders")
+
+# The platform layer is the only part of the engine that sees SDL. It owns
+# the window, input and the GPU device, and it draws through the shaders.
 add_library(phantomPlatform STATIC
-    platform/platform.c)
+    platform/graphics.c
+    platform/platform.c
+    "${shaderCode}")
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 
-# The renderer draws the snapshots through the camera, and the interface
-# layer turns the local player's input into commands. Both use floating
-# point, which is why they stay outside the simulation.
+# The renderer draws the snapshots on the graphics card through the camera,
+# and the interface layer turns the local player's input into commands.
+# Both use floating point, which is why they stay outside the simulation.
 add_library(phantomRender STATIC
+    render/atlas.c
     render/camera.c
-    render/canvas.c
-    render/renderer.c)
+    render/renderer.c
+    render/spriteBatch.c)
 target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData PRIVATE phantomWarnings)
 
 add_library(phantomInterface STATIC

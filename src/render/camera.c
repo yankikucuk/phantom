@@ -16,24 +16,29 @@ static float clampCentre(float centre, float viewCells, float mapCells) {
     return fminf(fmaxf(centre, half), mapCells - half);
 }
 
+/* The front view keeps its edges over the map. */
 static void keepOverMap(Camera* camera) {
     camera->centreX =
         clampCentre(camera->centreX, camera->viewWidth / camera->pixelsPerCell, camera->mapWidth);
-    camera->centreY =
-        clampCentre(camera->centreY, camera->viewHeight / camera->pixelsPerCell, camera->mapHeight);
+    camera->centreY = clampCentre(camera->centreY, camera->viewHeight / camera->pixelsPerCell,
+                                  camera->mapHeight);
 }
 
 void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, float mapHeight) {
+    float pitch = (float)view->pitchDegrees * DEGREES_TO_RADIANS;
+    float cell = (float)view->pixelsPerCell;
     *camera = (Camera){
         .projection = view->projection,
         .centreX = mapWidth / 2.0F,
         .centreY = mapHeight / 2.0F,
-        .pixelsPerCell = (float)view->pixelsPerCell,
-        .pixelsPerHeight =
-            (float)view->pixelsPerCell * cosf((float)view->pitchDegrees * DEGREES_TO_RADIANS),
+        .pixelsPerCell = cell,
+        .pixelsPerHeight = cell * cosf(pitch),
         .mapWidth = mapWidth,
         .mapHeight = mapHeight,
     };
+    /* World y grows northward while screen y grows downward. */
+    camera->eastX = cell;
+    camera->northY = -cell;
 }
 
 void cameraSetViewSize(Camera* camera, float width, float height) {
@@ -42,23 +47,82 @@ void cameraSetViewSize(Camera* camera, float width, float height) {
     keepOverMap(camera);
 }
 
-void cameraScroll(Camera* camera, float deltaX, float deltaY) {
+/* Solves for the world offset that moves a point by the given screen offset at equal height. */
+static void screenOffsetToWorld(const Camera* camera, float screenX, float screenY, float* x,
+                                float* y) {
+    float determinant = camera->eastX * camera->northY - camera->northX * camera->eastY;
+    *x = (screenX * camera->northY - screenY * camera->northX) / determinant;
+    *y = (screenY * camera->eastX - screenX * camera->eastY) / determinant;
+}
+
+void cameraScroll(Camera* camera, float screenX, float screenY) {
+    float deltaX = 0.0F;
+    float deltaY = 0.0F;
+    screenOffsetToWorld(camera, screenX, screenY, &deltaX, &deltaY);
     camera->centreX += deltaX;
     camera->centreY += deltaY;
     keepOverMap(camera);
 }
 
 ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z) {
-    /* Only the front view exists, and world y grows upward while screen y grows downward. */
+    float deltaX = x - camera->centreX;
+    float deltaY = y - camera->centreY;
     return (ScreenPoint){
-        camera->viewWidth / 2.0F + (x - camera->centreX) * camera->pixelsPerCell,
-        camera->viewHeight / 2.0F - (y - camera->centreY) * camera->pixelsPerCell -
+        camera->viewWidth / 2.0F + camera->eastX * deltaX + camera->northX * deltaY,
+        camera->viewHeight / 2.0F + camera->eastY * deltaX + camera->northY * deltaY -
             z * camera->pixelsPerHeight,
     };
 }
 
 bool cameraPickGround(const Camera* camera, ScreenPoint point, float* x, float* y) {
-    *x = camera->centreX + (point.x - camera->viewWidth / 2.0F) / camera->pixelsPerCell;
-    *y = camera->centreY - (point.y - camera->viewHeight / 2.0F) / camera->pixelsPerCell;
+    float deltaX = 0.0F;
+    float deltaY = 0.0F;
+    screenOffsetToWorld(camera, point.x - camera->viewWidth / 2.0F,
+                        point.y - camera->viewHeight / 2.0F, &deltaX, &deltaY);
+    *x = camera->centreX + deltaX;
+    *y = camera->centreY + deltaY;
     return *x >= 0.0F && *y >= 0.0F && *x < camera->mapWidth && *y < camera->mapHeight;
+}
+
+void cameraWorldToClip(const Camera* camera, float matrix[16]) {
+    /*
+     * Clip space runs from -1 to 1, right and up, so a screen position s
+     * becomes 2 s / width - 1 across and 1 - 2 s / height upward. Depth is
+     * not used, because the frame is drawn back to front.
+     */
+    float scaleX = 2.0F / camera->viewWidth;
+    float scaleY = -2.0F / camera->viewHeight;
+    for (int index = 0; index < 16; index++) {
+        matrix[index] = 0.0F;
+    }
+    matrix[0] = scaleX * camera->eastX;
+    matrix[1] = scaleY * camera->eastY;
+    matrix[4] = scaleX * camera->northX;
+    matrix[5] = scaleY * camera->northY;
+    matrix[9] = -scaleY * camera->pixelsPerHeight;
+    matrix[12] = -scaleX * (camera->eastX * camera->centreX + camera->northX * camera->centreY);
+    matrix[13] = -scaleY * (camera->eastY * camera->centreX + camera->northY * camera->centreY);
+    matrix[15] = 1.0F;
+}
+
+void cameraMapExtent(const Camera* camera, float* width, float* height) {
+    float corners[4][2] = {
+        {0.0F, 0.0F},
+        {camera->mapWidth, 0.0F},
+        {0.0F, camera->mapHeight},
+        {camera->mapWidth, camera->mapHeight},
+    };
+    float left = INFINITY;
+    float right = -INFINITY;
+    float top = INFINITY;
+    float bottom = -INFINITY;
+    for (int corner = 0; corner < 4; corner++) {
+        ScreenPoint point = cameraToScreen(camera, corners[corner][0], corners[corner][1], 0.0F);
+        left = fminf(left, point.x);
+        right = fmaxf(right, point.x);
+        top = fminf(top, point.y);
+        bottom = fmaxf(bottom, point.y);
+    }
+    *width = right - left;
+    *height = bottom - top;
 }

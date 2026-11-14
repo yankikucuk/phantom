@@ -1,0 +1,136 @@
+#pragma once
+
+#include "platform/platform.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * Drawing on the graphics card through SDL_GPU. The platform owns two
+ * pipelines, built from the shaders in shaders/: the terrain pipeline,
+ * which blends the materials of a map, and the sprite pipeline, which
+ * draws batches of textured quads. The renderer in src/render decides
+ * what to draw and hands over one complete frame at a time, so this layer
+ * holds no game logic.
+ */
+
+enum {
+    /* The terrain shader blends at most this many materials. */
+    GRAPHICS_MAX_MATERIALS = 8,
+    /* The weights of four materials share one layer of the weight texture. */
+    GRAPHICS_MATERIALS_PER_LAYER = 4,
+};
+
+/*
+ * An image in main memory. The pixels are rows of red, green, blue and
+ * alpha bytes, from the top row down, and the image owns them.
+ */
+typedef struct GraphicsImage {
+    uint8_t* pixels;
+    int width;
+    int height;
+} GraphicsImage;
+
+/* Loads a PNG or BMP file. It returns false and prints the reason when that fails. */
+bool graphicsLoadImage(const char* path, GraphicsImage* image);
+
+/* Writes the image as a PNG file. It returns false and prints the reason when that fails. */
+bool graphicsSaveImage(const char* path, const GraphicsImage* image);
+
+/* Frees the pixels of an image. */
+void graphicsFreeImage(GraphicsImage* image);
+
+/* A texture on the graphics card. */
+typedef struct GraphicsTexture GraphicsTexture;
+
+/*
+ * Creates a two-dimensional texture from premultiplied pixels, and returns
+ * NULL when that fails. The caller owns the texture and releases it with
+ * graphicsDestroyTexture.
+ */
+GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image);
+
+/* Releases a texture. */
+void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture);
+
+/*
+ * Everything the graphics card needs to draw the terrain of a map. The
+ * corner heights are in world units, (width + 1) * (height + 1) of them,
+ * row by row from the southern edge. The weights hold one layer of four
+ * materials after another, each layer a picture of weightsPerCell samples
+ * per cell along each edge, rows from the southern edge, with one byte per
+ * material. All material images must have the same size.
+ */
+typedef struct GraphicsTerrainInfo {
+    uint32_t width;
+    uint32_t height;
+    const float* cornerHeights;
+    uint32_t materialCount;
+    const GraphicsImage* materialImages;
+    /* The number of cells that one repeat of each material's image covers. */
+    float materialScales[GRAPHICS_MAX_MATERIALS];
+    uint32_t weightsPerCell;
+    const uint8_t* weights;
+    /* How far noise moves the borders between materials, from 0 to 1. */
+    float noiseStrength;
+} GraphicsTerrainInfo;
+
+/* The terrain of a map on the graphics card: its mesh, materials and weights. */
+typedef struct GraphicsTerrain GraphicsTerrain;
+
+/*
+ * Uploads a terrain and returns NULL when that fails. The caller owns it and
+ * releases it with graphicsDestroyTerrain.
+ */
+GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrainInfo* info);
+
+/* Releases a terrain. */
+void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain);
+
+/*
+ * One corner of a quad in the sprite batch. The position is in window
+ * coordinates and the texture coordinate in the atlas. The tint multiplies
+ * the colour and carries the alpha, and the owner colour replaces the
+ * masked part of the atlas.
+ */
+typedef struct GraphicsVertex {
+    float x;
+    float y;
+    float u;
+    float v;
+    uint8_t tint[4];
+    uint8_t owner[4];
+} GraphicsVertex;
+
+/*
+ * A complete frame. The terrain is drawn first through the world-to-clip
+ * matrix, whose sixteen numbers are stored column by column, and the quads
+ * follow in their order, four vertices per quad, each blended over what
+ * lies below it according to its premultiplied alpha.
+ */
+typedef struct GraphicsFrame {
+    uint8_t clearColor[3];
+    /* The size of the view in window coordinates, which the quads use. */
+    float viewWidth;
+    float viewHeight;
+    const GraphicsTerrain* terrain;
+    float worldToClip[16];
+    const GraphicsTexture* atlasColors;
+    const GraphicsTexture* atlasMasks;
+    const GraphicsVertex* vertices;
+    uint32_t quadCount;
+} GraphicsFrame;
+
+/*
+ * Draws a frame and shows it in the window, waiting for the display when
+ * the graphics card is ahead. An offscreen platform keeps the frame for
+ * graphicsReadFrame instead.
+ */
+void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame);
+
+/*
+ * Copies the last frame of an offscreen platform into a new image, which
+ * the caller frees with graphicsFreeImage. It returns false when the
+ * platform has a window or the copy fails.
+ */
+bool graphicsReadFrame(Platform* platform, GraphicsImage* image);

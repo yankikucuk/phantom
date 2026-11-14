@@ -1,0 +1,43 @@
+#pragma once
+
+#include <SDL3/SDL.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * The state of the platform layer, shared by platform.c, which owns the
+ * window, input and the clock, and graphics.c, which owns the pipelines
+ * and draws the frames. This header is internal to src/platform, so SDL
+ * stays invisible to the rest of the engine.
+ */
+struct Platform {
+    /* The window is NULL when the platform draws into an offscreen image. */
+    SDL_Window* window;
+    SDL_GPUDevice* device;
+    /* The pipelines draw into targets of this format. */
+    SDL_GPUTextureFormat targetFormat;
+    SDL_GPUTexture* offscreenTarget;
+    SDL_GPUTransferBuffer* offscreenDownload;
+    uint32_t offscreenWidth;
+    uint32_t offscreenHeight;
+    SDL_GPUGraphicsPipeline* spritePipeline;
+    SDL_GPUGraphicsPipeline* terrainPipeline;
+    SDL_GPUSampler* spriteSampler;
+    SDL_GPUSampler* materialSampler;
+    SDL_GPUSampler* weightSampler;
+    /* The quads of a frame go through these buffers, which grow when a frame needs more. */
+    SDL_GPUBuffer* quadVertices;
+    SDL_GPUBuffer* quadIndices;
+    SDL_GPUTransferBuffer* quadUpload;
+    uint32_t quadCapacity;
+};
+
+/* Creates the pipelines, samplers and buffers once the device exists. */
+bool graphicsStart(struct Platform* platform);
+
+/* Releases what graphicsStart created. */
+void graphicsStop(struct Platform* platform);
+
+/* Prints the action that failed together with SDL's reason. */
+void platformPrintError(const char* action);

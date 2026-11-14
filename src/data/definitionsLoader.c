@@ -12,32 +12,10 @@ enum {
     DEGREES_PER_TURN = 360,
 };
 
-static bool readColor(Loader* loader, const char* place, TerrainClass* terrainClass) {
-    if (!loaderOpenTable(loader, place, "color")) {
-        return false;
-    }
-    int64_t channels[3] = {0};
-    bool valid = scriptLength(loader->script) == 3;
-    for (uint32_t index = 0; index < 3 && valid; index++) {
-        valid = scriptReadElementInteger(loader->script, index + 1, &channels[index]) ==
-                    SCRIPT_READ_FOUND &&
-                channels[index] >= 0 && channels[index] <= 255;
-    }
-    scriptClose(loader->script);
-    if (!valid) {
-        return loaderFail(loader, "%s: color must list red, green and blue from 0 to 255", place);
-    }
-    terrainClass->red = (uint8_t)channels[0];
-    terrainClass->green = (uint8_t)channels[1];
-    terrainClass->blue = (uint8_t)channels[2];
-    return true;
-}
-
 static bool readTerrainClass(Loader* loader, uint32_t position, TerrainClass* terrainClass) {
     char place[PLACE_CAPACITY];
     snprintf(place, sizeof place, "terrain class %u", position);
-    return loaderText(loader, place, "name", terrainClass->name, sizeof terrainClass->name) &&
-           readColor(loader, place, terrainClass);
+    return loaderText(loader, place, "name", terrainClass->name, sizeof terrainClass->name);
 }
 
 /*

@@ -30,6 +30,10 @@ phantomTest(combatTest phantomSimulation)
 phantomTest(replayTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
+phantomTest(renderTest phantomRender phantomMatch)
+
+# The render test needs a graphics card, and it exits with 77 without one.
+set_tests_properties(renderTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)
@@ -76,3 +80,12 @@ set_tests_properties(headlessRecord PROPERTIES FIXTURES_SETUP headlessReplayFile
 set_tests_properties(headlessReplay PROPERTIES
     FIXTURES_REQUIRED headlessReplayFile
     PASS_REGULAR_EXPRESSION "replay verified: 300 ticks, 11 hashes match")
+
+# A headless run draws its last tick into a PNG file. Without a graphics card
+# the run cannot draw, and the test reports itself skipped.
+add_test(NAME headlessDump
+    COMMAND phantom --headless --ticks 90 --dump "${CMAKE_CURRENT_BINARY_DIR}/frame.png"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+set_tests_properties(headlessDump PROPERTIES
+    PASS_REGULAR_EXPRESSION "frame saved to"
+    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/canvas.h"
+#include "render/spriteBatch.h"
 #include "simulation/definitions.h"
 
 #include <stdbool.h>
@@ -22,9 +22,16 @@ typedef struct Camera {
     /* The centre is the world point shown in the middle of the view. */
     float centreX;
     float centreY;
+    /* A cell's edge is this many pixels long on the screen, before any foreshortening. */
     float pixelsPerCell;
     /* One world unit of height lifts a point by this screen distance. */
     float pixelsPerHeight;
+    /* One world unit east moves a point by (eastX, eastY) pixels on the screen. */
+    float eastX;
+    float eastY;
+    /* One world unit north moves a point by (northX, northY) pixels on the screen. */
+    float northX;
+    float northY;
     float viewWidth;
     float viewHeight;
     float mapWidth;
@@ -34,11 +41,14 @@ typedef struct Camera {
 /* Sets up a camera for the view of a game and a map, looking at the map's middle. */
 void cameraCreate(Camera* camera, const ViewDefinition* view, float mapWidth, float mapHeight);
 
-/* Tells the camera the size of the view, which keeps the centre inside the map. */
+/* Tells the camera the size of the view, which keeps the centre over the map. */
 void cameraSetViewSize(Camera* camera, float width, float height);
 
-/* Moves the view by the given distance in world units and keeps it over the map. */
-void cameraScroll(Camera* camera, float deltaX, float deltaY);
+/*
+ * Moves the view by the given distance in screen pixels, so that the
+ * picture slides the same way in both views, and keeps it over the map.
+ */
+void cameraScroll(Camera* camera, float screenX, float screenY);
 
 /* Returns where a world position appears on the screen. */
 ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z);
@@ -50,3 +60,13 @@ ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z);
  * the map.
  */
 bool cameraPickGround(const Camera* camera, ScreenPoint point, float* x, float* y);
+
+/*
+ * Writes the matrix that takes world positions to the clip space of the
+ * graphics card, with its sixteen numbers stored column by column. It
+ * places every point exactly where cameraToScreen does.
+ */
+void cameraWorldToClip(const Camera* camera, float matrix[16]);
+
+/* Writes the size in pixels of the smallest screen rectangle that shows the whole map. */
+void cameraMapExtent(const Camera* camera, float* width, float* height);

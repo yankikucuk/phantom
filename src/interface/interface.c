@@ -2,7 +2,7 @@
 
 #include <math.h>
 
-/* The view scrolls this many cells per second. */
+/* The view scrolls as far per second as eighteen cell edges are long on the screen. */
 static const float SCROLL_SPEED = 18.0F;
 
 /* The mouse scrolls the view within this many pixels of the window's edge. */
@@ -17,7 +17,10 @@ static const float SMALLEST_HIT_RADIUS = 8.0F;
 /* The marker of an order fades out over this many seconds. */
 static const float MARKER_SECONDS = 0.6F;
 
-/* The arrow keys are bound to the directions in which they scroll. */
+/*
+ * The arrow keys are bound to the directions in which they scroll, on the
+ * screen, so the picture slides the same way in every view.
+ */
 typedef struct ScrollBinding {
     PlatformKey key;
     float x;
@@ -27,8 +30,8 @@ typedef struct ScrollBinding {
 static const ScrollBinding SCROLL_BINDINGS[] = {
     {PLATFORM_KEY_LEFT, -1.0F, 0.0F},
     {PLATFORM_KEY_RIGHT, 1.0F, 0.0F},
-    {PLATFORM_KEY_UP, 0.0F, 1.0F},
-    {PLATFORM_KEY_DOWN, 0.0F, -1.0F},
+    {PLATFORM_KEY_UP, 0.0F, -1.0F},
+    {PLATFORM_KEY_DOWN, 0.0F, 1.0F},
 };
 
 void interfaceCreate(Interface* interface, uint8_t localPlayer) {
@@ -47,10 +50,10 @@ static void scroll(const PlatformInput* input, Camera* camera, float seconds) {
     if (input->mouseInWindow) {
         directionX -= input->mouseX < SCROLL_EDGE ? 1.0F : 0.0F;
         directionX += input->mouseX > camera->viewWidth - SCROLL_EDGE ? 1.0F : 0.0F;
-        directionY += input->mouseY < SCROLL_EDGE ? 1.0F : 0.0F;
-        directionY -= input->mouseY > camera->viewHeight - SCROLL_EDGE ? 1.0F : 0.0F;
+        directionY -= input->mouseY < SCROLL_EDGE ? 1.0F : 0.0F;
+        directionY += input->mouseY > camera->viewHeight - SCROLL_EDGE ? 1.0F : 0.0F;
     }
-    float distance = SCROLL_SPEED * seconds;
+    float distance = SCROLL_SPEED * camera->pixelsPerCell * seconds;
     cameraScroll(camera, directionX * distance, directionY * distance);
 }
 
@@ -63,16 +66,22 @@ static ScreenPoint screenPosition(const Camera* camera, const EntityView* entity
                           fixedToFloat(entity->position.y), fixedToFloat(entity->position.z));
 }
 
-/* Tells whether a screen point lies on the entity as it is drawn. */
+/*
+ * Tells whether a screen point lies on the entity as it is drawn. A
+ * building is hit when the ground under the point lies in its footprint,
+ * which works in every view, and a unit when the point is near its centre.
+ */
 static bool isUnderPoint(const Camera* camera, const InterfaceView* view, const EntityView* entity,
                          ScreenPoint point) {
     const EntityDefinition* type = &view->definitions->entityTypes[entity->entityType];
-    ScreenPoint centre = screenPosition(camera, entity);
     if (type->components & COMPONENT_BUILDING) {
-        float halfWidth = (float)type->building.width * camera->pixelsPerCell / 2.0F;
-        float halfHeight = (float)type->building.height * camera->pixelsPerCell / 2.0F;
-        return fabsf(point.x - centre.x) <= halfWidth && fabsf(point.y - centre.y) <= halfHeight;
+        float x = 0.0F;
+        float y = 0.0F;
+        cameraPickGround(camera, point, &x, &y);
+        return fabsf(x - fixedToFloat(entity->position.x)) <= type->building.width / 2.0F &&
+               fabsf(y - fixedToFloat(entity->position.y)) <= type->building.height / 2.0F;
     }
+    ScreenPoint centre = screenPosition(camera, entity);
     float radius = fmaxf(fixedToFloat(type->radius) * camera->pixelsPerCell, SMALLEST_HIT_RADIUS);
     float deltaX = point.x - centre.x;
     float deltaY = point.y - centre.y;

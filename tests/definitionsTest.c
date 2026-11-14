@@ -44,7 +44,6 @@ static void testTerrainAndMovementClasses(void) {
     int32_t rock = definitionsFindTerrainClass(&definitions, "rock");
     int32_t cliff = definitionsFindTerrainClass(&definitions, "cliff");
     CHECK(ground == 0 && rock == 1 && cliff == 2);
-    CHECK(definitions.terrainClasses[rock].red == 132);
 
     const MovementClass* foot = &definitions.movementClasses[0];
     const MovementClass* wheeled = &definitions.movementClasses[1];

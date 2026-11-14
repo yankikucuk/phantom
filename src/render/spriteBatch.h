@@ -1,0 +1,71 @@
+#pragma once
+
+#include "platform/graphics.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * A sprite batch collects the quads of one frame on the processor, so the
+ * graphics card draws them all with a single call. A quad has four
+ * corners in window coordinates, a region of the atlas, a tint that
+ * multiplies its colour and carries its alpha, and the colour that
+ * replaces the masked part of the atlas. Quads are drawn in the order in
+ * which they were added, so later quads cover earlier ones.
+ */
+
+/* A screen point is measured in pixels from the top left corner of the view. */
+typedef struct ScreenPoint {
+    float x;
+    float y;
+} ScreenPoint;
+
+/* A colour with straight alpha, as the renderer writes colours. */
+typedef struct Color {
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+    uint8_t alpha;
+} Color;
+
+/* A rectangle of the atlas in texture coordinates, which run from 0 to 1. */
+typedef struct AtlasRegion {
+    float left;
+    float top;
+    float right;
+    float bottom;
+} AtlasRegion;
+
+typedef struct SpriteBatch {
+    GraphicsVertex* vertices;
+    uint32_t quadCount;
+    uint32_t capacity;
+} SpriteBatch;
+
+/*
+ * Takes the memory for the given number of quads. It returns false when
+ * memory runs out. The batch owns its memory until spriteBatchDestroy.
+ */
+bool spriteBatchCreate(SpriteBatch* batch, uint32_t capacity);
+
+/* Frees the memory of the batch. */
+void spriteBatchDestroy(SpriteBatch* batch);
+
+/* Empties the batch for the next frame. */
+void spriteBatchClear(SpriteBatch* batch);
+
+/*
+ * Adds a quad whose corners are given clockwise from the one that shows
+ * the region's top left. A triangle is a quad whose last two corners are
+ * the same. A full batch drops further quads.
+ */
+void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
+                        Color tint, Color owner);
+
+/* Adds a quad that is an upright rectangle on the screen. */
+void spriteBatchAddRectangle(SpriteBatch* batch, float left, float top, float width, float height,
+                             AtlasRegion region, Color tint, Color owner);
+
+/* Adds a line of the given thickness, drawn in the region, which should be a plain one. */
+void spriteBatchAddLine(SpriteBatch* batch, ScreenPoint from, ScreenPoint to, float thickness,
+                        AtlasRegion region, Color tint);

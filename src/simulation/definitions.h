@@ -31,14 +31,11 @@ typedef enum ComponentFlag {
 } ComponentFlag;
 
 /*
- * A terrain class such as ground or rock. The colour is only read by the
- * renderer, which draws each class as a plain coloured cell for now.
+ * A terrain class such as ground or rock. How a class looks is not part of
+ * the definitions: the materials of a terrain set stand for the classes.
  */
 typedef struct TerrainClass {
     char name[DEFINITIONS_NAME_CAPACITY];
-    uint8_t red;
-    uint8_t green;
-    uint8_t blue;
 } TerrainClass;
 
 /*

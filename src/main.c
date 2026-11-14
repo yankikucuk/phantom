@@ -2,18 +2,21 @@
  * The entry point of Phantom. It reads the settings from the command line
  * and starts a match, which it then either shows in a window with the
  * interface of the local player, or runs headless and reports its final
- * state hash. Both ways can record a replay or play one back.
+ * state hash. Both ways can record a replay or play one back, and a
+ * headless run can also draw its last tick into a PNG file.
  */
 
+#include "data/terrainSet.h"
 #include "interface/interface.h"
 #include "match/match.h"
+#include "platform/graphics.h"
 #include "platform/platform.h"
 #include "render/camera.h"
-#include "render/canvas.h"
 #include "render/renderer.h"
 #include "simulation/world.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,6 +27,8 @@
 typedef struct Settings {
     bool headless;
     uint32_t tickLimit;
+    /* A headless run draws its last tick into this PNG file when it is set. */
+    const char* dumpPath;
     MatchSettings match;
 } Settings;
 
@@ -48,10 +53,14 @@ static const uint64_t NANOSECONDS_PER_SECOND = 1000000000;
 /* The window shows the interface of this player. Players count from zero here. */
 static const uint8_t LOCAL_PLAYER = 0;
 
+/* A frame dump leaves this many pixels of background around the map. */
+static const float DUMP_MARGIN = 32.0F;
+
 static void printUsage(void) {
     fprintf(stderr, "usage: phantom [--headless] [--ticks count] [--seed number]\n"
                     "               [--game folder] [--map name]\n"
-                    "               [--record file.phr] [--replay file.phr]\n");
+                    "               [--record file.phr] [--replay file.phr]\n"
+                    "               [--dump file.png]\n");
 }
 
 /* Reads a whole decimal number between 1 and the maximum, inclusive. */
@@ -93,7 +102,8 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
                    !parseText(option, "--map", value, &match->mapName) &&
                    !parseText(option, "--record", value, &match->recordPath) &&
-                   !parseText(option, "--replay", value, &match->replayPath)) {
+                   !parseText(option, "--replay", value, &match->replayPath) &&
+                   !parseText(option, "--dump", value, &settings->dumpPath)) {
             return false;
         }
         index++;
@@ -147,6 +157,69 @@ static bool shouldStop(const Match* match, const Settings* settings) {
     return match->replaying && match->replayFinished;
 }
 
+/* Creates the renderer for the match's map, with the terrain set that the map names. */
+static Renderer* createRenderer(Platform* platform, const Match* match, const Settings* settings) {
+    TerrainSet terrainSet;
+    char error[MATCH_ERROR_CAPACITY];
+    if (!terrainSetLoad(settings->match.gameFolder, match->map.terrainSet, &match->definitions,
+                        &terrainSet, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return NULL;
+    }
+    return rendererCreate(platform, &match->map, &terrainSet, settings->match.gameFolder);
+}
+
+/* Draws one frame of the scene offscreen and writes it to the file. */
+static bool saveFrame(Platform* platform, Renderer* renderer, const Camera* camera,
+                      const RenderScene* scene, const char* path) {
+    renderFrame(renderer, camera, scene);
+    GraphicsImage image;
+    if (!graphicsReadFrame(platform, &image)) {
+        return false;
+    }
+    bool saved = graphicsSaveImage(path, &image);
+    graphicsFreeImage(&image);
+    return saved;
+}
+
+/*
+ * Draws the last tick of a headless run into a PNG file, in an image just
+ * large enough to show the whole map in the chosen view.
+ */
+static bool dumpFrame(const Match* match, const Settings* settings) {
+    Camera camera;
+    cameraCreate(&camera, &match->definitions.view, (float)match->map.width, (float)match->map.height);
+    float width = 0.0F;
+    float height = 0.0F;
+    cameraMapExtent(&camera, &width, &height);
+    int imageWidth = (int)ceilf(width + 2.0F * DUMP_MARGIN);
+    int imageHeight = (int)ceilf(height + 2.0F * DUMP_MARGIN);
+    cameraSetViewSize(&camera, (float)imageWidth, (float)imageHeight);
+    Platform* platform = platformCreateOffscreen(imageWidth, imageHeight);
+    Renderer* renderer = platform == NULL ? NULL : createRenderer(platform, match, settings);
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    bool saved = false;
+    if (renderer != NULL && snapshot != NULL) {
+        worldPublish(&match->world, snapshot);
+        RenderOverlay overlay = {0};
+        RenderScene scene = {
+            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay,
+        };
+        saved = saveFrame(platform, renderer, &camera, &scene, settings->dumpPath);
+    }
+    free(snapshot);
+    if (renderer != NULL) {
+        rendererDestroy(renderer);
+    }
+    if (platform != NULL) {
+        platformDestroy(platform);
+    }
+    if (saved) {
+        printf("frame saved to %s\n", settings->dumpPath);
+    }
+    return saved;
+}
+
 static int runHeadless(const Settings* settings) {
     Match* match = startMatch(settings);
     if (match == NULL) {
@@ -161,14 +234,15 @@ static int runHeadless(const Settings* settings) {
     }
     printf("tick %" PRIu32 " hash 0x%016" PRIx64 "\n", match->world.tick, worldHash(&match->world));
     bool reproduced = !match->replaying || reportReplay(match);
+    bool dumped = settings->dumpPath == NULL || dumpFrame(match, settings);
     bool written = endMatch(match);
-    return reproduced && written ? EXIT_SUCCESS : EXIT_FAILURE;
+    return reproduced && dumped && written ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 /* The screen keeps the state of the window that lives across frames. */
 typedef struct Screen {
     Platform* platform;
-    Canvas canvas;
+    Renderer* renderer;
     Camera camera;
     Interface interface;
     PlatformInput input;
@@ -197,7 +271,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     RenderScene scene = {
         &match->definitions, &match->map, screen->previous, screen->current, blend, &overlay,
     };
-    renderFrame(screen->platform, &screen->canvas, &screen->camera, &scene);
+    renderFrame(screen->renderer, &screen->camera, &scene);
 }
 
 /*
@@ -249,17 +323,23 @@ static int runWindowed(const Settings* settings) {
     screen.previous = malloc(sizeof(WorldSnapshot));
     screen.current = malloc(sizeof(WorldSnapshot));
     screen.platform = platformCreate("Phantom", 1280, 720);
-    bool ready = screen.previous != NULL && screen.current != NULL && screen.platform != NULL;
+    if (screen.platform != NULL) {
+        screen.renderer = createRenderer(screen.platform, match, settings);
+    }
+    bool ready = screen.previous != NULL && screen.current != NULL && screen.renderer != NULL;
     if (ready) {
         cameraCreate(&screen.camera, &match->definitions.view, (float)match->map.width,
                      (float)match->map.height);
         interfaceCreate(&screen.interface, LOCAL_PLAYER);
         runMainLoop(match, &screen, settings);
     }
+    /* The renderer's textures and buffers belong to the platform's device, so it goes first. */
+    if (screen.renderer != NULL) {
+        rendererDestroy(screen.renderer);
+    }
     if (screen.platform != NULL) {
         platformDestroy(screen.platform);
     }
-    canvasDestroy(&screen.canvas);
     free(screen.previous);
     free(screen.current);
     bool written = endMatch(match);

@@ -29,6 +29,7 @@ enum {
     INTERFACE_MAX_SELECTION = 256,
 };
 
+/* The state of the local player's interface, which lives across frames. */
 typedef struct Interface {
     uint8_t localPlayer;
     Handle selection[INTERFACE_MAX_SELECTION];

@@ -1,6 +1,6 @@
 #include "platform/platform.h"
 
-#include <SDL3/SDL.h>
+#include "platform/platformState.h"
 
 /*
  * The engine keeps its own main function in src/main.c, so SDL's header is
@@ -12,75 +12,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/*
- * The engine draws each frame into an image in main memory, and the
- * platform uploads that image to a texture and blits it onto the window.
- * Uploading and blitting are both built into SDL_GPU, so the platform
- * needs no shader of its own until the sprite renderer arrives.
- */
-struct Platform {
-    SDL_Window* window;
-    SDL_GPUDevice* device;
-    SDL_GPUTexture* image;
-    SDL_GPUTransferBuffer* imageUpload;
-    int imageWidth;
-    int imageHeight;
-};
+/* Each format is the one native to a backend: Vulkan, Direct3D 12 and Metal. */
+static const SDL_GPUShaderFormat SHADER_FORMATS =
+    SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL;
 
-enum {
-    BYTES_PER_PIXEL = 4,
-};
+/* An offscreen frame reads back with four bytes per pixel: red, green, blue and alpha. */
+static const Uint32 OFFSCREEN_BYTES_PER_PIXEL = 4;
 
-static void printSdlError(const char* action) {
+void platformPrintError(const char* action) {
     fprintf(stderr, "phantom: %s failed: %s\n", action, SDL_GetError());
-}
-
-static void releaseImage(Platform* platform) {
-    SDL_ReleaseGPUTransferBuffer(platform->device, platform->imageUpload);
-    SDL_ReleaseGPUTexture(platform->device, platform->image);
-    platform->imageUpload = NULL;
-    platform->image = NULL;
-    platform->imageWidth = 0;
-    platform->imageHeight = 0;
-}
-
-/* Creates the texture and the upload buffer for images of the given size. */
-static bool prepareImage(Platform* platform, int width, int height) {
-    if (platform->image != NULL && platform->imageWidth == width &&
-        platform->imageHeight == height) {
-        return true;
-    }
-    releaseImage(platform);
-    SDL_GPUTextureCreateInfo textureInfo = {
-        .type = SDL_GPU_TEXTURETYPE_2D,
-        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
-        .width = (Uint32)width,
-        .height = (Uint32)height,
-        .layer_count_or_depth = 1,
-        .num_levels = 1,
-    };
-    platform->image = SDL_CreateGPUTexture(platform->device, &textureInfo);
-    SDL_GPUTransferBufferCreateInfo bufferInfo = {
-        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
-        .size = (Uint32)(width * height * BYTES_PER_PIXEL),
-    };
-    platform->imageUpload = SDL_CreateGPUTransferBuffer(platform->device, &bufferInfo);
-    if (platform->image == NULL || platform->imageUpload == NULL) {
-        printSdlError("creating the frame image");
-        releaseImage(platform);
-        return false;
-    }
-    platform->imageWidth = width;
-    platform->imageHeight = height;
-    return true;
 }
 
 Platform* platformCreate(const char* title, int width, int height) {
     /* The engine has its own main function, so SDL is told it may start. */
     SDL_SetMainReady();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
-        printSdlError("SDL_Init");
+        platformPrintError("SDL_Init");
         return NULL;
     }
     Platform* platform = calloc(1, sizeof *platform);
@@ -90,21 +37,69 @@ Platform* platformCreate(const char* title, int width, int height) {
     }
     platform->window = SDL_CreateWindow(title, width, height, SDL_WINDOW_RESIZABLE);
     if (platform->window == NULL) {
-        printSdlError("SDL_CreateWindow");
+        platformPrintError("SDL_CreateWindow");
         platformDestroy(platform);
         return NULL;
     }
-    /* Each format is the one native to a backend: Vulkan, Direct3D 12 and Metal. */
-    SDL_GPUShaderFormat formats =
-        SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL;
-    platform->device = SDL_CreateGPUDevice(formats, false, NULL);
+    platform->device = SDL_CreateGPUDevice(SHADER_FORMATS, false, NULL);
     if (platform->device == NULL) {
-        printSdlError("SDL_CreateGPUDevice");
+        platformPrintError("SDL_CreateGPUDevice");
         platformDestroy(platform);
         return NULL;
     }
     if (!SDL_ClaimWindowForGPUDevice(platform->device, platform->window)) {
-        printSdlError("SDL_ClaimWindowForGPUDevice");
+        platformPrintError("SDL_ClaimWindowForGPUDevice");
+        platformDestroy(platform);
+        return NULL;
+    }
+    platform->targetFormat = SDL_GetGPUSwapchainTextureFormat(platform->device, platform->window);
+    if (!graphicsStart(platform)) {
+        platformDestroy(platform);
+        return NULL;
+    }
+    return platform;
+}
+
+/* Creates the image that an offscreen platform draws into, and the buffer that reads it back. */
+static bool createOffscreenTarget(Platform* platform, int width, int height) {
+    SDL_GPUTextureCreateInfo textureInfo = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = platform->targetFormat,
+        .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = (Uint32)width,
+        .height = (Uint32)height,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    platform->offscreenTarget = SDL_CreateGPUTexture(platform->device, &textureInfo);
+    SDL_GPUTransferBufferCreateInfo bufferInfo = {
+        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
+        .size = (Uint32)width * (Uint32)height * OFFSCREEN_BYTES_PER_PIXEL,
+    };
+    platform->offscreenDownload = SDL_CreateGPUTransferBuffer(platform->device, &bufferInfo);
+    platform->offscreenWidth = (uint32_t)width;
+    platform->offscreenHeight = (uint32_t)height;
+    return platform->offscreenTarget != NULL && platform->offscreenDownload != NULL;
+}
+
+Platform* platformCreateOffscreen(int width, int height) {
+    SDL_SetMainReady();
+    /* SDL chooses the GPU backend through the video subsystem, even when no window opens. */
+    if (width <= 0 || height <= 0 || !SDL_Init(SDL_INIT_VIDEO)) {
+        platformPrintError("SDL_Init");
+        return NULL;
+    }
+    Platform* platform = calloc(1, sizeof *platform);
+    if (platform == NULL) {
+        SDL_Quit();
+        return NULL;
+    }
+    /* The offscreen image has a fixed format, so a frame reads back as rows of RGBA bytes. */
+    platform->targetFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    platform->device = SDL_CreateGPUDevice(SHADER_FORMATS, false, NULL);
+    if (platform->device == NULL || !createOffscreenTarget(platform, width, height) ||
+        !graphicsStart(platform)) {
+        platformPrintError("creating the offscreen GPU device");
         platformDestroy(platform);
         return NULL;
     }
@@ -113,7 +108,9 @@ Platform* platformCreate(const char* title, int width, int height) {
 
 void platformDestroy(Platform* platform) {
     if (platform->device != NULL) {
-        releaseImage(platform);
+        graphicsStop(platform);
+        SDL_ReleaseGPUTransferBuffer(platform->device, platform->offscreenDownload);
+        SDL_ReleaseGPUTexture(platform->device, platform->offscreenTarget);
         if (platform->window != NULL) {
             SDL_ReleaseWindowFromGPUDevice(platform->device, platform->window);
         }
@@ -172,62 +169,13 @@ uint64_t platformNanoseconds(void) {
 }
 
 void platformWindowSize(const Platform* platform, int* width, int* height) {
+    if (platform->window == NULL) {
+        *width = (int)platform->offscreenWidth;
+        *height = (int)platform->offscreenHeight;
+        return;
+    }
     if (!SDL_GetWindowSize(platform->window, width, height)) {
         *width = 0;
         *height = 0;
     }
-}
-
-static void uploadImage(Platform* platform, SDL_GPUCommandBuffer* commands, const uint8_t* pixels) {
-    size_t size = (size_t)platform->imageWidth * (size_t)platform->imageHeight * BYTES_PER_PIXEL;
-    void* mapped = SDL_MapGPUTransferBuffer(platform->device, platform->imageUpload, true);
-    if (mapped == NULL) {
-        return;
-    }
-    SDL_memcpy(mapped, pixels, size);
-    SDL_UnmapGPUTransferBuffer(platform->device, platform->imageUpload);
-    SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commands);
-    SDL_GPUTextureTransferInfo source = {.transfer_buffer = platform->imageUpload};
-    SDL_GPUTextureRegion destination = {
-        .texture = platform->image,
-        .w = (Uint32)platform->imageWidth,
-        .h = (Uint32)platform->imageHeight,
-        .d = 1,
-    };
-    SDL_UploadToGPUTexture(copyPass, &source, &destination, true);
-    SDL_EndGPUCopyPass(copyPass);
-}
-
-void platformPresentImage(Platform* platform, const uint8_t* pixels, int width, int height) {
-    if (width <= 0 || height <= 0 || !prepareImage(platform, width, height)) {
-        return;
-    }
-    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
-    if (commands == NULL) {
-        printSdlError("SDL_AcquireGPUCommandBuffer");
-        return;
-    }
-    SDL_GPUTexture* target = NULL;
-    Uint32 targetWidth = 0;
-    Uint32 targetHeight = 0;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, platform->window, &target, &targetWidth,
-                                               &targetHeight)) {
-        printSdlError("SDL_WaitAndAcquireGPUSwapchainTexture");
-        SDL_CancelGPUCommandBuffer(commands);
-        return;
-    }
-    /* There is no target while the window is minimised. */
-    if (target != NULL) {
-        uploadImage(platform, commands, pixels);
-        SDL_GPUBlitInfo blit = {
-            .source = {.texture = platform->image,
-                       .w = (Uint32)platform->imageWidth,
-                       .h = (Uint32)platform->imageHeight},
-            .destination = {.texture = target, .w = targetWidth, .h = targetHeight},
-            .load_op = SDL_GPU_LOADOP_DONT_CARE,
-            .filter = SDL_GPU_FILTER_LINEAR,
-        };
-        SDL_BlitGPUTexture(commands, &blit);
-    }
-    SDL_SubmitGPUCommandBuffer(commands);
 }
