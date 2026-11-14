@@ -11,6 +11,12 @@
 /* Applies the tick's commands after checking each of them. */
 void applyCommands(World* world);
 
+/*
+ * Applies a command of production or buildings, which the command system
+ * has checked for its player, its entities and its target.
+ */
+void applyBuildCommand(World* world, const Command* command);
+
 /* Works on the route requests and the flow fields within the route budget of a tick. */
 void findRoutes(World* world);
 
@@ -26,8 +32,70 @@ void fireWeapons(World* world);
 /* Subtracts the damage of the tick and marks the entities that die. */
 void applyDamage(World* world);
 
+/* Lets every harvester look for fields, gather, return to a refinery and unload. */
+void harvestResources(World* world);
+
+/*
+ * Counts the power and the buildings of every player, advances the queues
+ * of the factories, lets finished units leave and repairs the buildings
+ * under repair, paying for each step from the owner's stock.
+ */
+void runFactories(World* world);
+
 /* Removes the entities marked as dying, which happens only at the end of a tick. */
 void removeDeadEntities(World* world);
+
+/*
+ * A footprint is a rectangle of cells given by its first cell and its size.
+ * A single cell is a footprint of one by one.
+ */
+typedef struct Footprint {
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} Footprint;
+
+/* Returns the footprint of a building of the type whose centre lies at the position. */
+Footprint footprintOf(const EntityDefinition* type, WorldPosition position);
+
+/*
+ * Returns how many cells lie between two footprints along the axis on which
+ * they are farthest apart, which is zero when they touch or overlap.
+ */
+int32_t footprintGap(Footprint first, Footprint second);
+
+/*
+ * Counts again the power that every player's buildings make and use and
+ * the set of building types that every player has. Dying buildings no
+ * longer count.
+ */
+void summarizePlayers(World* world);
+
+/*
+ * Pays the owner's share of a cost for the given part of the whole work:
+ * the paid amounts are raised to cost * done / total of every resource. It
+ * pays nothing and returns false when the stock does not cover all of it.
+ */
+bool payTowards(World* world, uint8_t player, const uint32_t* cost, uint32_t* paid, uint64_t done,
+                uint64_t total);
+
+/* Gives the player the amounts of every resource, which saturates at the largest stock. */
+void creditPlayer(World* world, uint8_t player, const uint32_t* amounts);
+
+/*
+ * Lets a unit of the type appear in a free cell beside the building in the
+ * slot, the cell nearest to the target point, for the building's owner. It
+ * returns the new unit's slot, or -1 when no cell beside it is free.
+ */
+int32_t spawnBeside(World* world, uint32_t building, uint16_t unitType, WorldPosition target);
+
+/*
+ * Takes the order at the position out of a factory's queue. Taking the
+ * head also forgets its progress and what it paid, so the caller refunds
+ * that first when it should be refunded.
+ */
+void factoryRemoveOrder(Factory* factory, uint32_t position);
 
 /* Returns the record of the live entity in the slot, or NULL when the slot is free. */
 EntityRecord* entityAtIndex(const World* world, uint32_t index);

@@ -89,6 +89,10 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         fail(match, "the world could not be created");
         return abandon(match);
     }
+    if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
+        fail(match, "the map holds resources in too many cells");
+        return abandon(match);
+    }
     spawnStartingUnits(match);
     if (settings->recordPath != NULL &&
         !startRecording(match, settings->recordPath, mapName, seed)) {

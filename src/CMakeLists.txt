@@ -16,13 +16,16 @@ target_link_libraries(phantomCore PRIVATE phantomWarnings)
 # The simulation must stay free of floating point; the floatCheck test in
 # tests/CMakeLists.txt enforces this for every file in src/simulation.
 add_library(phantomSimulation STATIC
+    simulation/buildCommands.c
     simulation/clusterMap.c
     simulation/clusterSearch.c
     simulation/combatSystem.c
     simulation/commandSystem.c
     simulation/commands.c
+    simulation/factorySystem.c
     simulation/flowField.c
     simulation/grid.c
+    simulation/harvestSystem.c
     simulation/movementSystem.c
     simulation/routeFinding.c
     simulation/routeHeap.c

@@ -6,14 +6,15 @@
  * player, type, flags or target are invalid, or when it names an entity
  * that belongs to another player. A handle that has gone stale, because
  * its entity died after the player selected it, only drops that entity,
- * and so does an entity that lacks the component the command needs.
+ * and so does an entity that lacks the component the command needs. The
+ * commands of production and buildings continue in buildCommands.c.
  */
 
 /* This gap of an eighth of a cell is kept between the goals of a group. */
 static const Fixed GROUP_GAP = FIXED_ONE / 8;
 
 static bool isWellFormed(const World* world, const Command* command) {
-    bool knownType = command->type == COMMAND_MOVE || command->type == COMMAND_ATTACK;
+    bool knownType = command->type >= COMMAND_MOVE && command->type <= COMMAND_USE_ABILITY;
     return knownType && command->player < world->playerCount && command->flags == 0 &&
            command->entityCount > 0 && command->entityCount <= COMMAND_MAX_ENTITIES;
 }
@@ -34,13 +35,26 @@ static bool isInsideMap(const World* world, WorldPosition position) {
            position.y < fixedFromInt((int32_t)world->grid.height);
 }
 
+/*
+ * Checks the target of the commands that have one: a position on the map,
+ * an enemy that can be hit, or an ability that the engine knows.
+ */
 static bool hasTarget(const World* world, const Command* command) {
-    if (command->type == COMMAND_MOVE) {
+    switch (command->type) {
+    case COMMAND_MOVE:
+    case COMMAND_PLACE:
+    case COMMAND_RALLY:
         return isInsideMap(world, command->targetPosition);
+    case COMMAND_USE_ABILITY:
+        return command->parameter == ABILITY_HARVEST && isInsideMap(world, command->targetPosition);
+    case COMMAND_ATTACK: {
+        int32_t target = livingIndex(world, command->targetEntity);
+        return target >= 0 && world->owners[target] != command->player &&
+               (entityAtIndex(world, (uint32_t)target)->components & COMPONENT_HEALTH);
     }
-    int32_t target = livingIndex(world, command->targetEntity);
-    return target >= 0 && world->owners[target] != command->player &&
-           (entityAtIndex(world, (uint32_t)target)->components & COMPONENT_HEALTH);
+    default:
+        return true;
+    }
 }
 
 /*
@@ -150,6 +164,8 @@ static void applyMove(World* world, const Command* command) {
         /* A move order ends any attack, so the units do not turn back to fight. */
         world->weapons[index].target = HANDLE_NONE;
         world->weapons[index].ordered = false;
+        /* A harvester that its player moves stops harvesting until it is told to again. */
+        world->harvesters[index].state = HARVESTER_IDLE;
         int32_t field = fields[movementClassOf(world, (uint32_t)index)];
         if (field >= 0) {
             joinFlowField(world, (uint32_t)index, field, goal);
@@ -178,17 +194,52 @@ static void applyAttack(World* world, const Command* command) {
     }
 }
 
-void applyCommands(World* world) {
-    for (uint32_t number = 0; number < world->tickCommandCount; number++) {
-        const Command* command = &world->tickCommands[number];
-        if (!isWellFormed(world, command) || !playerOwnsEntities(world, command) ||
-            !hasTarget(world, command)) {
+/*
+ * Sends the harvesters among the entities to gather from the field nearest
+ * to the target. What they carry stays on board, so a full one unloads
+ * first.
+ */
+static void applyHarvest(World* world, const Command* command) {
+    for (uint16_t number = 0; number < command->entityCount; number++) {
+        int32_t index = livingIndex(world, command->entities[number]);
+        if (index < 0 ||
+            !(entityAtIndex(world, (uint32_t)index)->components & COMPONENT_HARVESTER)) {
             continue;
         }
-        if (command->type == COMMAND_MOVE) {
-            applyMove(world, command);
-        } else {
-            applyAttack(world, command);
+        world->harvesters[index] = (Harvester){
+            .state = HARVESTER_SEEKING,
+            .cargo = world->harvesters[index].cargo,
+            .field = -1,
+            .searchPoint = command->targetPosition,
+        };
+    }
+}
+
+static void applyCommand(World* world, const Command* command) {
+    switch (command->type) {
+    case COMMAND_MOVE:
+        applyMove(world, command);
+        break;
+    case COMMAND_ATTACK:
+        applyAttack(world, command);
+        break;
+    case COMMAND_USE_ABILITY:
+        applyHarvest(world, command);
+        break;
+    default:
+        applyBuildCommand(world, command);
+        break;
+    }
+}
+
+void applyCommands(World* world) {
+    /* The commands check prerequisites against the buildings that stand now. */
+    summarizePlayers(world);
+    for (uint32_t number = 0; number < world->tickCommandCount; number++) {
+        const Command* command = &world->tickCommands[number];
+        if (isWellFormed(world, command) && playerOwnsEntities(world, command) &&
+            hasTarget(world, command)) {
+            applyCommand(world, command);
         }
     }
 }

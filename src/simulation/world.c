@@ -21,20 +21,26 @@ typedef void (*System)(World* world);
 
 /*
  * The fixed order of the systems, from commands through movement,
- * collision, combat and damage to the final clean-up, as entityModel.md
- * describes. Economy, production and sight join this table later.
+ * collision, combat, damage, the economy and production to the final
+ * clean-up, as entityModel.md describes. Sight joins this table later.
  */
 static const System SYSTEMS[] = {
-    applyCommands, findRoutes,  moveEntities,       separateEntities,
-    fireWeapons,   applyDamage, removeDeadEntities,
+    applyCommands, findRoutes,       moveEntities, separateEntities,   fireWeapons,
+    applyDamage,   harvestResources, runFactories, removeDeadEntities,
 };
 
 /* Returns the bytes of every array that is sized by the number of entities. */
 static size_t bytesPerEntity(void) {
     return sizeof(EntityRecord) + sizeof(uint16_t) + sizeof(bool) + sizeof(uint32_t) +
            sizeof(WorldPosition) + 2 * sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
-           sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Fixed) +
-           sizeof(WorldPosition) + sizeof(Handle) + sizeof(int32_t);
+           sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Harvester) + sizeof(Factory) +
+           sizeof(Repair) + sizeof(Fixed) + sizeof(WorldPosition) + sizeof(Handle) +
+           sizeof(int32_t);
+}
+
+/* Returns the bytes of the list of resource fields, which has a fixed capacity. */
+static size_t resourceFieldBytes(void) {
+    return WORLD_MAX_RESOURCE_CELLS * (sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint16_t));
 }
 
 static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, uint32_t height,
@@ -46,7 +52,8 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
            routeFinderMemory(cellCount) +
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
-           sizeof(int32_t) * neighbourCellCount + SPARE_ALIGNMENTS * alignof(max_align_t);
+           sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
+           SPARE_ALIGNMENTS * alignof(max_align_t);
 }
 
 /* Takes the zeroed memory for an array of entity values from the arena. */
@@ -62,13 +69,17 @@ static bool createEntityArrays(World* world) {
     world->healths = ENTITY_ARRAY(world, Fixed);
     world->movements = ENTITY_ARRAY(world, Movement);
     world->weapons = ENTITY_ARRAY(world, Weapon);
+    world->harvesters = ENTITY_ARRAY(world, Harvester);
+    world->factories = ENTITY_ARRAY(world, Factory);
+    world->repairs = ENTITY_ARRAY(world, Repair);
     world->pendingDamage = ENTITY_ARRAY(world, Fixed);
     world->pushes = ENTITY_ARRAY(world, WorldPosition);
     world->routeRequests = ENTITY_ARRAY(world, Handle);
     world->neighbours.next = ENTITY_ARRAY(world, int32_t);
     return world->positions != NULL && world->facings != NULL && world->turretFacings != NULL &&
            world->owners != NULL && world->entityTypes != NULL && world->healths != NULL &&
-           world->movements != NULL && world->weapons != NULL && world->pendingDamage != NULL &&
+           world->movements != NULL && world->weapons != NULL && world->harvesters != NULL &&
+           world->factories != NULL && world->repairs != NULL && world->pendingDamage != NULL &&
            world->pushes != NULL && world->routeRequests != NULL && world->neighbours.next != NULL;
 }
 
@@ -79,6 +90,26 @@ static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
     size_t count = (size_t)neighbours->width * neighbours->height;
     neighbours->first = arenaAllocate(&world->arena, sizeof(int32_t) * count, alignof(int32_t));
     return neighbours->first != NULL;
+}
+
+static bool createResourceFields(World* world) {
+    ResourceFields* fields = &world->resources;
+    fields->cells = arenaAllocate(&world->arena, sizeof(uint32_t) * WORLD_MAX_RESOURCE_CELLS,
+                                  alignof(uint32_t));
+    fields->types = arenaAllocate(&world->arena, WORLD_MAX_RESOURCE_CELLS, 1);
+    fields->amounts = arenaAllocate(&world->arena, sizeof(uint16_t) * WORLD_MAX_RESOURCE_CELLS,
+                                    alignof(uint16_t));
+    return fields->cells != NULL && fields->types != NULL && fields->amounts != NULL;
+}
+
+/* Every player starts with the starting stock of every resource. */
+static void startEconomies(World* world) {
+    for (uint32_t player = 0; player < world->playerCount; player++) {
+        for (uint32_t resource = 0; resource < world->definitions.resourceCount; resource++) {
+            world->players[player].stock[resource] =
+                world->definitions.resources[resource].startingStock;
+        }
+    }
 }
 
 bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t width, uint32_t height,
@@ -98,6 +129,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     bool created =
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
+        createResourceFields(world) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
         routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
         clusterMapCreate(&world->clusters, &world->arena, &world->grid, &world->routeFinder) &&
@@ -108,7 +140,30 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
         return false;
     }
     world->playerCount = playerCount;
+    startEconomies(world);
     randomSeed(&world->random, seed, WORLD_RANDOM_STREAM);
+    return true;
+}
+
+bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts) {
+    uint32_t cellCount = world->grid.width * world->grid.height;
+    uint32_t count = 0;
+    for (uint32_t cell = 0; cell < cellCount; cell++) {
+        count += amounts[cell] > 0;
+    }
+    if (count > WORLD_MAX_RESOURCE_CELLS) {
+        return false;
+    }
+    ResourceFields* fields = &world->resources;
+    fields->count = 0;
+    for (uint32_t cell = 0; cell < cellCount; cell++) {
+        if (amounts[cell] > 0) {
+            fields->cells[fields->count] = cell;
+            fields->types[fields->count] = types[cell];
+            fields->amounts[fields->count] = amounts[cell];
+            fields->count++;
+        }
+    }
     return true;
 }
 
@@ -117,11 +172,24 @@ void worldDestroy(World* world) {
     *world = (World){0};
 }
 
-/* Finds the first cell of a building's footprint, which is centred on its position. */
-static void footprintCorner(const EntityDefinition* type, WorldPosition position, int32_t* x,
-                            int32_t* y) {
-    *x = fixedFloor(position.x - fixedFromRatio(type->building.width, 2));
-    *y = fixedFloor(position.y - fixedFromRatio(type->building.height, 2));
+Footprint footprintOf(const EntityDefinition* type, WorldPosition position) {
+    return (Footprint){
+        fixedFloor(position.x - fixedFromRatio(type->building.width, 2)),
+        fixedFloor(position.y - fixedFromRatio(type->building.height, 2)),
+        type->building.width,
+        type->building.height,
+    };
+}
+
+int32_t footprintGap(Footprint first, Footprint second) {
+    int32_t gapX = first.x - (second.x + second.width);
+    int32_t otherGapX = second.x - (first.x + first.width);
+    int32_t gapY = first.y - (second.y + second.height);
+    int32_t otherGapY = second.y - (first.y + first.height);
+    int32_t gap = gapX > otherGapX ? gapX : otherGapX;
+    gap = gapY > gap ? gapY : gap;
+    gap = otherGapY > gap ? otherGapY : gap;
+    return gap > 0 ? gap : 0;
 }
 
 Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPosition position,
@@ -145,13 +213,22 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     world->healths[index] = type->health.maximum;
     world->movements[index] = (Movement){.goal = position};
     world->weapons[index] = (Weapon){0};
+    /* A new harvester sets out for the field nearest to where it appears. */
+    bool harvests = (type->components & COMPONENT_HARVESTER) != 0;
+    world->harvesters[index] = (Harvester){
+        .state = harvests ? HARVESTER_SEEKING : HARVESTER_IDLE,
+        .field = -1,
+        .searchPoint = position,
+    };
+    world->factories[index] = (Factory){0};
+    world->repairs[index] = (Repair){0};
     world->pendingDamage[index] = 0;
     if (type->components & COMPONENT_BUILDING) {
-        int32_t x = 0;
-        int32_t y = 0;
-        footprintCorner(type, position, &x, &y);
-        gridCoverCells(&world->grid, x, y, type->building.width, type->building.height, 1);
-        clusterMapMarkArea(&world->clusters, x, y, type->building.width, type->building.height);
+        Footprint footprint = footprintOf(type, position);
+        gridCoverCells(&world->grid, footprint.x, footprint.y, type->building.width,
+                       type->building.height, 1);
+        clusterMapMarkArea(&world->clusters, footprint.x, footprint.y, type->building.width,
+                           type->building.height);
     }
     return handle;
 }
@@ -180,11 +257,11 @@ void removeDeadEntities(World* world) {
         }
         const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
         if (type->components & COMPONENT_BUILDING) {
-            int32_t x = 0;
-            int32_t y = 0;
-            footprintCorner(type, world->positions[index], &x, &y);
-            gridCoverCells(&world->grid, x, y, type->building.width, type->building.height, -1);
-            clusterMapMarkArea(&world->clusters, x, y, type->building.width, type->building.height);
+            Footprint footprint = footprintOf(type, world->positions[index]);
+            gridCoverCells(&world->grid, footprint.x, footprint.y, type->building.width,
+                           type->building.height, -1);
+            clusterMapMarkArea(&world->clusters, footprint.x, footprint.y, type->building.width,
+                               type->building.height);
         }
         if (type->components & COMPONENT_MOVEMENT) {
             leaveFlowField(world, index);
@@ -296,6 +373,52 @@ static void hashWeapon(StateHash* hash, const Weapon* weapon) {
     stateHashUint32(hash, weapon->lastShotTick);
 }
 
+static void hashAmounts(StateHash* hash, const uint32_t* amounts) {
+    for (uint32_t resource = 0; resource < DEFINITIONS_MAX_RESOURCES; resource++) {
+        stateHashUint32(hash, amounts[resource]);
+    }
+}
+
+static void hashHarvester(StateHash* hash, const Harvester* harvester) {
+    stateHashUint32(hash, harvester->state);
+    stateHashUint32(hash, harvester->cargo);
+    stateHashUint32(hash, (uint32_t)harvester->progress);
+    stateHashUint32(hash, (uint32_t)harvester->field);
+    hashPosition(hash, harvester->searchPoint);
+    stateHashUint32(hash, harvester->refinery.value);
+    stateHashUint32(hash, harvester->waitTicks);
+}
+
+static void hashFactory(StateHash* hash, const Factory* factory) {
+    stateHashUint32(hash, factory->queueCount);
+    for (uint32_t number = 0; number < factory->queueCount; number++) {
+        stateHashUint32(hash, factory->queue[number]);
+    }
+    stateHashUint32(hash, factory->progress);
+    hashAmounts(hash, factory->paid);
+    stateHashUint32(hash, factory->ready);
+    stateHashUint32(hash, factory->hasRally);
+    hashPosition(hash, factory->rally);
+}
+
+static void hashRepair(StateHash* hash, const Repair* repair) {
+    stateHashUint32(hash, repair->active);
+    stateHashUint32(hash, (uint32_t)repair->healed);
+    hashAmounts(hash, repair->paid);
+}
+
+/* The economy of every player and the amounts left in every field enter the hash. */
+static void hashEconomy(StateHash* hash, const World* world) {
+    for (uint32_t player = 0; player < world->playerCount; player++) {
+        hashAmounts(hash, world->players[player].stock);
+    }
+    const ResourceFields* fields = &world->resources;
+    stateHashUint32(hash, fields->count);
+    for (uint32_t slot = 0; slot < fields->count; slot++) {
+        stateHashUint32(hash, fields->amounts[slot]);
+    }
+}
+
 static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     stateHashUint32(hash, poolHandleAt(&world->entities, index).value);
     stateHashUint32(hash, world->entityTypes[index]);
@@ -306,6 +429,9 @@ static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     stateHashUint32(hash, (uint32_t)world->healths[index]);
     hashMovement(hash, &world->movements[index]);
     hashWeapon(hash, &world->weapons[index]);
+    hashHarvester(hash, &world->harvesters[index]);
+    hashFactory(hash, &world->factories[index]);
+    hashRepair(hash, &world->repairs[index]);
 }
 
 /* The fields' costs follow from their goals and the map, so their states are enough. */
@@ -333,6 +459,7 @@ uint64_t worldHash(const World* world) {
     stateHashUint32(&hash, world->routeSearchEntity.value);
     stateHashUint32(&hash, world->planner.phase);
     hashFlowFields(&hash, &world->flowFields);
+    hashEconomy(&hash, world);
     stateHashUint32(&hash, world->routeRequestCount);
     for (uint32_t offset = 0; offset < world->routeRequestCount; offset++) {
         uint32_t slot = (world->routeRequestFirst + offset) % WORLD_MAX_ENTITIES;
@@ -351,14 +478,47 @@ static bool isMoving(const World* world, uint32_t index) {
            world->flowFields.fields[movement->flowField - 1].state == FLOW_FIELD_READY;
 }
 
+/* Describes a factory's queue and how far its head has come. */
+static FactoryView viewFactory(const World* world, uint32_t index) {
+    const Factory* factory = &world->factories[index];
+    FactoryView view = {
+        .entity = poolHandleAt(&world->entities, index),
+        .queueCount = factory->queueCount,
+        .ready = factory->ready,
+        .hasRally = factory->hasRally,
+        .rally = factory->rally,
+    };
+    for (uint32_t number = 0; number < factory->queueCount; number++) {
+        view.queue[number] = factory->queue[number];
+    }
+    if (factory->queueCount > 0) {
+        const EntityDefinition* type = &world->definitions.entityTypes[factory->queue[0]];
+        uint64_t total = (uint64_t)type->build.ticks * WORLD_PROGRESS_PER_TICK;
+        view.progress = (Fixed)(((uint64_t)factory->progress << FIXED_FRACTION_BITS) / total);
+    }
+    return view;
+}
+
+static void publishEconomy(const World* world, WorldSnapshot* snapshot) {
+    snapshot->playerCount = world->playerCount;
+    for (uint32_t player = 0; player < world->playerCount; player++) {
+        snapshot->players[player] = world->players[player];
+    }
+    snapshot->resourceCount = world->resources.count;
+    memcpy(snapshot->resourceAmounts, world->resources.amounts,
+           sizeof(uint16_t) * world->resources.count);
+}
+
 void worldPublish(const World* world, WorldSnapshot* snapshot) {
     snapshot->tick = world->tick;
     snapshot->entityCount = 0;
+    snapshot->factoryCount = 0;
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
-        if (entityAtIndex(world, index) == NULL) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        if (record == NULL) {
             continue;
         }
-        bool hasTurret = (entityAtIndex(world, index)->components & COMPONENT_TURRET) != 0;
+        bool hasTurret = (record->components & COMPONENT_TURRET) != 0;
         snapshot->entities[snapshot->entityCount++] = (EntityView){
             .entity = poolHandleAt(&world->entities, index),
             .position = world->positions[index],
@@ -370,6 +530,12 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
             .moving = isMoving(world, index),
             .lastShotTick = world->weapons[index].lastShotTick,
             .shotAt = world->weapons[index].shotAt,
+            .cargo = world->harvesters[index].cargo,
+            .repairing = world->repairs[index].active,
         };
+        if (record->components & COMPONENT_FACTORY) {
+            snapshot->factories[snapshot->factoryCount++] = viewFactory(world, index);
+        }
     }
+    publishEconomy(world, snapshot);
 }

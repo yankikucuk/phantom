@@ -35,6 +35,10 @@ enum {
     WORLD_MAX_COMMANDS_PER_TICK = 64,
     /* A route keeps this many waypoints, and a longer one is continued later. */
     WORLD_MAX_WAYPOINTS = 32,
+    /* At most this many cells of a map hold resources. */
+    WORLD_MAX_RESOURCE_CELLS = 16384,
+    /* Production advances by this many steps per tick at full speed. */
+    WORLD_PROGRESS_PER_TICK = 1024,
 };
 
 /* These are the states of a moving entity. */
@@ -78,6 +82,86 @@ typedef struct Weapon {
     WorldPosition shotAt;
 } Weapon;
 
+/*
+ * These are the states of a harvester. A harvester that its player moves
+ * becomes idle and stays so until it is told to harvest again.
+ */
+typedef enum HarvesterState {
+    HARVESTER_IDLE,
+    /* The harvester looks for a field, or for a refinery once it is full, and waits when none. */
+    HARVESTER_SEEKING,
+    HARVESTER_TO_FIELD,
+    HARVESTER_GATHERING,
+    HARVESTER_TO_REFINERY,
+    HARVESTER_UNLOADING,
+} HarvesterState;
+
+/* This is the harvester component of an entity. */
+typedef struct Harvester {
+    uint8_t state;
+    uint16_t cargo;
+    /* This collects the fractions of a unit gathered or unloaded per tick. */
+    Fixed progress;
+    /* This is the field that the harvester heads for or gathers from, or -1 for none. */
+    int32_t field;
+    /* The next field is the one nearest to this point. */
+    WorldPosition searchPoint;
+    Handle refinery;
+    /* A harvester that found nothing to do waits this many ticks before it looks again. */
+    uint16_t waitTicks;
+} Harvester;
+
+/*
+ * This is the factory component of an entity. The order at the head of the
+ * queue is the one in production, and it has paid its share of the cost
+ * for the progress made so far. A finished unit leaves as soon as a cell
+ * beside the factory is free, and a finished building waits to be placed.
+ */
+typedef struct Factory {
+    uint16_t queue[DEFINITIONS_MAX_QUEUE];
+    uint8_t queueCount;
+    /* The progress counts WORLD_PROGRESS_PER_TICK steps for every tick at full speed. */
+    uint32_t progress;
+    uint32_t paid[DEFINITIONS_MAX_RESOURCES];
+    bool ready;
+    bool hasRally;
+    WorldPosition rally;
+} Factory;
+
+/*
+ * A building under repair counts the health that it has regained and what
+ * it has paid for that, so every step pays its exact share of the cost.
+ */
+typedef struct Repair {
+    bool active;
+    Fixed healed;
+    uint32_t paid[DEFINITIONS_MAX_RESOURCES];
+} Repair;
+
+/*
+ * The economy of one player: the stock of every resource, the power that
+ * its buildings make and use, and the set of building types that it has,
+ * which the prerequisites of the tech tree are checked against.
+ */
+typedef struct PlayerEconomy {
+    uint32_t stock[DEFINITIONS_MAX_RESOURCES];
+    int32_t powerMade;
+    int32_t powerUsed;
+    EntityTypeSet buildings;
+} PlayerEconomy;
+
+/*
+ * The cells that hold resources, in the order of their cell numbers, with
+ * the type and the remaining amount of each. A harvester names a field by
+ * its position in this list.
+ */
+typedef struct ResourceFields {
+    uint32_t count;
+    uint32_t* cells;
+    uint8_t* types;
+    uint16_t* amounts;
+} ResourceFields;
+
 /* The pool keeps this record for each entity: its components and whether it dies. */
 typedef struct EntityRecord {
     uint32_t components;
@@ -98,18 +182,40 @@ typedef struct EntityView {
     bool moving;
     uint32_t lastShotTick;
     WorldPosition shotAt;
+    /* A harvester shows how much it carries. */
+    uint16_t cargo;
+    bool repairing;
 } EntityView;
+
+/* The part of a factory that a renderer or an interface may see. */
+typedef struct FactoryView {
+    Handle entity;
+    uint8_t queueCount;
+    uint16_t queue[DEFINITIONS_MAX_QUEUE];
+    /* This is the share of the head of the queue that is done, from 0 to FIXED_ONE. */
+    Fixed progress;
+    bool ready;
+    bool hasRally;
+    WorldPosition rally;
+} FactoryView;
 
 /*
  * The read-only description of the world that the simulation publishes
  * after each tick. Renderers read only this description, never the world
  * itself, so data flows from the simulation to the renderer only. The
- * entities appear in the order of their index.
+ * entities and the factories appear in the order of their index, and the
+ * amounts of the resource fields in the order of their cells.
  */
 typedef struct WorldSnapshot {
     uint32_t tick;
     uint32_t entityCount;
     EntityView entities[WORLD_MAX_ENTITIES];
+    uint32_t playerCount;
+    PlayerEconomy players[WORLD_MAX_PLAYERS];
+    uint32_t factoryCount;
+    FactoryView factories[WORLD_MAX_ENTITIES];
+    uint32_t resourceCount;
+    uint16_t resourceAmounts[WORLD_MAX_RESOURCE_CELLS];
 } WorldSnapshot;
 
 /* The neighbour grid links the entities of each square of cells into a list. */
@@ -144,6 +250,9 @@ typedef struct World {
     Fixed* healths;
     Movement* movements;
     Weapon* weapons;
+    Harvester* harvesters;
+    Factory* factories;
+    Repair* repairs;
     Fixed* pendingDamage;
     WorldPosition* pushes;
     /* The route requests form a ring of entity handles. */
@@ -154,6 +263,8 @@ typedef struct World {
     Handle routeSearchEntity;
     WorldPosition routeSearchGoal;
     uint32_t playerCount;
+    PlayerEconomy players[WORLD_MAX_PLAYERS];
+    ResourceFields resources;
     Random random;
     uint32_t tick;
     /* Only the command system reads the commands of the running tick. */
@@ -173,6 +284,23 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
 
 /* Releases all memory of the world. */
 void worldDestroy(World* world);
+
+/*
+ * Puts the resources of the map into the cells before the first tick. The
+ * arrays hold the resource type and the amount of every cell, in the order
+ * of the cells, where an amount of zero means none. It returns false and
+ * changes nothing when more than WORLD_MAX_RESOURCE_CELLS cells hold any.
+ */
+bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts);
+
+/*
+ * Tells whether the player may place a building of the entity type with
+ * the centre of its footprint at the position. Every cell of the footprint
+ * must lie on the map, be buildable, hold no resources and be free of
+ * buildings and units, and the footprint must lie within the placement
+ * distance of the rules from a building that the player already has.
+ */
+bool worldCanPlace(const World* world, uint8_t player, uint16_t entityType, WorldPosition position);
 
 /*
  * Adds an entity of the given type for a player and returns its handle, or
