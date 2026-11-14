@@ -1,0 +1,75 @@
+# Mission, campaign, saved game, replay and mod files
+
+## File extensions
+
+Phantom uses short extensions of three letters for its own files.
+
+| Extension | File |
+|---|---|
+| `.phx` | A map or a mission |
+| `.phc` | A campaign |
+| `.phs` | A saved game |
+| `.phr` | A replay |
+| `.phm` | A mod |
+
+## Maps and missions
+
+A map or a mission is stored as a single file, which is a zip package.
+A player only has to handle one file, while someone who makes a mod can
+still open the package and look inside.
+
+The package contains a file called `map.lua` with the title, the
+players, the starting positions and the rules of the map. It also
+records the tick rate if the map uses a different rate from the game's
+default. A second file, `terrain.bin`, holds the layers of the terrain
+in a compressed binary form, because large maps would be far too big as
+text. Its contents are described in the terrain decision. Missions that
+belong to a campaign also carry a script called `mission.lua`, which
+contains the triggers, the objectives and the cut-scenes. Skirmish maps
+have no such script. Finally, the folders `briefing` and `assets` hold
+the briefing and any pictures or sounds that belong only to this map.
+
+## Campaigns
+
+A campaign is a package of the same kind. It contains the missions, the
+order in which they are played and the branches between them.
+
+## Saved games
+
+A saved game is a binary file made of sections, much like a PNG or a
+RIFF file. The first section is a header with the format version, the
+engine version, a hash of the game definitions, the name of the map, the
+date, the play time and a small picture. The list of saved games shows
+this information without reading the rest of the file.
+
+The second section holds the simulation, which means every entity
+together with its components. The handle design allows this data to be
+written directly.
+
+The third section holds the state of the mission script. Lua's internal
+state cannot be written to a file, so a mission script has to keep its
+state in a table that the engine provides, and the engine saves that
+table.
+
+The fourth section holds the state of the interface, such as the camera
+position, the selection and the control groups.
+
+Every section has its own version number. When a game saved with an
+older version of the engine is loaded, its sections are upgraded, so
+old saved games keep working. Autosaves use the same format.
+
+## Replays
+
+Because the simulation is deterministic, a replay only has to record how
+the game started and what the players did. It stores the map, the hash
+of the game definitions and the random seed, followed by every player's
+commands, tick by tick. At regular intervals it also stores a hash of
+the simulation state, so a replay that drifts away from the original
+game is noticed immediately. The same structure will later be the basis
+of multiplayer.
+
+## Mods
+
+A mod is a package with a manifest that gives its name, its version,
+the mods it depends on and its place in the loading order. The details
+are described in the Lua scripting decision.
