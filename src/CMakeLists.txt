@@ -18,3 +18,16 @@ target_link_libraries(phantomCore PRIVATE phantomWarnings)
 add_library(phantomSimulation STATIC
     simulation/world.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
+
+# The platform layer is the only part of the engine that sees SDL.
+add_library(phantomPlatform STATIC
+    platform/platform.c)
+target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
+
+add_library(phantomRender STATIC
+    render/renderer.c)
+target_link_libraries(phantomRender PUBLIC phantomPlatform phantomSimulation PRIVATE phantomWarnings)
+
+add_executable(phantom main.c)
+target_link_libraries(phantom PRIVATE phantomRender phantomSimulation phantomPlatform phantomWarnings)

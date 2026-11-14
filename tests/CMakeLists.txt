@@ -31,3 +31,8 @@ add_test(NAME floatCheckDetectsFloats
     COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
+
+# The headless mode must run and print the final state hash.
+add_test(NAME headlessRun COMMAND phantom --headless --ticks 600)
+set_tests_properties(headlessRun PROPERTIES
+    PASS_REGULAR_EXPRESSION "^tick 600 hash 0x[0-9a-f]+")
