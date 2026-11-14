@@ -96,13 +96,14 @@ The host has to observe three rules for a deterministic state:
 - The libraries are opened before the flag is set, because opening the
   math library creates `math.pi` and `math.huge`. Those two values stay
   readable afterwards, but any arithmetic on them raises the error. The
-  script host of a later milestone removes them from the sandbox.
+  script host in `src/script` removes them from the states that run in
+  the simulation.
 - The state is created with `lua_newstate` and a fixed hash seed instead
   of `luaL_newstate`, which picks a random seed and would make the order
   of `pairs` differ between runs.
-- `math.random` keeps its own randomly seeded generator. Scripts in the
-  simulation must use the engine's generator instead, which the script
-  host will provide.
+- `math.random` keeps its own randomly seeded generator, so the script
+  host removes it, together with `math.randomseed`, from every state.
+  Mission scripts will receive the engine's generator when they arrive.
 
 The test `tests/luaDeterministicTest.c` checks that integer code still
 runs, that each kind of float creation listed above is rejected, that the

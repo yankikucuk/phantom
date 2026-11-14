@@ -23,6 +23,8 @@ Unit tests cover the core library, and a determinism test runs the
 simulation twice with the same input and requires the same hash on every
 tick. clang-format and clang-tidy are configured as well.
 
+The first milestone is complete.
+
 ## The second milestone: the first playable slice
 
 The second milestone produces the first version that can be played.
@@ -40,6 +42,33 @@ finding uses A* on the grid together with simple local avoidance, and
 weapons, damage, health and death work. Finally, replays can be recorded
 and played back, and a test checks that two runs of the same game are
 identical.
+
+### Status
+
+The second milestone is complete. The script host runs Lua in a sandbox
+with a memory cap and an instruction budget, and the states for the
+simulation use the deterministic mode. The test game in `games/proving`
+defines a rifleman, a scout and an outpost, and its map, the crossing,
+has a ridge of rock that only infantry can climb. Units move with A* and
+local avoidance, fight, die and are removed at the end of the tick.
+Commands travel through the queue, replays are recorded and checked, and
+the front view shows the game with placeholder shapes. The choices made
+along the way are described in `docs/decisions/firstPlayableSlice.md`.
+
+These parts were postponed and are not yet scheduled in a milestone:
+
+- The zip packaging of maps as `.phx` files and the binary
+  `terrain.bin`. Maps are folders with a `map.lua` until the map editor
+  exists, and their cell layer is written as text.
+- The inheritance of definitions, where one definition builds on
+  another.
+- The sight system and the fog of war. The sight component is already
+  loaded.
+- Projectiles. Weapons hit their target at once.
+- Fuzz tests for the readers of definitions, maps and replays.
+
+Hierarchical route finding and flow fields already belong to the third
+milestone.
 
 ## Later milestones
 
