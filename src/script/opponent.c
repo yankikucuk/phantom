@@ -126,14 +126,21 @@ static void recordError(Opponent* opponent, const char* message) {
 /*
  * Prepares a thought: a full budget, no commands yet, the entities that the
  * player sees and a threat map to be built when it is first asked for.
- * Until the sight system exists, a player sees every entity.
+ * Under the fog of war the player sees only what its entities see, so a
+ * computer opponent plays as fairly as a human; without it, everything.
  */
 static void prepare(Opponent* opponent) {
     scriptRefillBudget(opponent->script);
     opponent->commandCount = 0;
     opponent->threatsBuilt = false;
+    const World* world = opponent->world;
+    memset(&opponent->visible, 0, sizeof opponent->visible);
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
-        entitySetAdd(&opponent->visible, index);
+        Handle entity = poolHandleAt(&world->entities, index);
+        /* An empty slot gives a handle of no living entity, which no player sees. */
+        if (worldEntitySeen(world, opponent->player, entity)) {
+            entitySetAdd(&opponent->visible, index);
+        }
     }
 }
 

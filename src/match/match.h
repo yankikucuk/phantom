@@ -65,6 +65,11 @@ typedef struct MatchSettings {
      */
     MatchOpponent opponents[WORLD_MAX_PLAYERS];
     uint32_t opponentCount;
+    /*
+     * This turns the fog of war off for the match when the game has it on.
+     * A replay and a saved game bring their own.
+     */
+    bool fogDisabled;
 } MatchSettings;
 
 /*

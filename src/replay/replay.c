@@ -9,6 +9,7 @@ enum {
      * The fixed header holds the magic, six numbers, the mission's flag and
      * hash, and the length of the map name.
      */
+    /* The header of the third version; the fourth adds a byte for the fog of war. */
     FIXED_HEADER_SIZE = MAGIC_SIZE + 4 + 4 + 8 + 8 + 8 + 4 + 1 + 8 + 2,
     RECORD_COMMANDS = 1,
     RECORD_HASH = 2,
@@ -51,6 +52,7 @@ bool replayWriterOpen(ReplayWriter* writer, const char* path, const ReplayHeader
     writeNumber(writer, header->hashInterval, 4);
     writeNumber(writer, header->mission, 1);
     writeNumber(writer, header->missionHash, 8);
+    writeNumber(writer, header->fogOfWar, 1);
     writeNumber(writer, nameLength, 2);
     writeBytes(writer, header->mapName, nameLength);
     return !writer->failed;
@@ -128,8 +130,14 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     if (reader->size < FIXED_HEADER_SIZE || memcmp(bytes, MAGIC, MAGIC_SIZE) != 0) {
         return failOpen(reader, error, errorCapacity, "the file is not a replay");
     }
-    if (readNumber(bytes + 8, 4) != REPLAY_FORMAT_VERSION) {
+    uint64_t version = readNumber(bytes + 8, 4);
+    if (version != 3 && version != REPLAY_FORMAT_VERSION) {
         return failOpen(reader, error, errorCapacity, "the replay has an unknown format version");
+    }
+    /* The fourth version holds the fog of war in a byte before the map's name. */
+    size_t extra = version == REPLAY_FORMAT_VERSION ? 1 : 0;
+    if (reader->size < FIXED_HEADER_SIZE + extra) {
+        return failOpen(reader, error, errorCapacity, "the replay header is damaged");
     }
     ReplayHeader* header = &reader->header;
     header->ticksPerSecond = (uint32_t)readNumber(bytes + 12, 4);
@@ -139,13 +147,15 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     header->hashInterval = (uint32_t)readNumber(bytes + 40, 4);
     header->mission = bytes[44] != 0;
     header->missionHash = readNumber(bytes + 45, 8);
-    size_t nameLength = (size_t)readNumber(bytes + 53, 2);
-    if (nameLength >= REPLAY_MAP_NAME_CAPACITY || reader->size < FIXED_HEADER_SIZE + nameLength) {
+    header->fogOfWar = extra == 1 && bytes[53] != 0;
+    size_t nameLength = (size_t)readNumber(bytes + 53 + extra, 2);
+    size_t headerSize = FIXED_HEADER_SIZE + extra;
+    if (nameLength >= REPLAY_MAP_NAME_CAPACITY || reader->size < headerSize + nameLength) {
         return failOpen(reader, error, errorCapacity, "the replay header is damaged");
     }
-    memcpy(header->mapName, bytes + FIXED_HEADER_SIZE, nameLength);
+    memcpy(header->mapName, bytes + headerSize, nameLength);
     header->mapName[nameLength] = '\0';
-    reader->offset = FIXED_HEADER_SIZE + nameLength;
+    reader->offset = headerSize + nameLength;
     return true;
 }
 

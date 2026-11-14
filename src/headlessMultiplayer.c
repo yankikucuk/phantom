@@ -161,6 +161,7 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
         fprintf(stderr, "phantom: %s\n", error);
         return false;
     }
+    multiplayerSetFogOfWar(&session, settings->fogOfWar);
     bool played = false;
     Match* match = NULL;
     Opponent* autopilot = NULL;

@@ -22,11 +22,12 @@ typedef void (*System)(World* world);
 /*
  * The fixed order of the systems, from commands through movement,
  * collision, combat, damage, the economy and production to the final
- * clean-up, as entityModel.md describes. Sight joins this table later.
+ * clean-up, as entityModel.md describes, and last the sight, so every
+ * player's view shows the world as the tick left it.
  */
 static const System SYSTEMS[] = {
-    applyCommands,   findRoutes,  moveEntities,     separateEntities, fireWeapons,
-    moveProjectiles, applyDamage, harvestResources, runFactories,     removeDeadEntities,
+    applyCommands, findRoutes,       moveEntities, separateEntities,   fireWeapons, moveProjectiles,
+    applyDamage,   harvestResources, runFactories, removeDeadEntities, updateSight,
 };
 
 /* Returns the bytes of every array that is sized by the number of entities. */
@@ -49,7 +50,8 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
     uint32_t clusterCount =
         ((width + CLUSTER_EDGE - 1) / CLUSTER_EDGE) * ((height + CLUSTER_EDGE - 1) / CLUSTER_EDGE);
     return WORLD_MAX_ENTITIES * bytesPerEntity() + 2 * (size_t)cellCount +
-           gridCornerBytes(width, height) + routeFinderMemory(cellCount) +
+           gridCornerBytes(width, height) + (size_t)cellCount * WORLD_MAX_PLAYERS +
+           routeFinderMemory(cellCount) +
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
            sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
@@ -96,6 +98,11 @@ static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
     return neighbours->first != NULL;
 }
 
+static bool createVisibility(World* world, uint32_t cellCount) {
+    world->visibility = arenaAllocate(&world->arena, (size_t)cellCount * WORLD_MAX_PLAYERS, 1);
+    return world->visibility != NULL;
+}
+
 static bool createResourceFields(World* world) {
     ResourceFields* fields = &world->resources;
     fields->cells = arenaAllocate(&world->arena, sizeof(uint32_t) * WORLD_MAX_RESOURCE_CELLS,
@@ -133,7 +140,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     bool created =
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
-        createResourceFields(world) &&
+        createResourceFields(world) && createVisibility(world, cellCount) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
         routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
         clusterMapCreate(&world->clusters, &world->arena, &world->grid, &world->routeFinder) &&
@@ -532,6 +539,11 @@ uint64_t worldHash(const World* world) {
     hashFlowFields(&hash, &world->flowFields);
     hashEconomy(&hash, world);
     hashProjectiles(&hash, world);
+    if (world->fogOfWar) {
+        for (uint32_t player = 0; player < world->playerCount; player++) {
+            stateHashUint32(&hash, world->exploredCounts[player]);
+        }
+    }
     stateHashUint32(&hash, world->routeRequestCount);
     for (uint32_t offset = 0; offset < world->routeRequestCount; offset++) {
         uint32_t slot = (world->routeRequestFirst + offset) % WORLD_MAX_ENTITIES;

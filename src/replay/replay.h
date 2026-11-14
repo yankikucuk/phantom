@@ -29,10 +29,11 @@
 
 enum {
     /*
-     * The second version gave every command its parameter, and the third
-     * records whether the map's mission script runs, and which script.
+     * The second version gave every command its parameter, the third
+     * records whether the map's mission script runs, and which script, and
+     * the fourth whether the fog of war was on.
      */
-    REPLAY_FORMAT_VERSION = 3,
+    REPLAY_FORMAT_VERSION = 4,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 
@@ -50,6 +51,8 @@ typedef struct ReplayHeader {
      */
     bool mission;
     uint64_t missionHash;
+    /* Whether each player saw only what its entities saw; the third version had none. */
+    bool fogOfWar;
     char mapName[REPLAY_MAP_NAME_CAPACITY];
 } ReplayHeader;
 

@@ -60,6 +60,9 @@ void multiplayerSetReady(MultiplayerSession* session, bool ready);
 /* Tells whether this machine's copy of the lobby's map is the host's. */
 bool multiplayerMapMatches(const MultiplayerSession* session);
 
+/* On the hosting machine, chooses whether the game is played with the fog of war. */
+void multiplayerSetFogOfWar(MultiplayerSession* session, bool fogOfWar);
+
 /* Tells whether this machine hosts the relay. */
 bool multiplayerHosting(const MultiplayerSession* session);
 

@@ -22,6 +22,8 @@
  *   opponent.random(low, high)            a whole number from low to high
  *
  *   world.mapSize()                       the width and height in cells
+ *   world.explored(x, y)                  whether the player has ever seen the cell
+ *   world.seen(x, y)                      whether the player sees the cell now
  *   world.typeInfo(type)                  what a type is, costs, needs and does,
  *                                         with its damage per second as firepower
  *   world.myUnits()                       the player's own units and buildings
@@ -178,6 +180,26 @@ static int worldMapSize(lua_State* state) {
     lua_pushinteger(state, world->grid.width);
     lua_pushinteger(state, world->grid.height);
     return 2;
+}
+
+/* Under the fog of war, whether the player has ever seen the cell; without it, always. */
+static int worldExplored(lua_State* state) {
+    const Opponent* opponent = opponentOf(state);
+    lua_Integer x = luaL_checkinteger(state, 1);
+    lua_Integer y = luaL_checkinteger(state, 2);
+    lua_pushboolean(state,
+                    worldCellExplored(opponent->world, opponent->player, (int32_t)x, (int32_t)y));
+    return 1;
+}
+
+/* Under the fog of war, whether the player sees the cell now; without it, always. */
+static int worldSeen(lua_State* state) {
+    const Opponent* opponent = opponentOf(state);
+    lua_Integer x = luaL_checkinteger(state, 1);
+    lua_Integer y = luaL_checkinteger(state, 2);
+    lua_pushboolean(state,
+                    worldCellSeen(opponent->world, opponent->player, (int32_t)x, (int32_t)y));
+    return 1;
 }
 
 /* Pushes a list of the names of the types in the set, in the order of the definitions. */
@@ -570,6 +592,8 @@ static const luaL_Reg OPPONENT_FUNCTIONS[] = {
 
 static const luaL_Reg WORLD_FUNCTIONS[] = {
     {"mapSize", worldMapSize},
+    {"explored", worldExplored},
+    {"seen", worldSeen},
     {"typeInfo", worldTypeInfo},
     {"myUnits", worldMyUnits},
     {"enemies", worldEnemies},

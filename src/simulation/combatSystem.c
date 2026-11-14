@@ -39,10 +39,12 @@ static bool isInRange(const World* world, uint32_t index, uint32_t target) {
     return distance <= typeOf(world, index)->weapon.range + typeOf(world, target)->radius;
 }
 
+/* An enemy is a target only while the shooter's side sees it, under the fog of war. */
 static bool isEnemyTarget(const World* world, uint32_t index, uint32_t other) {
     const EntityRecord* record = entityAtIndex(world, other);
     return record != NULL && !record->dying && (record->components & COMPONENT_HEALTH) &&
-           world->owners[other] != world->owners[index];
+           world->owners[other] != world->owners[index] &&
+           worldEntitySeen(world, world->owners[index], poolHandleAt(&world->entities, other));
 }
 
 /* Finds the closest enemy within range, preferring the lower index on a tie, or returns -1 when

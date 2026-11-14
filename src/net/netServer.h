@@ -58,6 +58,9 @@ const NetLobby* netServerLobby(const NetServer* server);
 
 bool netServerStarted(const NetServer* server);
 
+/* Chooses whether the game is played with the fog of war, while it has not started. */
+void netServerSetFogOfWar(NetServer* server, bool fogOfWar);
+
 /* Returns how many players are connected and hold a slot. */
 uint32_t netServerPlayerCount(const NetServer* server);
 

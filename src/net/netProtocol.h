@@ -21,7 +21,7 @@
  */
 
 enum {
-    NET_PROTOCOL_VERSION = 2,
+    NET_PROTOCOL_VERSION = 3,
     NET_VERSION_CAPACITY = 64,
     NET_MAX_SLOTS = 8,
     NET_NAME_CAPACITY = 32,
@@ -86,6 +86,8 @@ typedef struct NetLobby {
     char mapName[NET_MAP_CAPACITY];
     /* The hash of the host's map, which every player's copy must match to be ready. */
     uint64_t mapHash;
+    /* Whether the fog of war is on, as the host chose; every machine must play alike. */
+    bool fogOfWar;
     uint32_t slotCount;
     NetSlot slots[NET_MAX_SLOTS];
 } NetLobby;

@@ -120,7 +120,7 @@ static void printUsage(void) {
                     "               [--video file.webm]\n"
                     "               [--opponent player=script[:easy|normal|hard]] ...\n"
                     "               [--host port | --join host:port] [--name player]\n"
-                    "               [--autopilot script[:easy|normal|hard]]\n"
+                    "               [--autopilot script[:easy|normal|hard]] [--no-fog]\n"
                     "               [--dump file.png]\n");
 }
 
@@ -196,6 +196,10 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
         uint64_t number = 0;
         if (strcmp(option, "--headless") == 0) {
             settings->headless = true;
+            continue;
+        }
+        if (strcmp(option, "--no-fog") == 0) {
+            match->fogDisabled = true;
             continue;
         }
         if (strcmp(option, "--ticks") == 0 && parseNumber(value, UINT32_MAX, &number)) {
@@ -1022,6 +1026,7 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
         fprintf(stderr, "phantom: %s\n", error);
         return NULL;
     }
+    multiplayerSetFogOfWar(session, !match->fogDisabled);
     LobbySettings lobby = {match->gameFolder, match->mapName, COMPUTER_SCRIPT, match->seed};
     if (!lobbyScreenRun(screen->platform, session, &lobby)) {
         multiplayerClose(session);
@@ -1112,6 +1117,7 @@ static int runHeadlessMultiplayer(const Settings* settings) {
         .seed = settings->match.seed,
         .tickLimit = settings->tickLimit != 0 ? settings->tickLimit : DEFAULT_HEADLESS_TICKS,
         .autopilot = settings->autopilot,
+        .fogOfWar = !settings->match.fogDisabled,
         .replacement = {.difficulty = OPPONENT_NORMAL},
     };
     snprintf(multiplayer.replacement.script, sizeof multiplayer.replacement.script, "%s",

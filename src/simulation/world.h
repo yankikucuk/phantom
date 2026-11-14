@@ -46,8 +46,10 @@ enum {
     WORLD_SPAWN_RINGS = 8,
     /* At most this many projectiles fly at once; a weapon that would fire one more holds it. */
     WORLD_MAX_PROJECTILES = 4096,
+    /* The sight system brings every player's view up to date once in this many ticks. */
+    WORLD_SIGHT_INTERVAL = 5,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 2,
+    WORLD_STATE_VERSION = 3,
 };
 
 /* These are the states of a moving entity. */
@@ -307,6 +309,17 @@ typedef struct Projectile {
     Fixed travelled;
 } Projectile;
 
+/*
+ * What a player knows of a cell, as bits: whether one of the player's
+ * entities sees it now, whether the player has ever seen it, and whether a
+ * mission has revealed it for good, which counts as seeing it.
+ */
+typedef enum Visibility {
+    VISIBILITY_SEEN = 1,
+    VISIBILITY_EXPLORED = 2,
+    VISIBILITY_REVEALED = 4,
+} Visibility;
+
 /* The neighbour grid links the entities of each square of cells into a list. */
 typedef struct NeighbourGrid {
     uint32_t width;
@@ -370,6 +383,15 @@ typedef struct World {
     Projectile* projectiles;
     uint32_t projectileCount;
     uint32_t nextProjectileSerial;
+    /*
+     * The fog of war: when it is on, each player sees only what its
+     * entities see, and the visibility holds the Visibility bits of every
+     * cell for every player, one map's worth of cells after another. The
+     * counts of explored cells stand for the grid in the state hash.
+     */
+    bool fogOfWar;
+    uint8_t* visibility;
+    uint32_t exploredCounts[WORLD_MAX_PLAYERS];
 } World;
 
 /*
@@ -400,6 +422,38 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
  * entities follow the ground after every tick's movement.
  */
 void worldSetHeights(World* world, const Fixed* cornerHeights);
+
+/*
+ * Turns the fog of war on or off before the first tick; a world starts with
+ * it off, which lets every player see everything. Turning it on lets each
+ * player see at once what its entities see.
+ */
+void worldSetFogOfWar(World* world, bool fogOfWar);
+
+/* Tells whether the player sees the cell (x, y) now: always without the fog of war. */
+bool worldCellSeen(const World* world, uint8_t player, int32_t x, int32_t y);
+
+/* Tells whether the player has ever seen the cell (x, y): always without the fog of war. */
+bool worldCellExplored(const World* world, uint8_t player, int32_t x, int32_t y);
+
+/*
+ * Tells whether the player sees the entity: always its own, and another's
+ * when it sees the entity's cell, or any cell of a building's footprint.
+ */
+bool worldEntitySeen(const World* world, uint8_t player, Handle entity);
+
+/*
+ * Reveals a rectangle of cells to a player for good, as a mission may, or
+ * to every player when the player is WORLD_MAX_PLAYERS or more.
+ */
+void worldReveal(World* world, uint8_t player, int32_t x, int32_t y, int32_t width, int32_t height);
+
+/*
+ * Writes the Visibility bits of every cell for the player into the output,
+ * which holds a byte per cell, as the renderer of the player's view needs
+ * them; without the fog of war every cell is seen and explored.
+ */
+void worldPublishVisibility(const World* world, uint8_t player, uint8_t* cells);
 
 /*
  * Tells whether the player may place a building of the entity type with

@@ -203,6 +203,7 @@ typedef struct StartPlan {
     const char* mapName;
     uint64_t seed;
     bool isMission;
+    bool fogOfWar;
 } StartPlan;
 
 static const char SIMULATION_TAG[4] = {'S', 'I', 'M', 'U'};
@@ -451,6 +452,7 @@ static bool startRecording(Match* match, const char* path, const char* mapName, 
         .hashInterval = match->hashInterval,
         .mission = match->mission != NULL,
         .missionHash = match->missionHash,
+        .fogOfWar = match->world.fogOfWar,
     };
     snprintf(header.mapName, sizeof header.mapName, "%s", mapName);
     if (!replayWriterOpen(&match->writer, path, &header)) {
@@ -506,8 +508,11 @@ static bool openSavedGame(Match* match, const MatchSettings* settings, StartPlan
     return true;
 }
 
-/* Creates the world for the map, with its resources and, for a new game, its starting units. */
-static bool createWorld(Match* match, uint64_t seed) {
+/*
+ * Creates the world for the map, with its resources and, for a new game,
+ * its starting units and the fog of war; a saved game brings its own.
+ */
+static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
     if (!worldCreate(&match->world, &match->definitions, match->map.width, match->map.height,
                      match->map.terrain, match->map.playerCount, seed)) {
         return fail(match, "the world could not be created");
@@ -518,6 +523,7 @@ static bool createWorld(Match* match, uint64_t seed) {
     }
     if (!match->loaded) {
         spawnStartingUnits(match);
+        worldSetFogOfWar(&match->world, fogOfWar);
     }
     return true;
 }
@@ -542,10 +548,12 @@ bool matchStart(Match* match, const MatchSettings* settings) {
     }
     match->seed = plan.seed;
     snprintf(match->mapName, sizeof match->mapName, "%s", plan.mapName);
+    plan.fogOfWar = match->replaying ? match->reader.header.fogOfWar
+                                     : match->definitions.fogOfWar && !settings->fogDisabled;
     /* A state hash once per second of play catches a drifting replay quickly. */
     match->hashInterval =
         match->replaying ? match->reader.header.hashInterval : match->definitions.ticksPerSecond;
-    if (!createWorld(match, plan.seed) ||
+    if (!createWorld(match, plan.seed, plan.fogOfWar) ||
         (plan.isMission && !createMission(match, settings->gameFolder, plan.mapName, plan.seed)) ||
         (match->replaying && !replayFits(match)) ||
         (match->loaded && !restoreSavedGame(match, settings->gameFolder))) {

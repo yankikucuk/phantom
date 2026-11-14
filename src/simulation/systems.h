@@ -40,6 +40,16 @@ void applyDamage(World* world);
 void moveProjectiles(World* world);
 void launchProjectile(World* world, uint32_t shooter, uint32_t target);
 
+/*
+ * Brings every player's view up to date once in WORLD_SIGHT_INTERVAL
+ * ticks while the fog of war is on: a cell is seen while one of the
+ * player's entities with sight has it within its range.
+ */
+void updateSight(World* world);
+
+/* Brings every player's view up to date now, whatever the tick. */
+void refreshSight(World* world);
+
 /* Records that a projectile landed. */
 void recordImpact(World* world, const Projectile* projectile);
 

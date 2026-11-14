@@ -131,7 +131,7 @@ typedef struct HealthDefinition {
     Fixed maximum;
 } HealthDefinition;
 
-/* The sight component says how far an entity sees. The sight system comes later. */
+/* The sight component says how far an entity sees, which the sight system uses for its owner. */
 typedef struct SightDefinition {
     Fixed range;
 } SightDefinition;
@@ -307,6 +307,8 @@ typedef struct GameRules {
 /* The game definitions hold all definitions of one game. */
 typedef struct GameDefinitions {
     char title[DEFINITIONS_NAME_CAPACITY * 2];
+    /* Each player sees only what its entities see, unless the game or the match turns it off. */
+    bool fogOfWar;
     uint32_t ticksPerSecond;
     ViewDefinition view;
     FontDefinition fonts[FONT_ROLE_COUNT];

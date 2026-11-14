@@ -128,6 +128,12 @@ bool multiplayerMapMatches(const MultiplayerSession* session) {
     return session->mapMatches;
 }
 
+void multiplayerSetFogOfWar(MultiplayerSession* session, bool fogOfWar) {
+    if (session->server != NULL) {
+        netServerSetFogOfWar(session->server, fogOfWar);
+    }
+}
+
 bool multiplayerHosting(const MultiplayerSession* session) {
     return session->server != NULL;
 }

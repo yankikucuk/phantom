@@ -22,10 +22,14 @@ enum {
     RED_TICK = 1,
 };
 
-static Match* startCrossing(void) {
+/* Starts the crossing; the questions about every enemy need the fog of war off. */
+static Match* startCrossing(bool fogOfWar) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
-    MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER, .mapName = "crossing", .seed = 3};
+    MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER,
+                              .mapName = "crossing",
+                              .seed = 3,
+                              .fogDisabled = !fogOfWar};
     CHECK(matchStart(match, &settings));
     return match;
 }
@@ -215,8 +219,38 @@ static void testSaveAndRestore(Match* match) {
     opponentDestroy(unsaveable);
 }
 
+/*
+ * Under the fog of war red sees only the enemies near its own units, has
+ * explored its own corner but not blue's, and cannot ask about an enemy it
+ * does not see.
+ */
+static const char* const FOGGY_QUESTIONS =
+    "function opponent.onThink()\n"
+    "  local enemies = world.enemies()\n"
+    "  assert(#enemies < 17)\n"
+    "  local mine = world.myUnits()\n"
+    "  assert(world.explored(mine[1].x, mine[1].y) and world.seen(mine[1].x, mine[1].y))\n"
+    "  assert(not world.explored(2, 16) and not world.seen(2, 16))\n"
+    "end\n";
+
+static void testFog(void) {
+    Match* match = startCrossing(true);
+    CHECK(match->world.fogOfWar);
+    Opponent* opponent = createRed(match, FOGGY_QUESTIONS);
+    Command commands[OPPONENT_MAX_COMMANDS];
+    thinkOnce(match, opponent, commands);
+    if (opponentErrorCount(opponent) > 0) {
+        fprintf(stderr, "%s\n", opponentLastError(opponent));
+    }
+    CHECK(opponentErrorCount(opponent) == 0);
+    opponentDestroy(opponent);
+    matchEnd(match);
+    free(match);
+}
+
 int main(void) {
-    Match* match = startCrossing();
+    testFog();
+    Match* match = startCrossing(false);
     testQuestions(match);
     testOrders(match);
     testCadenceAndLimit(match);

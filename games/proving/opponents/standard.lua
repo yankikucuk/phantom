@@ -270,6 +270,62 @@ local function chooseTarget(enemies, x, y)
         or nearestEnemy(enemies, x, y, function() return true end)
 end
 
+-- Under the fog of war the opponent sees only what its units see, so it
+-- remembers the enemy buildings it has seen, forgets one once it sees the
+-- place empty, and sends its waves to a remembered building or, knowing
+-- none, to explore the places it has never seen, farthest from home first.
+local SCOUT_STEP = 6
+
+local function remember(enemies)
+    local known = {}
+    for _, entry in ipairs(opponent.state.known or {}) do
+        if world.unit(entry.id) ~= nil or not world.seen(entry.x, entry.y) then
+            known[#known + 1] = entry
+        end
+    end
+    for _, enemy in ipairs(enemies) do
+        if enemy.building then
+            local fresh = true
+            for _, entry in ipairs(known) do
+                if entry.id == enemy.id then
+                    entry.x, entry.y, fresh = enemy.x, enemy.y, false
+                end
+            end
+            if fresh then
+                known[#known + 1] = { id = enemy.id, x = enemy.x, y = enemy.y }
+            end
+        end
+    end
+    opponent.state.known = known
+end
+
+-- Returns a place to send a wave when no enemy is in sight: the remembered
+-- building nearest to the base, or the unexplored place farthest from it.
+local function chooseDestination(base)
+    local best, bestDistance = nil, nil
+    for _, entry in ipairs(opponent.state.known or {}) do
+        local distance = squaredDistance(base.x, base.y, entry.x, entry.y)
+        if bestDistance == nil or distance < bestDistance then
+            best, bestDistance = { x = entry.x, y = entry.y }, distance
+        end
+    end
+    if best ~= nil then
+        return best
+    end
+    local width, height = world.mapSize()
+    for y = SCOUT_STEP // 2, height - 1, SCOUT_STEP do
+        for x = SCOUT_STEP // 2, width - 1, SCOUT_STEP do
+            if not world.explored(x, y) then
+                local distance = squaredDistance(base.x, base.y, x, y)
+                if bestDistance == nil or distance > bestDistance then
+                    best, bestDistance = { x = x, y = y }, distance
+                end
+            end
+        end
+    end
+    return best
+end
+
 -- Starts a wave once the army is large enough and strong enough for its target.
 local function startWave(base, enemies)
     local wave = opponent.state.wave
@@ -278,7 +334,11 @@ local function startWave(base, enemies)
         return
     end
     local target = chooseTarget(enemies, base.x, base.y)
-    if target == nil or not strongEnough(base.army, target.x, target.y) then
+    local destination = target == nil and chooseDestination(base) or nil
+    if target == nil and destination == nil then
+        return
+    end
+    if target ~= nil and not strongEnough(base.army, target.x, target.y) then
         return
     end
     wave.members = {}
@@ -286,8 +346,13 @@ local function startWave(base, enemies)
         wave.members[unit.id] = true
     end
     wave.count = (wave.count or 0) + 1
-    wave.target = target.id
-    world.attack(idsOf(base.army), target.id)
+    if target ~= nil then
+        wave.target, wave.destination = target.id, nil
+        world.attack(idsOf(base.army), target.id)
+    else
+        wave.target, wave.destination = nil, destination
+        world.move(idsOf(base.army), destination.x, destination.y)
+    end
 end
 
 -- Leads a running wave from target to target, and pulls it home when it is losing and may retreat.
@@ -304,7 +369,17 @@ local function leadWave(base, enemies, members)
         local target = chooseTarget(enemies, x, y)
         wave.target = target and target.id or nil
         if target ~= nil then
+            wave.destination = nil
             world.attack(idsOf(members), target.id)
+            return
+        end
+        -- Nothing in sight: go on to the destination, or choose the next one once there.
+        local idle = idleIds(members)
+        if wave.destination == nil or #idle == #members then
+            wave.destination = chooseDestination(base)
+        end
+        if wave.destination ~= nil then
+            world.move(idle, wave.destination.x, wave.destination.y)
         end
     else
         world.attack(idleIds(members), wave.target)
@@ -351,6 +426,7 @@ function opponent.onThink()
     keepHarvesting(base)
     trainArmy(base)
     local enemies = world.enemies()
+    remember(enemies)
     if not defend(base, enemies) then
         attack(base, enemies)
     end

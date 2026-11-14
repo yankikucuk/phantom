@@ -1,0 +1,166 @@
+#include "simulation/systems.h"
+
+#include <string.h>
+
+/*
+ * The sight system and the fog of war, as decision 47 settled. Each player
+ * has a byte of Visibility bits for every cell. While the fog of war is on,
+ * the system clears what every player sees once in WORLD_SIGHT_INTERVAL
+ * ticks and marks, for each entity with sight, the cells whose middle lies
+ * within its range as seen and explored for its owner. Plain circles serve
+ * for now; heights and cliffs do not hide anything yet. A cell that a
+ * mission revealed counts as seen for good.
+ *
+ * Everything is in whole cells and fixed point, in the order of the
+ * entities, so every machine sees alike. The counts of explored cells
+ * change exactly when the grids do, so they stand for the grids in the
+ * state hash.
+ */
+
+static uint32_t cellCountOf(const World* world) {
+    return world->grid.width * world->grid.height;
+}
+
+static uint8_t* viewOf(World* world, uint8_t player) {
+    return world->visibility + (size_t)player * cellCountOf(world);
+}
+
+static const uint8_t* constViewOf(const World* world, uint8_t player) {
+    return world->visibility + (size_t)player * cellCountOf(world);
+}
+
+/* Marks the cells within an entity's sight as seen and explored for its owner. */
+static void see(World* world, uint32_t index, Fixed range) {
+    uint8_t player = world->owners[index];
+    uint8_t* view = viewOf(world, player);
+    WorldPosition position = world->positions[index];
+    int32_t left = (position.x - range) >> FIXED_FRACTION_BITS;
+    int32_t right = (position.x + range) >> FIXED_FRACTION_BITS;
+    int32_t bottom = (position.y - range) >> FIXED_FRACTION_BITS;
+    int32_t top = (position.y + range) >> FIXED_FRACTION_BITS;
+    left = left < 0 ? 0 : left;
+    bottom = bottom < 0 ? 0 : bottom;
+    right = right >= (int32_t)world->grid.width ? (int32_t)world->grid.width - 1 : right;
+    top = top >= (int32_t)world->grid.height ? (int32_t)world->grid.height - 1 : top;
+    int64_t reach = (int64_t)range * range;
+    for (int32_t y = bottom; y <= top; y++) {
+        int64_t apartY = (int64_t)fixedFromInt(y) + FIXED_ONE / 2 - position.y;
+        for (int32_t x = left; x <= right; x++) {
+            int64_t apartX = (int64_t)fixedFromInt(x) + FIXED_ONE / 2 - position.x;
+            if (apartX * apartX + apartY * apartY > reach) {
+                continue;
+            }
+            uint8_t* cell = &view[(size_t)y * world->grid.width + (size_t)x];
+            if (!(*cell & VISIBILITY_EXPLORED)) {
+                world->exploredCounts[player]++;
+            }
+            *cell |= VISIBILITY_SEEN | VISIBILITY_EXPLORED;
+        }
+    }
+}
+
+void refreshSight(World* world) {
+    if (!world->fogOfWar) {
+        return;
+    }
+    uint32_t cells = cellCountOf(world) * world->playerCount;
+    for (uint32_t cell = 0; cell < cells; cell++) {
+        world->visibility[cell] &= (uint8_t)~VISIBILITY_SEEN;
+    }
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        if (record == NULL || record->dying || !(record->components & COMPONENT_SIGHT)) {
+            continue;
+        }
+        see(world, index, world->definitions.entityTypes[world->entityTypes[index]].sight.range);
+    }
+}
+
+void updateSight(World* world) {
+    if (world->tick % WORLD_SIGHT_INTERVAL == 0) {
+        refreshSight(world);
+    }
+}
+
+void worldSetFogOfWar(World* world, bool fogOfWar) {
+    world->fogOfWar = fogOfWar;
+    refreshSight(world);
+}
+
+static bool cellHas(const World* world, uint8_t player, int32_t x, int32_t y, uint8_t bits) {
+    if (!world->fogOfWar) {
+        return true;
+    }
+    if (player >= world->playerCount || x < 0 || y < 0 || x >= (int32_t)world->grid.width ||
+        y >= (int32_t)world->grid.height) {
+        return false;
+    }
+    return (constViewOf(world, player)[(size_t)y * world->grid.width + (size_t)x] & bits) != 0;
+}
+
+bool worldCellSeen(const World* world, uint8_t player, int32_t x, int32_t y) {
+    return cellHas(world, player, x, y, VISIBILITY_SEEN | VISIBILITY_REVEALED);
+}
+
+bool worldCellExplored(const World* world, uint8_t player, int32_t x, int32_t y) {
+    return cellHas(world, player, x, y, VISIBILITY_EXPLORED | VISIBILITY_REVEALED);
+}
+
+bool worldEntitySeen(const World* world, uint8_t player, Handle entity) {
+    int32_t index = livingIndex(world, entity);
+    if (index < 0) {
+        return false;
+    }
+    if (!world->fogOfWar || world->owners[index] == player) {
+        return true;
+    }
+    const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
+    WorldPosition position = world->positions[index];
+    if (!(type->components & COMPONENT_BUILDING)) {
+        return worldCellSeen(world, player, position.x >> FIXED_FRACTION_BITS,
+                             position.y >> FIXED_FRACTION_BITS);
+    }
+    /* A building is seen when any cell of its footprint is. */
+    int32_t width = (int32_t)type->building.width;
+    int32_t height = (int32_t)type->building.height;
+    int32_t left = (position.x - fixedFromInt(width) / 2) >> FIXED_FRACTION_BITS;
+    int32_t bottom = (position.y - fixedFromInt(height) / 2) >> FIXED_FRACTION_BITS;
+    for (int32_t y = bottom; y < bottom + height; y++) {
+        for (int32_t x = left; x < left + width; x++) {
+            if (worldCellSeen(world, player, x, y)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void worldReveal(World* world, uint8_t player, int32_t x, int32_t y, int32_t width,
+                 int32_t height) {
+    for (uint8_t viewer = 0; viewer < world->playerCount; viewer++) {
+        if (player < WORLD_MAX_PLAYERS && viewer != player) {
+            continue;
+        }
+        uint8_t* view = viewOf(world, viewer);
+        for (int32_t row = y < 0 ? 0 : y; row < y + height && row < (int32_t)world->grid.height;
+             row++) {
+            for (int32_t column = x < 0 ? 0 : x;
+                 column < x + width && column < (int32_t)world->grid.width; column++) {
+                uint8_t* cell = &view[(size_t)row * world->grid.width + (size_t)column];
+                if (!(*cell & VISIBILITY_EXPLORED)) {
+                    world->exploredCounts[viewer]++;
+                }
+                *cell |= VISIBILITY_REVEALED | VISIBILITY_EXPLORED;
+            }
+        }
+    }
+}
+
+void worldPublishVisibility(const World* world, uint8_t player, uint8_t* cells) {
+    uint32_t count = cellCountOf(world);
+    if (!world->fogOfWar || player >= world->playerCount) {
+        memset(cells, VISIBILITY_SEEN | VISIBILITY_EXPLORED, count);
+        return;
+    }
+    memcpy(cells, constViewOf(world, player), count);
+}

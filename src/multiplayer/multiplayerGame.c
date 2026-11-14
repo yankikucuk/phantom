@@ -11,6 +11,7 @@ void multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
         .gameFolder = gameFolder,
         .mapName = client->lobby.mapName,
         .seed = client->seed,
+        .fogDisabled = !client->lobby.fogOfWar,
     };
     for (uint32_t slot = 0; slot < client->lobby.slotCount; slot++) {
         const NetSlot* place = &client->lobby.slots[slot];

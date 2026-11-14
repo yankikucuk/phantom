@@ -466,6 +466,7 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
     bool valid =
         loaderText(loader, "game", "title", definitions->title, sizeof definitions->title) &&
         loaderInteger(loader, "game", "ticksPerSecond", 1, 1000, &ticksPerSecond) &&
+        loaderOptionalBoolean(loader, "game", "fogOfWar", true, &definitions->fogOfWar) &&
         readView(loader, &definitions->view) && readFonts(loader, definitions) &&
         runDefinitionFiles(loader, gameFolder);
     scriptClose(loader->script);
@@ -661,6 +662,7 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
 uint64_t definitionsHash(const GameDefinitions* definitions) {
     StateHash hash = stateHashBegin();
     stateHashUint32(&hash, definitions->ticksPerSecond);
+    stateHashUint32(&hash, definitions->fogOfWar);
     stateHashUint32(&hash, definitions->terrainClassCount);
     for (uint32_t index = 0; index < definitions->terrainClassCount; index++) {
         hashName(&hash, definitions->terrainClasses[index].name);

@@ -25,6 +25,8 @@ typedef struct HeadlessMultiplayerSettings {
     uint64_t seed;
     uint32_t tickLimit;
     MatchOpponent autopilot;
+    /* Whether the host plays with the fog of war; a joining machine takes the host's choice. */
+    bool fogOfWar;
     /* The computer opponent that takes over a player who leaves. */
     MatchOpponent replacement;
 } HeadlessMultiplayerSettings;

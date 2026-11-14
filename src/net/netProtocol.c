@@ -17,6 +17,7 @@ uint32_t netTurnOf(uint32_t tick) {
 static void writeLobby(const NetLobby* lobby, ByteWriter* writer) {
     byteWriteText(writer, lobby->mapName);
     byteWriteNumber(writer, lobby->mapHash, 8);
+    byteWriteNumber(writer, lobby->fogOfWar, 1);
     byteWriteNumber(writer, lobby->slotCount, 1);
     for (uint32_t number = 0; number < lobby->slotCount; number++) {
         const NetSlot* slot = &lobby->slots[number];
@@ -31,6 +32,7 @@ static void writeLobby(const NetLobby* lobby, ByteWriter* writer) {
 static bool readLobby(ByteReader* reader, NetLobby* lobby) {
     byteReadText(reader, lobby->mapName, sizeof lobby->mapName);
     lobby->mapHash = byteReadNumber(reader, 8);
+    lobby->fogOfWar = byteReadNumber(reader, 1) != 0;
     uint64_t count = byteReadNumber(reader, 1);
     if (reader->broken || count > NET_MAX_SLOTS) {
         return false;

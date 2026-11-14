@@ -49,6 +49,7 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash,
     snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
     server->lobby.mapHash = mapHash;
     server->lobby.slotCount = slotCount;
+    server->lobby.fogOfWar = true;
     server->definitionsHash = definitionsHash;
     return server;
 }
@@ -282,6 +283,13 @@ const NetLobby* netServerLobby(const NetServer* server) {
 
 bool netServerStarted(const NetServer* server) {
     return server->started;
+}
+
+void netServerSetFogOfWar(NetServer* server, bool fogOfWar) {
+    if (!server->started) {
+        server->lobby.fogOfWar = fogOfWar;
+        sendLobby(server);
+    }
 }
 
 uint32_t netServerPlayerCount(const NetServer* server) {

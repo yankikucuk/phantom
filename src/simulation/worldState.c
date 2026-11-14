@@ -497,6 +497,40 @@ static bool readProjectiles(World* world, ByteReader* reader) {
     return true;
 }
 
+/* The fog of war and every player's view, written since the third version of the section. */
+static void writeVisibility(const World* world, ByteWriter* writer) {
+    byteWriteNumber(writer, world->fogOfWar, 1);
+    if (!world->fogOfWar) {
+        return;
+    }
+    for (uint32_t player = 0; player < world->playerCount; player++) {
+        byteWriteNumber(writer, world->exploredCounts[player], 4);
+    }
+    byteWrite(writer, world->visibility, (size_t)cellCountOf(world) * world->playerCount);
+}
+
+static bool readVisibility(World* world, ByteReader* reader) {
+    uint64_t fogOfWar = byteReadNumber(reader, 1);
+    if (reader->broken || fogOfWar > 1) {
+        return false;
+    }
+    world->fogOfWar = fogOfWar == 1;
+    memset(world->exploredCounts, 0, sizeof world->exploredCounts);
+    if (!world->fogOfWar) {
+        return true;
+    }
+    for (uint32_t player = 0; player < world->playerCount; player++) {
+        world->exploredCounts[player] = (uint32_t)byteReadNumber(reader, 4);
+    }
+    size_t size = (size_t)cellCountOf(world) * world->playerCount;
+    const uint8_t* cells = byteRead(reader, size);
+    if (cells == NULL) {
+        return false;
+    }
+    memcpy(world->visibility, cells, size);
+    return true;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -508,11 +542,16 @@ void worldSave(const World* world, ByteWriter* writer) {
     byteWrite(writer, world->grid.buildingCover, cellCountOf(world));
     writeRoutes(world, writer);
     writeProjectiles(world, writer);
+    writeVisibility(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
-    /* The first version had no projectiles; it is read with none in flight. */
-    if ((version != 1 && version != WORLD_STATE_VERSION) || !shapeMatches(world, reader)) {
+    /*
+     * The first version had no projectiles and is read with none in flight;
+     * the first two had no fog of war and are read with it off, as they were
+     * played.
+     */
+    if (version < 1 || version > WORLD_STATE_VERSION || !shapeMatches(world, reader)) {
         return false;
     }
     world->tick = (uint32_t)byteReadNumber(reader, 4);
@@ -533,6 +572,7 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
     memcpy(world->grid.buildingCover, cover, cellCountOf(world));
     world->projectileCount = 0;
     world->nextProjectileSerial = 0;
-    return readRoutes(world, reader) && (version == 1 || readProjectiles(world, reader)) &&
-           byteReaderRemaining(reader) == 0;
+    world->fogOfWar = false;
+    return readRoutes(world, reader) && (version < 2 || readProjectiles(world, reader)) &&
+           (version < 3 || readVisibility(world, reader)) && byteReaderRemaining(reader) == 0;
 }
