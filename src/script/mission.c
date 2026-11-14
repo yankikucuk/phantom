@@ -10,9 +10,10 @@
 
 /*
  * A mission may hold this much memory and spend this many instructions per
- * tick. Lua runs roughly a hundred million instructions per second, so the
- * budget costs at most a few milliseconds of a tick of 33, and a script that
- * never ends stops long before the game would stutter.
+ * tick. On the development Mac a busy loop spends the whole budget in about
+ * a millisecond, and a loop that makes a table on every turn in about
+ * three, so a script that never ends stops long before a tick of 33
+ * milliseconds is over.
  */
 static const ScriptLimits MISSION_LIMITS = {
     .memoryBytes = (size_t)16 * 1024 * 1024,

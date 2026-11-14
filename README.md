@@ -17,9 +17,9 @@ the simulation, the game data or any mods.
 
 ## Project status
 
-The first two milestones and the third milestone are in place.
-The skeleton brought the build system, the vendored libraries and the
-core library. The first playable slice added the Lua script host, game
+The first four milestones are in place. The skeleton brought the build
+system, the vendored libraries and the core library. The first playable
+slice added the Lua script host, game
 definitions and maps written in Lua, the entity component system with
 route finding, local avoidance and combat, commands, replays, the front
 camera view and the interface for selecting units and giving orders. The
@@ -34,8 +34,12 @@ milestone added the economy and production: resources in the cells of a
 map, harvesters and refineries, factories with queues whose cost is paid
 step by step, a tech tree, power, building placement, selling and
 repairing, all defined per game in Lua, and a sidebar on the right of the
-window from which the player builds. The planned order of work is
-described in `docs/roadmap.md`.
+window from which the player builds. Its second part added Lua missions,
+which run sandboxed and deterministic inside the simulation, react to
+events, ask about the world, act on it and keep a state that can be saved,
+together with text in real fonts, primary factories and buildings that
+stop without power. The planned order of work is described in
+`docs/roadmap.md`.
 
 ## Requirements
 
@@ -46,9 +50,9 @@ described in `docs/roadmap.md`.
 - For the Windows build, Homebrew's LLVM and MinGW-w64
   (`brew install llvm mingw-w64`).
 
-SDL3 and Lua are part of the repository, so no other libraries need to
-be installed. The shaders are committed in their translated forms, so
-only whoever changes a shader needs SDL_shadercross, as
+SDL3, Lua and stb_truetype are part of the repository, so no other
+libraries need to be installed. The shaders are committed in their
+translated forms, so only whoever changes a shader needs SDL_shadercross, as
 `tools/README.md` describes. In the same way the packed sprites are
 committed, so only whoever changes a model or a recipe needs Blender 5.3,
 as the section on the art below describes.
@@ -91,7 +95,9 @@ combat. The economy test runs harvesters through their rounds, and the
 production test covers the cost paid step by step and refunded on
 cancel, queue limits, the tech tree, the slowdown without power, units
 that leave for the rally point, the placement rules, free units, selling,
-repairing and the checks of the new commands. The determinism test plays
+repairing, the checks of the new commands, primary factories and
+buildings that stop and start again with the power, and the events and
+direct actions that missions use. The determinism test plays
 a scripted game twice with the same seed and requires the same state hash
 on every tick, and the replay test records that game and plays it back to
 identical hashes; the game fights, harvests, produces and places
@@ -120,6 +126,21 @@ the interface in its own process to place it, saves `sidebarFront.png` and
 `sidebarIsometric.png` there as well, and checks the green and red
 footprints, the ore fields and the sidebar. None of the tests needs
 Blender.
+
+The text test decodes UTF-8 with Turkish letters and malformed bytes,
+measures, fits and wraps texts in the test game's fonts and rasterises
+the glyph atlas at two pixel densities. The interface test checks that
+every label of the test game fits its sidebar button, that the panel
+builder shrinks, wraps and shortens texts with a visible ellipsis, that
+orders go to the primary factory and fall back to the shortest queue, and
+that a mission's objectives, messages and outcome appear. The mission test
+runs small scripts against a world of test definitions and covers every
+event, query and action of the Lua interface, the forbidden libraries, the
+instruction budget, the memory cap and the round trip of `mission.state`.
+The mission run test plays the test mission through a match to a win and
+to a loss, plays the win twice to identical hashes, records it and plays
+the replay back, and restores a mission halfway through from its saved
+section, which must then continue exactly like the original.
 
 The test `floatCheck` fails if any file in `src/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
@@ -154,8 +175,8 @@ outpost. A building may only be placed within two cells of one of your own
 buildings, on open ground without ore. The barracks and the refinery need
 a power plant, the vehicle factory a refinery, the tank and the outpost a
 barracks. When your buildings use more power than they make, everything is
-produced at half speed. The new buildings and the harvester are drawn as
-placeholder shapes.
+produced at half speed, and the outposts, which need power, stop firing.
+The new buildings and the harvester are drawn as placeholder shapes.
 
 Riflemen, tanks and outposts are drawn from sprites rendered in Blender,
 with their owner's colour and their shadows, and a tank's turret turns
@@ -190,16 +211,17 @@ every shot.
 
 | Input | Action |
 |---|---|
-| Left click on BUILD or UNITS | Shows the buildings or the units |
-| Left click on a button | Queues one of that type in the factory with the shortest queue |
+| Left click on Buildings or Units | Shows the buildings or the units |
+| Left click on a button | Queues one of that type in the primary factory of a kind that produces it, or else in the factory with the shortest queue |
 | Right click on a button | Cancels the last order of that type and refunds what it paid |
-| Left click on a button that says READY | Starts placing the finished building |
+| Left click on a button that says Ready | Starts placing the finished building |
 | While placing: left click on the map | Places the building where its footprint is green |
 | While placing: right click or Escape | Stops placing; the building keeps waiting |
-| Left click on SELL or REPAIR | Sells the selected buildings, or starts or stops their repair |
+| Left click on Sell or Repair | Sells the selected buildings, or starts or stops their repair |
+| Left click on Primary | Makes each selected factory the primary one of its kind, which is its type |
 
 A button shows its type's icon and label, the progress of the order that is
-being produced, the number of orders in the queues and READY for a
+being produced, the number of orders in the queues and Ready for a
 building that waits to be placed. A dimmed button lacks a prerequisite or a
 factory, and a slightly darker one costs more than you have; it can still
 be queued, because production pays step by step and waits for the ore.
@@ -221,6 +243,7 @@ giving orders work the same way in both views.
 | `--seed number` | Sets the seed of the simulation's random numbers, which defaults to 1 |
 | `--game folder` | Loads the game from this folder, which defaults to `games/proving` |
 | `--map name` | Plays the map in the game's `maps` folder with this name, which defaults to `crossing` |
+| `--mission name` | Plays the map with this name as a mission, which runs the `mission.lua` in its folder |
 | `--view front` or `--view isometric` | Shows the game in this view instead of the one its `game.lua` chooses |
 | `--record file.phr` | Records the game into a replay file |
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
@@ -234,6 +257,59 @@ the state after ten seconds as a picture. A game recorded with
 `phantom --replay game.phr`. A playback prints whether every stored
 hash matched, and `phantom --headless --replay game.phr` does the same
 without a window and fails when the replay was not reproduced.
+
+## Playing the test mission
+
+```sh
+build/default/src/phantom --mission foothold
+```
+
+The foothold is the test mission of `games/proving`. A mission is a map
+whose folder also holds a script called `mission.lua`, so the option
+`--mission` plays the map of that name and runs its script, which reacts
+to what happens and changes the game as it goes. You command the blue
+base in the south-west. The box at the top left of the map names the
+mission and lists its objectives: lead your forces through the pass in
+the ridge, destroy the enemy outpost beyond it and keep your construction
+yard standing. Each objective's mark turns green when it is done and red
+when it has failed. Messages appear at the bottom of the map and fade out
+after a few seconds.
+
+Reinforcements arrive on the western road after 45 seconds. From the 75th
+second on, red tanks raid your yard every minute, so waiting too long
+costs you the yard, which loses the mission. The outpost needs power from
+the red power plant behind it, so destroying the plant first silences its
+gun; a building that has stopped for the lack of power is drawn darker
+and says "No power". Destroying the outpost wins. The game then stops, a
+banner says "Mission accomplished" or "Mission failed", and the window
+stays open until you close it.
+
+Select your barracks and press Primary on the sidebar to make it the
+primary barracks: new riflemen are then trained there, and the building
+says "Primary". A headless run of a mission prints its outcome after the
+state hash, such as `mission: player 1 won, player 2 lost`, and a replay
+of a mission plays the mission again.
+
+The Lua interface of missions is listed at the top of
+`src/script/missionApi.c`, and
+`docs/decisions/fourthMilestoneSecondPart.md` describes how scripts run.
+
+## Fonts
+
+The interface writes its text in two typefaces from Google Fonts, both
+published under the SIL Open Font License 1.1. They belong to the test
+game and lie in `games/proving/assets/fonts`, each with its licence; the
+game names them in `game.lua`, so another game can bring its own.
+
+| Role | Font | Licence |
+|---|---|---|
+| Labels, buttons, messages and the text of missions | Chakra Petch SemiBold, by Cadson Demak | SIL Open Font License 1.1, `chakraPetchOfl.txt` |
+| Headings and numbers, such as the stock, the power and titles | Oxanium SemiBold, by Severin Meyer | SIL Open Font License 1.1, `oxaniumOfl.txt` |
+
+The glyphs are rasterised with stb_truetype at the pixel density of the
+display, so text stays sharp on high-density screens. Texts are UTF-8, and
+the fonts cover the Latin alphabets, Turkish included. `credits.md` beside
+the fonts records where each file comes from.
 
 ## Rendering and packing the art
 
@@ -301,6 +377,7 @@ The decisions below are listed in the order in which they were made.
 17. [Decisions of the first part of the third milestone](docs/decisions/thirdMilestoneFirstPart.md)
 18. [Decisions of the second part of the third milestone](docs/decisions/thirdMilestoneSecondPart.md)
 19. [Decisions of the first part of the fourth milestone](docs/decisions/fourthMilestoneFirstPart.md)
+20. [Decisions of the second part of the fourth milestone](docs/decisions/fourthMilestoneSecondPart.md)
 
 ## Layout
 
@@ -309,18 +386,18 @@ The decisions below are listed in the order in which they were made.
 | `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode |
 | `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
 | `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
-| `src/script` | The Lua host and its sandbox; the only code that uses the Lua interface |
+| `src/script` | The Lua host and its sandbox, and the runtime and Lua interface of mission scripts; the only code that uses the Lua interface |
 | `src/data` | The loaders of game definitions, maps, terrain sets and sprite frame indexes, and the generated material weights |
 | `src/simulation` | The deterministic game simulation with its entities, systems, commands and route finding, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
 | `src/match` | A running game, which ties the definitions, the map, the world and the replays together |
-| `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the bitmap font and the renderer, which draws the simulation's snapshots and panels |
+| `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
-| `src/interface` | The local player's selection, camera scrolling, orders, the sidebar and the preview of building placement |
+| `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
-| `games/proving` | The test game: its definitions in Lua, its maps, its terrain set and textures, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
-| `vendor` | The pinned sources of SDL3 and Lua, described in `vendor/README.md` |
-| `tests` | Unit tests, the determinism, replay and crowd tests, and their fixtures, run through CTest |
+| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
+| `vendor` | The pinned sources of SDL3, Lua and stb_truetype, described in `vendor/README.md` |
+| `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, and in `blender` the scripts that render sprites, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |

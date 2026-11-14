@@ -163,24 +163,56 @@ counts, and the placement preview in both views. Text is drawn in a bitmap
 font of the engine's own. The choices, the measurements and the postponed
 parts are described in `docs/decisions/fourthMilestoneFirstPart.md`.
 
-These parts of the first part were postponed and are not yet scheduled:
+These parts of the first part were postponed and are not yet scheduled.
+The second part has since built the defences that stop without power, the
+primary factory and the real fonts, so they are no longer listed.
 
-- Power that also stops defences, and power plants that make less when
-  damaged.
+- Power plants that make less when damaged.
 - Harvesters that spread over the cells of a field, a spatial index for
   very many fields, fields that grow back, and maps with more than 16384
   cells of resources.
-- A primary factory chosen by the player, keyboard shortcuts, tooltips and
-  scrolling for the sidebar.
+- Keyboard shortcuts, tooltips and scrolling for the sidebar.
 - Animations for placing and selling buildings.
-- A real font with proportional letters and other alphabets, which would
-  be a new dependency and needs the owner's decision.
+
+The second part of the fourth milestone is complete as well. Mission
+scripts run in a sandboxed Lua state in the deterministic mode inside the
+simulation, after every tick, with a memory cap and an instruction budget
+per tick. They react to the start of the mission, timers, intervals,
+destroyed units, units entering areas and finished buildings, ask about
+units in areas, the players' resources and buildings and the cells, and
+create units, give orders, show messages, update objectives and decide who
+wins or loses. They keep their state in `mission.state`, which the
+mission section of a saved game holds and restores, and replays record
+which script ran, so they stay valid. `phantom --mission foothold` plays
+the test mission, whose objectives, messages and outcome the interface
+shows over the map. Text is now drawn from Chakra Petch and Oxanium,
+rasterised with stb_truetype at the display's pixel density, and fitted
+into its boxes. Players choose a primary factory per kind, and buildings
+that need power, like the outpost, stop while their owner is short of it.
+The choices, the measurements and the postponed parts are described in
+`docs/decisions/fourthMilestoneSecondPart.md`.
+
+These parts of the second part were postponed and are not yet scheduled
+in a milestone:
+
+- Revealing parts of the map from a mission, which waits for the sight
+  system and the fog of war.
+- Voices and videos in missions, which wait for the audio and video of the
+  fifth milestone.
+- A radar building that enables a minimap panel.
+- The `.phx` packages of maps and missions, campaigns, and the generated
+  documentation and version number of the mission interface.
+- Missions that create buildings.
+- Characters beyond Latin Extended-A, text from right to left, complex
+  scripts and a single-channel glyph atlas.
+- An end screen for missions beyond the banner.
 
 ## Later milestones
 
-The second part of the fourth milestone adds Lua missions. The fifth
-milestone adds the computer opponent in Lua, saved games, audio and video.
-A map editor and multiplayer follow after that.
+The fifth milestone adds the computer opponent in Lua, saved games, audio
+and video. Saved games will write the mission section that the second part
+of the fourth milestone already provides. A map editor and multiplayer
+follow after that.
 
 ## Platforms
 
