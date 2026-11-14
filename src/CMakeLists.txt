@@ -149,12 +149,16 @@ add_executable(phantomPackTool pack/packTool.c)
 set_target_properties(phantomPackTool PROPERTIES OUTPUT_NAME phantomPack)
 target_link_libraries(phantomPackTool PRIVATE phantomPack phantomWarnings)
 
-# The video layer decodes cinematic videos: WebM files with AV1 pictures and
-# Opus sound, through nestegg, dav1d and libopus.
+# The video layer decodes cinematic videos, WebM files with AV1 pictures and
+# Opus sound, through nestegg, dav1d and libopus, reads their subtitles and
+# plays them through the graphics card and the mixer.
 add_library(phantomVideo STATIC
-    video/videoDecoder.c)
+    video/subtitles.c
+    video/videoDecoder.c
+    video/videoPlayer.c)
 target_include_directories(phantomVideo PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(phantomVideo PUBLIC dav1d nestegg opus PRIVATE phantomWarnings)
+target_link_libraries(phantomVideo PUBLIC phantomPlatform phantomSound dav1d nestegg opus
+    PRIVATE phantomWarnings)
 
 # The renderer draws the snapshots on the graphics card through the camera,
 # and the interface layer turns the local player's input into commands.

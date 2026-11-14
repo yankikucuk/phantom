@@ -69,6 +69,19 @@ typedef struct SoundStart {
     float y;
 } SoundStart;
 
+/*
+ * A source of sound that the mixer pulls from as it mixes, such as the
+ * sound of a video: the function writes up to the asked number of stereo
+ * frames and returns how many it wrote; the rest are silent. A stream
+ * plays at the master volume alone, because it brings its own mix.
+ */
+typedef uint32_t (*MixerStreamRead)(void* owner, float* frames, uint32_t frameCount);
+
+typedef struct MixerStream {
+    MixerStreamRead read;
+    void* owner;
+} MixerStream;
+
 typedef struct MixerVoice {
     SoundStart start;
     uint32_t cursor;
@@ -85,6 +98,8 @@ typedef struct Mixer {
     Listener listener;
     /* The music that plays, or NULL; the mixer owns it. */
     MusicStream* music;
+    /* The stream that plays, if its function is set; its owner keeps it. */
+    MixerStream stream;
     /* The number of frames rendered so far, the mixer's clock. */
     uint64_t clock;
 } Mixer;
@@ -102,6 +117,9 @@ void mixerDestroy(Mixer* mixer);
  * way.
  */
 bool mixerPlay(Mixer* mixer, const SoundStart* start);
+
+/* Plays a stream from now on, or stops the stream when its function is NULL. */
+void mixerSetStream(Mixer* mixer, MixerStream stream);
 
 /* Replaces the music, which the mixer then owns, or stops it when the stream is NULL. */
 void mixerSetMusic(Mixer* mixer, MusicStream* music);

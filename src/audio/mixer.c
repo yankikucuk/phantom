@@ -31,6 +31,10 @@ void mixerDestroy(Mixer* mixer) {
     mixer->voiceCount = 0;
 }
 
+void mixerSetStream(Mixer* mixer, MixerStream stream) {
+    mixer->stream = stream;
+}
+
 void mixerSetMusic(Mixer* mixer, MusicStream* music) {
     musicStreamClose(mixer->music);
     mixer->music = music;
@@ -184,6 +188,19 @@ static void addMusic(Mixer* mixer, float* frames, uint32_t frameCount) {
     }
 }
 
+/* Adds what the stream gives, which plays at the master volume that the mix applies to everything.
+ */
+static void addStream(Mixer* mixer, float* frames, uint32_t frameCount) {
+    float block[MUSIC_BLOCK * MIXER_CHANNELS];
+    for (uint32_t done = 0; done < frameCount; done += MUSIC_BLOCK) {
+        uint32_t count = frameCount - done < MUSIC_BLOCK ? frameCount - done : MUSIC_BLOCK;
+        uint32_t given = mixer->stream.read(mixer->stream.owner, block, count);
+        for (uint32_t sample = 0; sample < given * MIXER_CHANNELS; sample++) {
+            frames[done * MIXER_CHANNELS + sample] += block[sample];
+        }
+    }
+}
+
 /* Moves every voice on by the frames and removes the voices that have ended. */
 static void advanceVoices(Mixer* mixer, uint32_t frameCount) {
     uint32_t kept = 0;
@@ -207,6 +224,9 @@ void mixerRender(Mixer* mixer, float* frames, uint32_t frameCount) {
     }
     if (mixer->music != NULL) {
         addMusic(mixer, frames, frameCount);
+    }
+    if (mixer->stream.read != NULL) {
+        addStream(mixer, frames, frameCount);
     }
     for (uint32_t sample = 0; sample < frameCount * MIXER_CHANNELS; sample++) {
         frames[sample] = fmaxf(-1.0F, fminf(1.0F, frames[sample] * mixer->master));
