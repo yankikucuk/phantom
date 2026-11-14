@@ -21,8 +21,9 @@ the sprites are rendered from the angle at which the camera looks down.
 A true orthographic camera would show the cells as flat rectangles, which
 would match the sprites exactly. We accept the small inconsistency of
 the classic look because it is familiar and keeps the grid easy to read.
-The isometric view uses the same principle, so its cells appear as
-regular diamonds.
+The isometric view keeps its foreshortened ground, which at a camera
+angle of 30 degrees gives the classic diamonds that are twice as wide as
+they are tall.
 
 ## From Blender to the game
 
