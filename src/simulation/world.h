@@ -6,11 +6,14 @@
 #include "core/handle.h"
 #include "core/pool.h"
 #include "core/random.h"
+#include "simulation/clusterMap.h"
 #include "simulation/commands.h"
 #include "simulation/definitions.h"
+#include "simulation/flowField.h"
 #include "simulation/grid.h"
 #include "simulation/position.h"
 #include "simulation/routeFinding.h"
+#include "simulation/routePlanner.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -40,6 +43,8 @@ typedef enum MovementState {
     /* The entity has a goal and waits for its route. */
     MOVEMENT_WAITING,
     MOVEMENT_FOLLOWING,
+    /* The entity follows its group's flow field, or waits until the field is ready. */
+    MOVEMENT_FLOWING,
 } MovementState;
 
 /* This is the movement component of an entity. */
@@ -55,6 +60,8 @@ typedef struct Movement {
     bool routeComplete;
     /* This is true while a route request for the entity is queued or searched. */
     bool routeRequested;
+    /* This is the slot of the flow field the entity follows, plus one, or zero for none. */
+    uint8_t flowField;
     /* This counts the ticks without progress toward the goal, which reveals a blocked path. */
     uint16_t stalledTicks;
     Fixed closestDistance;
@@ -118,7 +125,11 @@ typedef struct World {
     Arena arena;
     GameDefinitions definitions;
     Grid grid;
+    /* The route finder serves every search inside a cluster, which finishes at once. */
     RouteFinder routeFinder;
+    ClusterMap clusters;
+    RoutePlanner planner;
+    FlowFields flowFields;
     NeighbourGrid neighbours;
     Pool entities;
     WorldPosition* positions;
@@ -134,7 +145,7 @@ typedef struct World {
     Handle* routeRequests;
     uint32_t routeRequestFirst;
     uint32_t routeRequestCount;
-    /* These name the entity whose route is being searched and the goal of that search. */
+    /* These name the entity whose route is being planned and the goal of that plan. */
     Handle routeSearchEntity;
     WorldPosition routeSearchGoal;
     uint32_t playerCount;

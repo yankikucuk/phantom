@@ -99,8 +99,36 @@ static Fixed groupSpacing(const World* world, const Command* command) {
     return 2 * widest + GROUP_GAP;
 }
 
+/*
+ * Finds a flow field for every movement class of which the command moves
+ * enough members, so that they share one search. A class without a field
+ * gets -1, and its members search their routes alone.
+ */
+static void requestGroupFields(World* world, const Command* command, int32_t* fields) {
+    uint32_t members[DEFINITIONS_MAX_MOVEMENT_CLASSES] = {0};
+    for (uint16_t number = 0; number < command->entityCount; number++) {
+        int32_t index = livingIndex(world, command->entities[number]);
+        if (index >= 0 &&
+            (entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT)) {
+            members[movementClassOf(world, (uint32_t)index)]++;
+        }
+    }
+    uint32_t goalCell =
+        gridCellAt(&world->grid, command->targetPosition.x, command->targetPosition.y);
+    for (uint32_t movementClass = 0; movementClass < DEFINITIONS_MAX_MOVEMENT_CLASSES;
+         movementClass++) {
+        fields[movementClass] = -1;
+        if (members[movementClass] >= FLOW_FIELD_MIN_GROUP) {
+            fields[movementClass] =
+                flowFieldsRequest(&world->flowFields, (uint8_t)movementClass, goalCell);
+        }
+    }
+}
+
 static void applyMove(World* world, const Command* command) {
     Fixed spacing = groupSpacing(world, command);
+    int32_t fields[DEFINITIONS_MAX_MOVEMENT_CLASSES];
+    requestGroupFields(world, command, fields);
     uint32_t member = 0;
     for (uint16_t number = 0; number < command->entityCount; number++) {
         int32_t index = livingIndex(world, command->entities[number]);
@@ -119,7 +147,12 @@ static void applyMove(World* world, const Command* command) {
         /* A move order ends any attack, so the units do not turn back to fight. */
         world->weapons[index].target = HANDLE_NONE;
         world->weapons[index].ordered = false;
-        requestRoute(world, (uint32_t)index, goal);
+        int32_t field = fields[movementClassOf(world, (uint32_t)index)];
+        if (field >= 0) {
+            joinFlowField(world, (uint32_t)index, field, goal);
+        } else {
+            requestRoute(world, (uint32_t)index, goal);
+        }
     }
 }
 

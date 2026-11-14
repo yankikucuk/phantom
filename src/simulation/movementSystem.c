@@ -1,19 +1,13 @@
 #include "simulation/systems.h"
 
 /*
- * Movement works in three steps. Route requests wait in a queue, and the
- * route system searches them one by one within a budget of grid cells per
- * tick, as routeFinding.md decides. The movement system then turns each
- * entity toward its next waypoint and moves it at its speed divided by
- * the cost of the cell it stands on. Finally the separation system pushes
- * overlapping entities apart, which is the simple local avoidance of this
- * milestone.
+ * Movement works in three steps. The route system plans routes and flow
+ * fields within its budget. The movement system then turns each entity
+ * toward its next waypoint, or toward the neighbouring cell that its
+ * group's flow field points to, and moves it at its speed divided by the
+ * cost of the cell it stands on. Finally the separation system pushes
+ * overlapping entities apart, which is the simple local avoidance.
  */
-
-enum {
-    /* The route searches of one tick may take this many cells from their open lists. */
-    ROUTE_BUDGET_PER_TICK = 4096,
-};
 
 /* An entity that faces further away from its way than this turns before it moves. */
 static const int32_t TURN_BEFORE_MOVING = ANGLE_QUARTER_TURN / 2;
@@ -27,6 +21,12 @@ static const Fixed ARRIVAL_DISTANCE = 2 * FIXED_ONE;
 /* After this many seconds without progress, an entity gives up or searches again. */
 static const uint32_t STALL_SECONDS = 2;
 
+/* A member of a group leaves the flow field this close to its own goal. */
+static const Fixed LEAVE_FIELD_DISTANCE = 3 * FIXED_ONE;
+
+/* A member also leaves when it is this much nearer to the group's goal than its own goal is. */
+static const Fixed LEAVE_FIELD_MARGIN = 2 * FIXED_ONE;
+
 static const MovementDefinition* movementOf(const World* world, uint32_t index) {
     return &world->definitions.entityTypes[world->entityTypes[index]].movement;
 }
@@ -35,14 +35,10 @@ static Fixed distanceBetween(WorldPosition from, WorldPosition to) {
     return fixedLength(to.x - from.x, to.y - from.y);
 }
 
-static WorldPosition cellCentre(const Grid* grid, uint32_t cell, Fixed z) {
+WorldPosition cellCentre(const Grid* grid, uint32_t cell, Fixed z) {
     Fixed half = FIXED_ONE / 2;
     return (WorldPosition){fixedFromInt((int32_t)(cell % grid->width)) + half,
                            fixedFromInt((int32_t)(cell / grid->width)) + half, z};
-}
-
-static bool samePosition(WorldPosition first, WorldPosition second) {
-    return first.x == second.x && first.y == second.y && first.z == second.z;
 }
 
 Angle turnToward(Angle facing, Angle wanted, Angle turnRate) {
@@ -54,116 +50,12 @@ Angle turnToward(Angle facing, Angle wanted, Angle turnRate) {
 }
 
 void stopMoving(World* world, uint32_t index) {
+    leaveFlowField(world, index);
     Movement* movement = &world->movements[index];
     movement->state = MOVEMENT_IDLE;
     movement->waypointCount = 0;
     movement->nextWaypoint = 0;
     movement->goal = world->positions[index];
-}
-
-static void queueRouteRequest(World* world, uint32_t index) {
-    Movement* movement = &world->movements[index];
-    if (movement->routeRequested) {
-        return;
-    }
-    if (world->routeRequestCount == WORLD_MAX_ENTITIES) {
-        stopMoving(world, index);
-        return;
-    }
-    uint32_t slot = (world->routeRequestFirst + world->routeRequestCount) % WORLD_MAX_ENTITIES;
-    world->routeRequests[slot] = poolHandleAt(&world->entities, index);
-    world->routeRequestCount++;
-    movement->routeRequested = true;
-}
-
-void requestRoute(World* world, uint32_t index, WorldPosition goal) {
-    Movement* movement = &world->movements[index];
-    movement->goal = goal;
-    movement->state = MOVEMENT_WAITING;
-    movement->waypointCount = 0;
-    movement->nextWaypoint = 0;
-    movement->stalledTicks = 0;
-    movement->closestDistance = FIXED_MAX;
-    queueRouteRequest(world, index);
-}
-
-static Handle takeRouteRequest(World* world) {
-    Handle entity = world->routeRequests[world->routeRequestFirst];
-    world->routeRequestFirst = (world->routeRequestFirst + 1) % WORLD_MAX_ENTITIES;
-    world->routeRequestCount--;
-    return entity;
-}
-
-/* Starts the search for the next waiting entity. It returns false when none waits. */
-static bool beginNextSearch(World* world) {
-    while (world->routeRequestCount > 0) {
-        Handle entity = takeRouteRequest(world);
-        int32_t index = livingIndex(world, entity);
-        if (index < 0) {
-            continue;
-        }
-        Movement* movement = &world->movements[index];
-        if (movement->state != MOVEMENT_WAITING) {
-            movement->routeRequested = false;
-            continue;
-        }
-        WorldPosition position = world->positions[index];
-        uint32_t start = gridCellAt(&world->grid, position.x, position.y);
-        uint32_t goal = gridCellAt(&world->grid, movement->goal.x, movement->goal.y);
-        routeSearchBegin(&world->routeFinder, &world->grid,
-                         movementOf(world, (uint32_t)index)->movementClass, start, goal);
-        world->routeSearchEntity = entity;
-        world->routeSearchGoal = movement->goal;
-        return true;
-    }
-    return false;
-}
-
-/* Gives the finished route to its entity, unless the entity wants another one by now. */
-static void finishSearch(World* world) {
-    int32_t index = livingIndex(world, world->routeSearchEntity);
-    world->routeSearchEntity = HANDLE_NONE;
-    if (index < 0) {
-        return;
-    }
-    Movement* movement = &world->movements[index];
-    movement->routeRequested = false;
-    if (movement->state != MOVEMENT_WAITING) {
-        return;
-    }
-    if (!samePosition(movement->goal, world->routeSearchGoal)) {
-        queueRouteRequest(world, (uint32_t)index);
-        return;
-    }
-    bool complete = true;
-    uint32_t count = routeSearchWaypoints(&world->routeFinder, movement->waypoints,
-                                          WORLD_MAX_WAYPOINTS, &complete);
-    uint32_t end = routeSearchEnd(&world->routeFinder);
-    if (count == 0) {
-        /* The route ends in the start cell, so the entity only walks inside it. */
-        movement->waypoints[0] = end;
-        count = 1;
-    }
-    bool reachesGoal = end == gridCellAt(&world->grid, movement->goal.x, movement->goal.y);
-    movement->routeEnd =
-        reachesGoal ? movement->goal : cellCentre(&world->grid, end, movement->goal.z);
-    movement->waypointCount = (uint8_t)count;
-    movement->nextWaypoint = 0;
-    movement->routeComplete = complete;
-    movement->state = MOVEMENT_FOLLOWING;
-}
-
-void findRoutes(World* world) {
-    uint32_t budget = ROUTE_BUDGET_PER_TICK;
-    while (budget > 0) {
-        if (handleIsNone(world->routeSearchEntity) && !beginNextSearch(world)) {
-            return;
-        }
-        if (!routeSearchContinue(&world->routeFinder, &world->grid, &budget)) {
-            return;
-        }
-        finishSearch(world);
-    }
 }
 
 /* Returns the point that the entity walks toward now. */
@@ -222,11 +114,14 @@ static bool canEnter(const World* world, uint8_t movementClass, WorldPosition fr
            gridCost(&world->grid, movementClass, target) > 0;
 }
 
-static void moveEntity(World* world, uint32_t index) {
+/*
+ * Turns the entity toward the target and moves it at its speed. An entity
+ * that faces too far away only turns. It returns true when the entity
+ * stands on the target.
+ */
+static bool approach(World* world, uint32_t index, WorldPosition target) {
     const MovementDefinition* definition = movementOf(world, index);
-    Movement* movement = &world->movements[index];
     WorldPosition* position = &world->positions[index];
-    WorldPosition target = currentTarget(world, movement, position->z);
     Fixed deltaX = target.x - position->x;
     Fixed deltaY = target.y - position->y;
     Fixed distance = fixedLength(deltaX, deltaY);
@@ -235,16 +130,14 @@ static void moveEntity(World* world, uint32_t index) {
         world->facings[index] = turnToward(world->facings[index], wanted, definition->turnRate);
         int32_t remainingTurn = angleDifference(world->facings[index], wanted);
         if (remainingTurn > TURN_BEFORE_MOVING || remainingTurn < -TURN_BEFORE_MOVING) {
-            trackProgress(world, index);
-            return;
+            return false;
         }
     }
     Fixed step =
         fixedDivide(definition->speed, costHere(world, definition->movementClass, *position));
     if (distance <= step) {
         *position = target;
-        reachWaypoint(world, index);
-        return;
+        return true;
     }
     Fixed share = fixedDivide(step, distance);
     WorldPosition next = {position->x + fixedMultiply(deltaX, share),
@@ -252,15 +145,66 @@ static void moveEntity(World* world, uint32_t index) {
     if (canEnter(world, definition->movementClass, *position, next)) {
         *position = next;
     }
+    return false;
+}
+
+static void followRoute(World* world, uint32_t index) {
+    WorldPosition target =
+        currentTarget(world, &world->movements[index], world->positions[index].z);
+    if (approach(world, index, target)) {
+        reachWaypoint(world, index);
+        return;
+    }
+    trackProgress(world, index);
+}
+
+/*
+ * A member leaves its group's flow field for a route of its own once it is
+ * near its own goal, or once it is about as near to the group's goal as its
+ * own goal is, because the last stretch is different for every member.
+ */
+static bool reachesGroup(const World* world, const FlowField* field, const Movement* movement,
+                         WorldPosition position) {
+    WorldPosition groupGoal = cellCentre(&world->grid, field->goalCell, position.z);
+    Fixed toOwnGoal = distanceBetween(position, movement->goal);
+    Fixed toGroupGoal = distanceBetween(position, groupGoal);
+    Fixed ownOffset = distanceBetween(movement->goal, groupGoal);
+    return toOwnGoal <= LEAVE_FIELD_DISTANCE || toGroupGoal <= ownOffset + LEAVE_FIELD_MARGIN;
+}
+
+/*
+ * Moves a member of a group toward the neighbouring cell that the flow
+ * field points to. Members wait while their field is computed, and a
+ * member that the field does not cover asks for a route of its own.
+ */
+static void followFlowField(World* world, uint32_t index) {
+    Movement* movement = &world->movements[index];
+    const FlowField* field = &world->flowFields.fields[movement->flowField - 1];
+    if (field->state != FLOW_FIELD_READY) {
+        return;
+    }
+    WorldPosition position = world->positions[index];
+    RouteContext context = routeContextOf(world);
+    uint32_t next = 0;
+    if (reachesGroup(world, field, movement, position) ||
+        !flowFieldNext(field, &context, gridCellAt(&world->grid, position.x, position.y), &next)) {
+        requestRoute(world, index, movement->goal);
+        return;
+    }
+    approach(world, index, cellCentre(&world->grid, next, position.z));
     trackProgress(world, index);
 }
 
 void moveEntities(World* world) {
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
-        if (record != NULL && (record->components & COMPONENT_MOVEMENT) &&
-            world->movements[index].state == MOVEMENT_FOLLOWING) {
-            moveEntity(world, index);
+        if (record == NULL || !(record->components & COMPONENT_MOVEMENT)) {
+            continue;
+        }
+        if (world->movements[index].state == MOVEMENT_FOLLOWING) {
+            followRoute(world, index);
+        } else if (world->movements[index].state == MOVEMENT_FLOWING) {
+            followFlowField(world, index);
         }
     }
 }

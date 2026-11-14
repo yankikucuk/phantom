@@ -11,7 +11,7 @@ enum {
     /* A neighbour cell covers this many grid cells along each edge. */
     NEIGHBOUR_CELL_EDGE = 2,
     /* The arena keeps this many alignments spare, one for every array. */
-    SPARE_ALIGNMENTS = 32,
+    SPARE_ALIGNMENTS = 96,
 };
 
 /* The generator stream of the world, so that later systems can use others. */
@@ -37,10 +37,16 @@ static size_t bytesPerEntity(void) {
            sizeof(WorldPosition) + sizeof(Handle) + sizeof(int32_t);
 }
 
-static size_t arenaCapacity(uint32_t cellCount, uint32_t neighbourCellCount) {
+static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, uint32_t height,
+                            uint32_t neighbourCellCount) {
+    uint32_t cellCount = width * height;
+    uint32_t clusterCount =
+        ((width + CLUSTER_EDGE - 1) / CLUSTER_EDGE) * ((height + CLUSTER_EDGE - 1) / CLUSTER_EDGE);
     return WORLD_MAX_ENTITIES * bytesPerEntity() + 2 * (size_t)cellCount +
-           routeFinderMemory(cellCount) + sizeof(int32_t) * neighbourCellCount +
-           SPARE_ALIGNMENTS * alignof(max_align_t);
+           routeFinderMemory(cellCount) +
+           clusterMapMemory(width, height, definitions->movementClassCount) +
+           routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
+           sizeof(int32_t) * neighbourCellCount + SPARE_ALIGNMENTS * alignof(max_align_t);
 }
 
 /* Takes the zeroed memory for an array of entity values from the arena. */
@@ -83,7 +89,8 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     uint32_t cellCount = width * height;
     uint32_t neighbourCellCount = ((width + NEIGHBOUR_CELL_EDGE - 1) / NEIGHBOUR_CELL_EDGE) *
                                   ((height + NEIGHBOUR_CELL_EDGE - 1) / NEIGHBOUR_CELL_EDGE);
-    if (!arenaCreate(&world->arena, arenaCapacity(cellCount, neighbourCellCount))) {
+    if (!arenaCreate(&world->arena,
+                     arenaCapacity(definitions, width, height, neighbourCellCount))) {
         return false;
     }
     world->definitions = *definitions;
@@ -91,7 +98,10 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
-        routeFinderCreate(&world->routeFinder, &world->arena, cellCount);
+        routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
+        clusterMapCreate(&world->clusters, &world->arena, &world->grid, &world->routeFinder) &&
+        routePlannerCreate(&world->planner, &world->arena, cellCount, world->clusters.count) &&
+        flowFieldsCreate(&world->flowFields, &world->arena, cellCount, world->clusters.count);
     if (!created) {
         worldDestroy(world);
         return false;
@@ -139,6 +149,7 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
         int32_t y = 0;
         footprintCorner(type, position, &x, &y);
         gridCoverCells(&world->grid, x, y, type->building.width, type->building.height, 1);
+        clusterMapMarkArea(&world->clusters, x, y, type->building.width, type->building.height);
     }
     return handle;
 }
@@ -171,6 +182,10 @@ void removeDeadEntities(World* world) {
             int32_t y = 0;
             footprintCorner(type, world->positions[index], &x, &y);
             gridCoverCells(&world->grid, x, y, type->building.width, type->building.height, -1);
+            clusterMapMarkArea(&world->clusters, x, y, type->building.width, type->building.height);
+        }
+        if (type->components & COMPONENT_MOVEMENT) {
+            leaveFlowField(world, index);
         }
         poolRelease(&world->entities, poolHandleAt(&world->entities, index));
     }
@@ -267,6 +282,7 @@ static void hashMovement(StateHash* hash, const Movement* movement) {
     stateHashUint32(hash, movement->state);
     stateHashUint32(hash, movement->routeComplete);
     stateHashUint32(hash, movement->routeRequested);
+    stateHashUint32(hash, movement->flowField);
     stateHashUint32(hash, movement->stalledTicks);
     stateHashUint32(hash, (uint32_t)movement->closestDistance);
 }
@@ -289,6 +305,18 @@ static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     hashWeapon(hash, &world->weapons[index]);
 }
 
+/* The fields' costs follow from their goals and the map, so their states are enough. */
+static void hashFlowFields(StateHash* hash, const FlowFields* fields) {
+    for (uint32_t slot = 0; slot < FLOW_FIELD_COUNT; slot++) {
+        const FlowField* field = &fields->fields[slot];
+        stateHashUint32(hash, field->state);
+        stateHashUint32(hash, field->movementClass);
+        stateHashUint32(hash, field->goalCell);
+        stateHashUint32(hash, field->memberCount);
+    }
+    stateHashUint32(hash, (uint32_t)fields->active);
+}
+
 uint64_t worldHash(const World* world) {
     StateHash hash = stateHashBegin();
     stateHashUint32(&hash, world->tick);
@@ -300,6 +328,8 @@ uint64_t worldHash(const World* world) {
         }
     }
     stateHashUint32(&hash, world->routeSearchEntity.value);
+    stateHashUint32(&hash, world->planner.phase);
+    hashFlowFields(&hash, &world->flowFields);
     stateHashUint32(&hash, world->routeRequestCount);
     for (uint32_t offset = 0; offset < world->routeRequestCount; offset++) {
         uint32_t slot = (world->routeRequestFirst + offset) % WORLD_MAX_ENTITIES;

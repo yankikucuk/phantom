@@ -21,11 +21,13 @@ add_library(phantomSimulation STATIC
     simulation/combatSystem.c
     simulation/commandSystem.c
     simulation/commands.c
+    simulation/flowField.c
     simulation/grid.c
     simulation/movementSystem.c
     simulation/routeFinding.c
     simulation/routeHeap.c
     simulation/routePlanner.c
+    simulation/routeSystem.c
     simulation/world.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
 

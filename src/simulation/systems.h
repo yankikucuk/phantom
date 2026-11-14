@@ -11,7 +11,7 @@
 /* Applies the tick's commands after checking each of them. */
 void applyCommands(World* world);
 
-/* Works on the queued route requests within the route budget of a tick. */
+/* Works on the route requests and the flow fields within the route budget of a tick. */
 void findRoutes(World* world);
 
 /* Turns entities toward their next waypoint and moves them along their route. */
@@ -35,8 +35,26 @@ EntityRecord* entityAtIndex(const World* world, uint32_t index);
 /* Returns the slot of a live entity that is not dying, or -1 when there is none. */
 int32_t livingIndex(const World* world, Handle entity);
 
-/* Sets a new goal for a moving entity and queues a route request for it. */
+/*
+ * Sets a new goal for a moving entity and queues a route request for it.
+ * An entity that followed a flow field leaves it.
+ */
 void requestRoute(World* world, uint32_t index, WorldPosition goal);
+
+/* Sends a moving entity to its goal as a member of the flow field in the slot. */
+void joinFlowField(World* world, uint32_t index, int32_t slot, WorldPosition goal);
+
+/* Takes an entity out of its flow field, if it follows one. */
+void leaveFlowField(World* world, uint32_t index);
+
+/* Returns the movement class of a moving entity. */
+uint8_t movementClassOf(const World* world, uint32_t index);
+
+/* Returns the parts of the world that route searches work on. */
+RouteContext routeContextOf(World* world);
+
+/* Returns the position in the middle of a cell, at the given height. */
+WorldPosition cellCentre(const Grid* grid, uint32_t cell, Fixed z);
 
 /* Stops an entity where it stands. */
 void stopMoving(World* world, uint32_t index);
