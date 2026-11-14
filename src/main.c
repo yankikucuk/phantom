@@ -8,7 +8,8 @@
  * game it ends with. In the window, F5 saves the game quickly, F9 loads
  * the quick save, and the game saves itself every five minutes of play
  * into the last of three autosaves, all in the player's folder for the
- * game.
+ * game. Computer opponents can play any player of the map, the local
+ * player's included, which lets two opponents play each other headless.
  */
 
 #include "data/definitionsLoader.h"
@@ -83,6 +84,7 @@ static void printUsage(void) {
                     "               [--view front|isometric]\n"
                     "               [--record file.phr] [--replay file.phr]\n"
                     "               [--load file.phs] [--save file.phs]\n"
+                    "               [--opponent player=script[:easy|normal|hard]] ...\n"
                     "               [--dump file.png]\n");
 }
 
@@ -107,6 +109,34 @@ static bool parseText(const char* option, const char* name, const char* value,
     return true;
 }
 
+/*
+ * Reads an opponent such as "2=standard:hard": the player it plays,
+ * counted from 1 as in map.lua, the name of its script in the game's
+ * opponents folder and, optionally, its difficulty, which is normal unless
+ * it is given.
+ */
+static bool parseOpponent(const char* text, MatchSettings* match) {
+    char* end = NULL;
+    unsigned long player = strtoul(text, &end, 10);
+    if (text[0] < '1' || text[0] > '9' || *end != '=' || player > WORLD_MAX_PLAYERS ||
+        match->opponentCount == WORLD_MAX_PLAYERS) {
+        return false;
+    }
+    MatchOpponent* opponent = &match->opponents[match->opponentCount];
+    *opponent = (MatchOpponent){.player = (uint8_t)(player - 1), .difficulty = OPPONENT_NORMAL};
+    const char* name = end + 1;
+    const char* colon = strchr(name, ':');
+    size_t length = colon != NULL ? (size_t)(colon - name) : strlen(name);
+    if (length == 0 || length >= sizeof opponent->script ||
+        (colon != NULL && !opponentParseDifficulty(colon + 1, &opponent->difficulty))) {
+        return false;
+    }
+    memcpy(opponent->script, name, length);
+    opponent->script[length] = '\0';
+    match->opponentCount++;
+    return true;
+}
+
 static bool parseSettings(int argumentCount, char** arguments, Settings* settings) {
     *settings = DEFAULT_SETTINGS;
     MatchSettings* match = &settings->match;
@@ -125,6 +155,8 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
             settings->viewChosen = true;
         } else if (strcmp(option, "--seed") == 0 && parseNumber(value, UINT64_MAX, &number)) {
             match->seed = number;
+        } else if (strcmp(option, "--opponent") == 0 && parseOpponent(value, match)) {
+            /* The opponent was added to the match's settings. */
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
                    !parseText(option, "--map", value, &match->mapName) &&
                    !parseText(option, "--mission", value, &match->missionName) &&

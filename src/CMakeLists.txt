@@ -42,7 +42,8 @@ target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnin
 # interface. Everything else runs scripts and reads their tables through
 # script/script.h.
 add_library(phantomScript STATIC
-    script/script.c)
+    script/script.c
+    script/stateValue.c)
 target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnings)
 
 # The mission runtime runs a mission's Lua script inside the simulation and
@@ -51,8 +52,7 @@ target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnin
 add_library(phantomMission STATIC
     script/mission.c
     script/missionApi.c
-    script/missionState.c
-    script/stateValue.c)
+    script/missionState.c)
 target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)
 

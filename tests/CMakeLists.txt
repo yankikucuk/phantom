@@ -41,6 +41,7 @@ phantomTest(saveFileTest phantomSave)
 phantomTest(savedGameTest phantomMatch)
 phantomTest(worldQueriesTest phantomMatch)
 phantomTest(opponentTest phantomMatch)
+phantomTest(opponentRunTest phantomMatch)
 phantomTest(missionRunTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
@@ -155,5 +156,15 @@ add_test(NAME headlessMissionSaveAndLoad
     COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
             -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headlessMission.phs"
             -D "arguments=--mission;foothold" -D half=1500 -D whole=3000
+            -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+
+# Two computer opponents play each other headless; a game saved halfway and
+# loaded again must end like the game played in one run.
+add_test(NAME headlessOpponentsSaveAndLoad
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+            -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headlessOpponents.phs"
+            -D "arguments=--opponent;1=standard:normal;--opponent;2=standard:hard"
+            -D half=3001 -D whole=6000
             -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")

@@ -72,6 +72,93 @@ static bool createMission(Match* match, const char* gameFolder, const char* mapN
     return match->mission != NULL;
 }
 
+/* An opponent's script name may only hold letters and digits, so it cannot leave its folder. */
+static bool isPlainName(const char* name) {
+    if (name[0] == '\0') {
+        return false;
+    }
+    for (const char* letter = name; *letter != '\0'; letter++) {
+        bool plain = (*letter >= 'a' && *letter <= 'z') || (*letter >= 'A' && *letter <= 'Z') ||
+                     (*letter >= '0' && *letter <= '9');
+        if (!plain) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Reads an opponent's script from the game's opponents folder and creates
+ * its runtime, which the caller starts or restores. The script's hash goes
+ * into saved games, so a game is never continued with another opponent.
+ */
+static bool createOpponent(Match* match, const char* gameFolder, const MatchOpponent* settings) {
+    if (!isPlainName(settings->script)) {
+        return fail(match, "an opponent's name may only hold letters and digits");
+    }
+    if (settings->player >= match->map.playerCount) {
+        return fail(match, "an opponent plays a player that the map does not have");
+    }
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        if (match->opponentSettings[number].player == settings->player) {
+            return fail(match, "two opponents play the same player");
+        }
+    }
+    char path[PATH_CAPACITY];
+    snprintf(path, sizeof path, "%s/opponents/%s.lua", gameFolder, settings->script);
+    char* source = readText(path);
+    if (source == NULL) {
+        snprintf(match->error, sizeof match->error, "%s cannot be read", path);
+        return false;
+    }
+    StateHash hash = stateHashBegin();
+    stateHashBytes(&hash, source, strlen(source));
+    char chunkName[PATH_CAPACITY + 1];
+    snprintf(chunkName, sizeof chunkName, "@%s", path);
+    Opponent* opponent =
+        opponentCreate(&match->world, settings->player, settings->difficulty, chunkName, source,
+                       match->seed, match->error, sizeof match->error);
+    free(source);
+    if (opponent == NULL) {
+        return false;
+    }
+    uint32_t number = match->opponentCount++;
+    match->opponentSettings[number] = *settings;
+    match->opponents[number] = opponent;
+    match->opponentHashes[number] = hash.value;
+    return true;
+}
+
+/* Puts the commands that an opponent gave into the queue, which takes as many as it can. */
+static void queueOpponentCommands(Match* match, const Command* commands, uint32_t count) {
+    for (uint32_t number = 0; number < count; number++) {
+        commandQueuePush(&match->queue, &commands[number]);
+    }
+}
+
+/* Creates the opponents of a new game and starts them. */
+static bool startOpponents(Match* match, const MatchSettings* settings) {
+    for (uint32_t number = 0; number < settings->opponentCount; number++) {
+        if (!createOpponent(match, settings->gameFolder, &settings->opponents[number])) {
+            return false;
+        }
+    }
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        Command commands[OPPONENT_MAX_COMMANDS];
+        uint32_t count = opponentStart(match->opponents[number], commands, OPPONENT_MAX_COMMANDS);
+        queueOpponentCommands(match, commands, count);
+    }
+    return true;
+}
+
+static void destroyOpponents(Match* match) {
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        opponentDestroy(match->opponents[number]);
+        match->opponents[number] = NULL;
+    }
+    match->opponentCount = 0;
+}
+
 /* Makes sure that a replay was recorded with these definitions and this map. */
 static bool replayFits(Match* match) {
     const ReplayHeader* header = &match->reader.header;
@@ -98,10 +185,14 @@ typedef struct StartPlan {
 static const char SIMULATION_TAG[4] = {'S', 'I', 'M', 'U'};
 static const char QUEUE_TAG[4] = {'Q', 'U', 'E', 'U'};
 static const char MISSION_TAG[4] = {'M', 'I', 'S', 'S'};
+static const char OPPONENTS_TAG[4] = {'O', 'P', 'P', 'O'};
 
 enum {
     QUEUE_SECTION_VERSION = 1,
     MISSION_SECTION_VERSION = 1,
+    OPPONENTS_SECTION_VERSION = 1,
+    /* The header and the match's own sections leave this many for the caller's. */
+    EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 5,
 };
 
 static SaveSection sectionOf(const char tag[4], uint32_t version, const uint8_t* bytes,
@@ -158,8 +249,66 @@ static bool readQueue(CommandQueue* queue, const SaveSection* section) {
     return byteReaderRemaining(&reader) == 0;
 }
 
-/* Restores the simulation, the queue and the mission from the loaded file. */
-static bool restoreSavedGame(Match* match) {
+/*
+ * Writes the opponents' section: their number (u32) and, for each, its
+ * player (u8), the name of its script, its difficulty (u8), the hash of
+ * its script (u64) and the size (u32) and bytes of what opponentSave wrote.
+ */
+static bool writeOpponents(Match* match, ByteWriter* writer, char* error, size_t errorCapacity) {
+    byteWriteNumber(writer, match->opponentCount, 4);
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        const MatchOpponent* settings = &match->opponentSettings[number];
+        byteWriteNumber(writer, settings->player, 1);
+        byteWriteText(writer, settings->script);
+        byteWriteNumber(writer, settings->difficulty, 1);
+        byteWriteNumber(writer, match->opponentHashes[number], 8);
+        ByteWriter own = {0};
+        bool saved = opponentSave(match->opponents[number], &own, error, errorCapacity);
+        byteWriteNumber(writer, own.size, 4);
+        byteWrite(writer, own.bytes, own.size);
+        byteWriterRelease(&own);
+        if (!saved) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Creates the opponents of a saved game from the same scripts and restores them. */
+static bool readOpponents(Match* match, const char* gameFolder, const SaveSection* section) {
+    ByteReader reader = byteReaderOf(section->bytes, section->size);
+    uint64_t count = byteReadNumber(&reader, 4);
+    if (section->version != OPPONENTS_SECTION_VERSION || reader.broken ||
+        count > WORLD_MAX_PLAYERS) {
+        return fail(match, "the saved game is damaged");
+    }
+    for (uint32_t number = 0; number < count; number++) {
+        MatchOpponent settings = {.player = (uint8_t)byteReadNumber(&reader, 1)};
+        byteReadText(&reader, settings.script, sizeof settings.script);
+        uint64_t difficulty = byteReadNumber(&reader, 1);
+        uint64_t hash = byteReadNumber(&reader, 8);
+        uint64_t size = byteReadNumber(&reader, 4);
+        const uint8_t* bytes = reader.broken ? NULL : byteRead(&reader, (size_t)size);
+        if (bytes == NULL || difficulty > OPPONENT_HARD) {
+            return fail(match, "the saved game is damaged");
+        }
+        settings.difficulty = (OpponentDifficulty)difficulty;
+        if (!createOpponent(match, gameFolder, &settings)) {
+            return false;
+        }
+        if (match->opponentHashes[match->opponentCount - 1] != hash) {
+            return fail(match, "the game was saved with another version of an opponent");
+        }
+        if (!opponentRestore(match->opponents[match->opponentCount - 1], bytes, (size_t)size,
+                             match->error, sizeof match->error)) {
+            return false;
+        }
+    }
+    return byteReaderRemaining(&reader) == 0 || fail(match, "the saved game is damaged");
+}
+
+/* Restores the simulation, the queue, the mission and the opponents from the loaded file. */
+static bool restoreSavedGame(Match* match, const char* gameFolder) {
     if (!savedGameFits(match)) {
         return false;
     }
@@ -179,8 +328,12 @@ static bool restoreSavedGame(Match* match) {
         match->world.tick != file->header.tick || !readQueue(&match->queue, queue)) {
         return fail(match, "the saved game is damaged");
     }
-    return mission == NULL || missionRestore(match->mission, mission->bytes, mission->size,
-                                             match->error, sizeof match->error);
+    if (mission != NULL && !missionRestore(match->mission, mission->bytes, mission->size,
+                                           match->error, sizeof match->error)) {
+        return false;
+    }
+    const SaveSection* opponents = saveFileSection(file, OPPONENTS_TAG);
+    return opponents == NULL || readOpponents(match, gameFolder, opponents);
 }
 
 static void fillHeader(const Match* match, const MatchSaveExtras* extras, SaveHeader* header) {
@@ -209,9 +362,9 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         snprintf(error, errorCapacity, "a replay cannot be saved");
         return false;
     }
-    if (extraCount > SAVE_MAX_SECTIONS - 4) {
+    if (extraCount > EXTRA_SECTIONS) {
         snprintf(error, errorCapacity, "a saved game holds at most %d extra sections",
-                 SAVE_MAX_SECTIONS - 4);
+                 EXTRA_SECTIONS);
         return false;
     }
     ByteWriter world = {0};
@@ -221,7 +374,9 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
     MissionBytes mission = {0};
     bool saved =
         match->mission == NULL || missionSave(match->mission, &mission, error, errorCapacity);
-    if (saved && (world.failed || queue.failed)) {
+    ByteWriter opponents = {0};
+    saved = saved && writeOpponents(match, &opponents, error, errorCapacity);
+    if (saved && (world.failed || queue.failed || opponents.failed)) {
         snprintf(error, errorCapacity, "there is not enough memory to save the game");
         saved = false;
     }
@@ -234,6 +389,10 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
             sections[count++] =
                 sectionOf(MISSION_TAG, MISSION_SECTION_VERSION, mission.bytes, mission.size);
         }
+        if (match->opponentCount > 0) {
+            sections[count++] = sectionOf(OPPONENTS_TAG, OPPONENTS_SECTION_VERSION, opponents.bytes,
+                                          opponents.size);
+        }
         for (uint32_t number = 0; number < extraCount; number++) {
             sections[count++] = extras->sections[number];
         }
@@ -242,6 +401,7 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         saved = saveFileWrite(path, &header, sections, count, error, errorCapacity);
     }
     missionFreeBytes(&mission);
+    byteWriterRelease(&opponents);
     byteWriterRelease(&queue);
     byteWriterRelease(&world);
     return saved;
@@ -282,6 +442,7 @@ static bool abandon(Match* match) {
     if (match->replaying) {
         replayReaderClose(&match->reader);
     }
+    destroyOpponents(match);
     missionDestroy(match->mission);
     match->mission = NULL;
     worldDestroy(&match->world);
@@ -344,6 +505,10 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         .seed = settings->seed,
         .isMission = settings->missionName != NULL,
     };
+    if (settings->opponentCount > 0 &&
+        (settings->replayPath != NULL || settings->loadPath != NULL)) {
+        return fail(match, "a replay or a saved game brings its own opponents");
+    }
     if ((settings->replayPath != NULL && !openReplay(match, settings->replayPath, &plan)) ||
         (settings->loadPath != NULL && !openSavedGame(match, settings, &plan))) {
         return abandon(match);
@@ -358,11 +523,15 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         match->replaying ? match->reader.header.hashInterval : match->definitions.ticksPerSecond;
     if (!createWorld(match, plan.seed) ||
         (plan.isMission && !createMission(match, settings->gameFolder, plan.mapName, plan.seed)) ||
-        (match->replaying && !replayFits(match)) || (match->loaded && !restoreSavedGame(match))) {
+        (match->replaying && !replayFits(match)) ||
+        (match->loaded && !restoreSavedGame(match, settings->gameFolder))) {
         return abandon(match);
     }
     if (match->mission != NULL && !match->loaded) {
         missionStart(match->mission);
+    }
+    if (!match->loaded && !match->replaying && !startOpponents(match, settings)) {
+        return abandon(match);
     }
     if (settings->recordPath != NULL &&
         !startRecording(match, settings->recordPath, plan.mapName, plan.seed)) {
@@ -414,6 +583,11 @@ void matchStep(Match* match) {
     if (match->mission != NULL) {
         missionTick(match->mission);
     }
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        Command thought[OPPONENT_MAX_COMMANDS];
+        uint32_t given = opponentThink(match->opponents[number], thought, OPPONENT_MAX_COMMANDS);
+        queueOpponentCommands(match, thought, given);
+    }
     if (match->recording && match->hashInterval != 0 && tick % match->hashInterval == 0) {
         replayWriteHash(&match->writer, tick, worldHash(&match->world));
     }
@@ -430,6 +604,7 @@ bool matchEnd(Match* match) {
     if (match->replaying) {
         replayReaderClose(&match->reader);
     }
+    destroyOpponents(match);
     missionDestroy(match->mission);
     match->mission = NULL;
     worldDestroy(&match->world);

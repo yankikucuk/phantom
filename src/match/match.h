@@ -4,6 +4,7 @@
 #include "replay/replay.h"
 #include "save/saveFile.h"
 #include "script/mission.h"
+#include "script/opponent.h"
 #include "simulation/commands.h"
 #include "simulation/definitions.h"
 #include "simulation/world.h"
@@ -14,16 +15,27 @@
 /*
  * A match ties one game together: it loads the definitions and the map,
  * creates the world with the starting units, starts the map's mission
- * script when the game is a mission, takes the commands of each tick from
- * the command queue or from a replay, runs the mission after every tick,
- * and records a replay when asked to. The windowed program, the headless
- * mode and the tests all run their games through a match, so they share
- * one path.
+ * script when the game is a mission and the computer opponents, takes the
+ * commands of each tick from the command queue or from a replay, runs the
+ * mission after every tick and lets the opponents think, whose commands go
+ * into the queue for the next tick, and records a replay when asked to. The windowed program, the
+ * headless mode and the tests all run their games through a match, so they share one path.
  */
 
 enum {
     MATCH_ERROR_CAPACITY = 512,
+    MATCH_OPPONENT_NAME_CAPACITY = 32,
 };
+
+/*
+ * A computer opponent of a match: the player it plays, counted from zero,
+ * the name of its script in the game's opponents folder and its difficulty.
+ */
+typedef struct MatchOpponent {
+    uint8_t player;
+    char script[MATCH_OPPONENT_NAME_CAPACITY];
+    OpponentDifficulty difficulty;
+} MatchOpponent;
 
 /* The settings say how a match starts, and the paths may be NULL. */
 typedef struct MatchSettings {
@@ -47,6 +59,12 @@ typedef struct MatchSettings {
      * mission and seed. A loaded game can be neither recorded nor replayed.
      */
     const char* loadPath;
+    /*
+     * The players that computer opponents play. A replay brings their
+     * commands and a saved game their state, so neither takes any here.
+     */
+    MatchOpponent opponents[WORLD_MAX_PLAYERS];
+    uint32_t opponentCount;
 } MatchSettings;
 
 /*
@@ -73,6 +91,11 @@ typedef struct Match {
     /* The mission's runtime, or NULL when the game is not a mission. */
     Mission* mission;
     uint64_t missionHash;
+    /* The computer opponents, which do not run while a replay is played back. */
+    uint32_t opponentCount;
+    MatchOpponent opponentSettings[WORLD_MAX_PLAYERS];
+    Opponent* opponents[WORLD_MAX_PLAYERS];
+    uint64_t opponentHashes[WORLD_MAX_PLAYERS];
     /* The seed the match started with, which a saved game records. */
     uint64_t seed;
     char mapName[SAVE_TEXT_CAPACITY];
