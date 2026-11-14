@@ -140,3 +140,75 @@ would need a checked font reader first.
 
 When stb_truetype is updated, the header and the licence are copied
 again, and the table above is updated.
+
+## libopus 1.6.1, libogg 1.3.6, opusfile 0.12 and libopusenc 0.3
+
+These four libraries of the Xiph.Org Foundation play and write the Opus
+sound of released games, as `docs/decisions/audio.md` decides, and libopus
+will also decode the sound of cinematic videos. libopus decodes and
+encodes Opus, libogg reads the pages of Ogg files, opusfile decodes whole
+Ogg Opus files on top of both, and libopusenc writes them for the packaging
+tool. Each is built as a static library by a small build file of Phantom's
+own in its folder, without the upstream build systems.
+
+| Library | Source | SHA-256 of the archive | Licence |
+|---|---|---|---|
+| libopus 1.6.1 | <https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz> | `6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1` | BSD, see `opus/COPYING` |
+| libogg 1.3.6 | <https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.gz> | `83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638` | BSD, see `ogg/COPYING` |
+| opusfile 0.12 | <https://downloads.xiph.org/releases/opus/opusfile-0.12.tar.gz> | `118d8601c12dd6a44f52423e68ca9083cc9f2bfe72da7a8c1acb22a80ae3550b` | BSD, see `opusfile/COPYING` |
+| libopusenc 0.3 | <https://downloads.xiph.org/releases/opus/libopusenc-0.3.tar.gz> | `f616d3aff9b2034547894ccb8ab56c36cf1a4acb0d922c5d7119f97bbe58642c` | BSD, see `opusenc/COPYING` |
+
+The checksums of libopus, libogg and opusfile match the `SHA256SUMS`
+files that Xiph.Org publishes beside the archives. libopusenc 0.3 is not
+yet listed there, and its checksum matches the one that
+<https://opus-codec.org/downloads/> gives for it.
+
+Only the parts that the build needs were copied:
+
+- libopus: `include`, the C files and headers of `src`, `celt` and `silk`
+  with `silk/float`, the headers of `dnn`, the source lists
+  `opus_sources.mk`, `celt_sources.mk` and `silk_sources.mk`, which the
+  build file reads, `package_version` and the licence, authors and readme.
+  The demos and comparison programs of `src` and `celt` were removed. The
+  fixed-point code, the SIMD code for x86, ARM and MIPS, the tests, the
+  documentation and the neural-network parts of `dnn` with their trained
+  weights, 22 megabytes, were left out; the core includes the headers of
+  `dnn` even when those parts are off, so they are kept.
+- libogg: `src` and the headers `ogg.h` and `os_types.h`. The generated
+  `include/ogg/config_types.h` is written by Phantom from `stdint.h`.
+- opusfile: `include/opusfile.h` and `src` without `http.c` and
+  `wincerts.c`, which read from the network.
+- libopusenc: `include/opusenc.h` and `src`.
+
+The build defines what the upstream configure steps would write into
+`config.h` for a floating-point build; the build files list them. No source
+file was changed.
+
+When these libraries are updated, the same parts are copied again, the
+table is updated and the definitions are compared with the new
+`configure.ac` files.
+
+## dr_flac 0.13.4 and dr_wav 0.14.6
+
+dr_flac and dr_wav from David Reid's dr_libs decode FLAC and WAV files,
+which the engine plays directly during development, as
+`docs/decisions/audio.md` decides. Each is a single header, and
+`vendor/dr/CMakeLists.txt` and `vendor/dr/audioDecoders.c`, which belong to
+Phantom, compile both implementations once into a small static library.
+
+| Item | Value |
+|---|---|
+| dr_flac | 0.13.4, tag `flac-0.13.4`, commit `806ee9ada8ca9827b22f76827f739c290f37ba48` of <https://github.com/mackron/dr_libs> |
+| SHA-256 of `dr_flac.h` | `b8078eeb5d523502eb7964508cd7ec8450bc79d383bec90aa17fd9e2fefd9c24` |
+| dr_wav | 0.14.6, tag `wav-0.14.6`, commit `35b5c392cc15456736c440a68dbe073178bbffe0` |
+| SHA-256 of `dr_wav.h` | `fad60f1e360d6de726efc1b9a7985610c89c551719e3f110e8b992f0e1f308cd` |
+| Licence | public domain or MIT No Attribution, at the user's choice, see `dr/LICENSE` |
+
+The headers were downloaded from
+`https://raw.githubusercontent.com/mackron/dr_libs/<tag>/<header>` and are
+unchanged. The licence is the repository's `LICENSE` at the dr_flac commit,
+whose SHA-256 is
+`dd1c647e6f767f8ff4b2dfae0fed314726600a01e0cf1ef556afddd5fa96ff15`.
+
+When dr_libs is updated, the headers and the licence are copied again from
+the newest tags, and the table is updated.
