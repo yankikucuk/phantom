@@ -13,7 +13,10 @@ static const float SHORTEST_LINE = 0.001F;
 bool spriteBatchCreate(SpriteBatch* batch, uint32_t capacity) {
     *batch = (SpriteBatch){0};
     batch->vertices = malloc(sizeof(GraphicsVertex) * CORNERS_PER_QUAD * capacity);
-    if (batch->vertices == NULL) {
+    /* Every quad may start a draw of its own, so there are as many draws as quads at most. */
+    batch->draws = malloc(sizeof(GraphicsDraw) * capacity);
+    if (batch->vertices == NULL || batch->draws == NULL) {
+        spriteBatchDestroy(batch);
         return false;
     }
     batch->capacity = capacity;
@@ -22,11 +25,30 @@ bool spriteBatchCreate(SpriteBatch* batch, uint32_t capacity) {
 
 void spriteBatchDestroy(SpriteBatch* batch) {
     free(batch->vertices);
+    free(batch->draws);
     *batch = (SpriteBatch){0};
 }
 
 void spriteBatchClear(SpriteBatch* batch) {
     batch->quadCount = 0;
+    batch->drawCount = 0;
+}
+
+void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
+                            const GraphicsTexture* masks) {
+    GraphicsDraw* last = batch->drawCount > 0 ? &batch->draws[batch->drawCount - 1] : NULL;
+    if (last != NULL && last->colors == colors && last->masks == masks) {
+        return;
+    }
+    /* A draw that has no quads yet simply takes the new textures. */
+    if (last != NULL && last->quadCount == 0) {
+        last->colors = colors;
+        last->masks = masks;
+        return;
+    }
+    if (batch->draws != NULL && batch->drawCount < batch->capacity) {
+        batch->draws[batch->drawCount++] = (GraphicsDraw){colors, masks, batch->quadCount, 0};
+    }
 }
 
 static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tint, Color owner) {
@@ -42,7 +64,7 @@ static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tin
 
 void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
                         Color tint, Color owner) {
-    if (batch->quadCount == batch->capacity) {
+    if (batch->quadCount == batch->capacity || batch->drawCount == 0) {
         return;
     }
     GraphicsVertex* vertex = batch->vertices + (size_t)batch->quadCount * CORNERS_PER_QUAD;
@@ -51,6 +73,7 @@ void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasR
     vertex[2] = makeVertex(corners[2], region.right, region.bottom, tint, owner);
     vertex[3] = makeVertex(corners[3], region.left, region.bottom, tint, owner);
     batch->quadCount++;
+    batch->draws[batch->drawCount - 1].quadCount++;
 }
 
 void spriteBatchAddRectangle(SpriteBatch* batch, float left, float top, float width, float height,

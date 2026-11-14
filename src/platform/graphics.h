@@ -45,8 +45,9 @@ typedef struct GraphicsTexture GraphicsTexture;
 
 /*
  * Creates a two-dimensional texture from premultiplied pixels, and returns
- * NULL when that fails. The caller owns the texture and releases it with
- * graphicsDestroyTexture.
+ * NULL when that fails. A sprite atlas keeps a single level, because the
+ * renderer picks the atlas of the right scale itself. The caller owns the texture and releases it
+ * with graphicsDestroyTexture.
  */
 GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image);
 
@@ -103,10 +104,23 @@ typedef struct GraphicsVertex {
 } GraphicsVertex;
 
 /*
+ * A run of consecutive quads that use the same pair of textures: the
+ * premultiplied colours and the mask whose red channel marks the parts
+ * that take the owner's colour.
+ */
+typedef struct GraphicsDraw {
+    const GraphicsTexture* colors;
+    const GraphicsTexture* masks;
+    uint32_t firstQuad;
+    uint32_t quadCount;
+} GraphicsDraw;
+
+/*
  * A complete frame. The terrain is drawn first through the world-to-clip
  * matrix, whose sixteen numbers are stored column by column, and the quads
  * follow in their order, four vertices per quad, each blended over what
- * lies below it according to its premultiplied alpha.
+ * lies below it according to its premultiplied alpha. The draws cover the
+ * quads in order and say which textures each run of them samples.
  */
 typedef struct GraphicsFrame {
     uint8_t clearColor[3];
@@ -115,10 +129,10 @@ typedef struct GraphicsFrame {
     float viewHeight;
     const GraphicsTerrain* terrain;
     float worldToClip[16];
-    const GraphicsTexture* atlasColors;
-    const GraphicsTexture* atlasMasks;
     const GraphicsVertex* vertices;
     uint32_t quadCount;
+    const GraphicsDraw* draws;
+    uint32_t drawCount;
 } GraphicsFrame;
 
 /*

@@ -3,7 +3,8 @@
  * back, in both views. The background must surround the map, the terrain
  * must show its materials, with dark rock in the middle of a cliff, and
  * the entities must appear in their owner's colour through the mask of
- * the atlas, at the place where the camera puts them.
+ * their atlas, at the place where the camera puts them, whether they are
+ * drawn from sprites or as placeholders.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -68,7 +69,10 @@ static bool drawFrame(const Match* match, ViewProjection projection, Camera* cam
     char error[256];
     CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions, &set,
                          error, sizeof error));
-    Renderer* renderer = rendererCreate(platform, &match->map, &set, PHANTOM_GAME_FOLDER);
+    ViewDefinition view = match->definitions.view;
+    view.projection = projection;
+    Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,
+                                        PHANTOM_GAME_FOLDER);
     CHECK(renderer != NULL);
     static WorldSnapshot snapshot;
     worldPublish(&match->world, &snapshot);
@@ -80,6 +84,27 @@ static bool drawFrame(const Match* match, ViewProjection projection, Camera* cam
     rendererDestroy(renderer);
     platformDestroy(platform);
     return true;
+}
+
+/*
+ * Tells whether a pixel within half a cell of the unit, and up to a cell
+ * above it on the screen, clearly shows the blue or the red player.
+ */
+static bool showsColour(const GraphicsImage* image, const Camera* camera, const MapUnit* unit,
+                        bool blue) {
+    ScreenPoint centre = cameraToScreen(camera, toFloat(unit->x), toFloat(unit->y), 0.0F);
+    int reach = (int)(camera->pixelsPerCell / 2.0F);
+    for (int y = -2 * reach; y <= reach; y++) {
+        for (int x = -reach; x <= reach; x++) {
+            Pixel pixel = pixelAt(image, (ScreenPoint){centre.x + (float)x, centre.y + (float)y});
+            bool shows = blue ? pixel.blue > pixel.red + 80 && pixel.blue > pixel.green + 30
+                              : pixel.red > pixel.blue + 80 && pixel.red > pixel.green + 80;
+            if (shows) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 static void checkFrame(const Match* match, const Camera* camera, const GraphicsImage* image) {
@@ -94,16 +119,15 @@ static void checkFrame(const Match* match, const Camera* camera, const GraphicsI
     int groundBrightness = ground.red + ground.green + ground.blue;
     CHECK(cliffBrightness < 150 && groundBrightness > 2 * cliffBrightness);
 
-    /* The middle of the blue outpost and of a red rifleman show their owner's colour. */
-    const MapUnit* outpost = &match->map.units[0];
-    Pixel blue =
-        pixelAt(image, cameraToScreen(camera, toFloat(outpost->x), toFloat(outpost->y), 0.0F));
-    CHECK(blue.blue > 200 && blue.red < 100);
-    const MapUnit* rifleman = &match->map.units[13];
+    /*
+     * The blue outpost and a red rifleman are sprites, and a blue scout is a
+     * placeholder. Each shows its owner's colour near its position.
+     */
+    CHECK(showsColour(image, camera, &match->map.units[0], true));
+    CHECK(showsColour(image, camera, &match->map.units[9], true));
+    const MapUnit* rifleman = &match->map.units[15];
     CHECK(rifleman->player == 1);
-    Pixel red =
-        pixelAt(image, cameraToScreen(camera, toFloat(rifleman->x), toFloat(rifleman->y), 0.0F));
-    CHECK(red.red > 200 && red.blue < 100);
+    CHECK(showsColour(image, camera, rifleman, false));
 }
 
 int main(void) {

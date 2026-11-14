@@ -11,10 +11,10 @@
 /*
  * The graphics layer owns two pipelines. The terrain pipeline draws the
  * map's mesh of cell corners and blends its materials, and the sprite
- * pipeline draws the frame's quads in one batch with one atlas. Every
- * frame is recorded into one command buffer: a copy pass uploads the
- * quads, and a render pass clears the target, draws the terrain and then
- * the quads.
+ * pipeline draws the frame's quads from one buffer, switching atlases
+ * between runs of quads. Every frame is recorded into one command buffer:
+ * a copy pass uploads the quads, and a render pass clears the target,
+ * draws the terrain and then the quads.
  */
 
 struct GraphicsTexture {
@@ -523,13 +523,20 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
     SDL_GPUBufferBinding indices = {.buffer = platform->quadIndices};
     SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_GPUTextureSamplerBinding samplers[2] = {
-        {frame->atlasColors->texture, platform->spriteSampler},
-        {frame->atlasMasks->texture, platform->spriteSampler},
-    };
-    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     SDL_PushGPUVertexUniformData(commands, 0, windowToClip, sizeof windowToClip);
-    SDL_DrawGPUIndexedPrimitives(pass, frame->quadCount * INDICES_PER_QUAD, 1, 0, 0, 0);
+    for (uint32_t number = 0; number < frame->drawCount; number++) {
+        const GraphicsDraw* draw = &frame->draws[number];
+        if (draw->quadCount == 0 || draw->colors == NULL || draw->masks == NULL) {
+            continue;
+        }
+        SDL_GPUTextureSamplerBinding samplers[2] = {
+            {draw->colors->texture, platform->spriteSampler},
+            {draw->masks->texture, platform->spriteSampler},
+        };
+        SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+        SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
+                                     draw->firstQuad * INDICES_PER_QUAD, 0, 0);
+    }
 }
 
 /* Returns the texture to draw into: the window's next image, or the offscreen image. */
@@ -551,8 +558,7 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
         platformPrintError("SDL_AcquireGPUCommandBuffer");
         return;
     }
-    bool hasQuads = frame->atlasColors != NULL && frame->atlasMasks != NULL &&
-                    uploadQuads(platform, commands, frame);
+    bool hasQuads = frame->drawCount > 0 && uploadQuads(platform, commands, frame);
     SDL_GPUTexture* target = acquireTarget(platform, commands);
     if (target != NULL) {
         SDL_GPUColorTargetInfo targetInfo = {

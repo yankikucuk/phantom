@@ -1,0 +1,254 @@
+/*
+ * Draws the skirmish map with the committed sprites on the graphics card,
+ * in both views, and saves each frame as a PNG file in the test output.
+ * The tanks face north and south while their turrets turn toward each
+ * other. The test finds pixels in the packed frames themselves and checks
+ * the drawn frame there: a pixel of a tank that takes the owner's colour
+ * must show that player's colour, and a pixel of the outpost's shadow that
+ * the outpost does not cover must darken the ground that a frame without
+ * entities shows.
+ *
+ * The test needs a graphics card. Without one it reports itself as
+ * skipped, which CTest reads from the exit status 77.
+ */
+
+#include "check.h"
+#include "data/spriteIndex.h"
+#include "data/terrainSet.h"
+#include "match/match.h"
+#include "platform/graphics.h"
+#include "render/camera.h"
+#include "render/renderer.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum {
+    SKIPPED = 77,
+    MARGIN = 32,
+    /*
+     * After a second and a half the turrets have turned, and the first shots
+     * were fired long enough ago that no shot line crosses the tanks.
+     */
+    TICKS = 45,
+};
+
+typedef struct Pixel {
+    int red;
+    int green;
+    int blue;
+} Pixel;
+
+/* The packed sprites of one view at the smallest scale, which a frame dump draws. */
+typedef struct Sheet {
+    SpriteIndex index;
+    GraphicsImage colors;
+    GraphicsImage masks;
+    uint32_t ratio;
+} Sheet;
+
+static const uint8_t* sheetPixel(const GraphicsImage* page, const Sheet* sheet,
+                                 const SpriteImage* image, uint32_t x, uint32_t y) {
+    uint32_t pageX = (image->x + x) / sheet->ratio;
+    uint32_t pageY = (image->y + y) / sheet->ratio;
+    return page->pixels + ((size_t)pageY * (size_t)page->width + pageX) * 4;
+}
+
+static void loadSheet(const char* view, Sheet* sheet) {
+    char folder[512];
+    char error[256];
+    snprintf(folder, sizeof folder, "%s/sprites/%s", PHANTOM_GAME_FOLDER, view);
+    CHECK(spriteIndexLoad(folder, &sheet->index, error, sizeof error));
+    CHECK(sheet->index.pageCount == 1);
+    char path[600];
+    snprintf(path, sizeof path, "%s/colorPage1Scale1.png", folder);
+    CHECK(graphicsLoadImage(path, &sheet->colors));
+    snprintf(path, sizeof path, "%s/maskPage1Scale1.png", folder);
+    CHECK(graphicsLoadImage(path, &sheet->masks));
+    sheet->ratio = sheet->index.scales[0] / sheet->index.scales[sheet->index.scaleCount - 1];
+}
+
+static void releaseSheet(Sheet* sheet) {
+    spriteIndexRelease(&sheet->index);
+    graphicsFreeImage(&sheet->colors);
+    graphicsFreeImage(&sheet->masks);
+}
+
+static Pixel framePixel(const GraphicsImage* frame, float x, float y) {
+    const uint8_t* bytes =
+        frame->pixels + ((size_t)lroundf(y) * (size_t)frame->width + (size_t)lroundf(x)) * 4;
+    return (Pixel){bytes[0], bytes[1], bytes[2]};
+}
+
+static int brightness(Pixel pixel) {
+    return pixel.red + pixel.green + pixel.blue;
+}
+
+/* Returns the first image of a part's first animation in the facing closest to the angle. */
+static const SpriteImage* imageOf(const SpriteIndex* index, const char* name, uint32_t partNumber,
+                                  Angle angle, bool shadow) {
+    int32_t number = spriteIndexFind(index, name);
+    CHECK(number >= 0);
+    const Sprite* sprite = &index->sprites[number];
+    const SpritePart* part = &index->parts[sprite->firstPart + partNumber];
+    const SpriteAnimation* animation = &index->animations[part->firstAnimation];
+    uint32_t facing = spriteFacingIndex(angle, sprite->facingCount);
+    uint32_t first = shadow ? animation->firstShadow : animation->firstImage;
+    return &index->images[first + facing * animation->frameCount];
+}
+
+/* Draws the snapshot into a new image, or returns false when there is no graphics card. */
+static bool drawFrame(const Match* match, const WorldSnapshot* snapshot, const Camera* camera,
+                      ViewDefinition view, GraphicsImage* frame) {
+    Platform* platform = platformCreateOffscreen((int)camera->viewWidth, (int)camera->viewHeight);
+    if (platform == NULL) {
+        return false;
+    }
+    TerrainSet set;
+    char error[256];
+    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions, &set,
+                         error, sizeof error));
+    Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,
+                                        PHANTOM_GAME_FOLDER);
+    CHECK(renderer != NULL);
+    RenderOverlay overlay = {0};
+    RenderScene scene = {&match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay};
+    renderFrame(renderer, camera, &scene);
+    CHECK(graphicsReadFrame(platform, frame));
+    rendererDestroy(renderer);
+    platformDestroy(platform);
+    return true;
+}
+
+static ScreenPoint anchorOf(const Camera* camera, const EntityView* entity) {
+    ScreenPoint point = cameraToScreen(camera, (float)entity->position.x / FIXED_ONE,
+                                       (float)entity->position.y / FIXED_ONE, 0.0F);
+    return (ScreenPoint){roundf(point.x), roundf(point.y)};
+}
+
+/* A pixel of the tank that takes the owner's colour must show the player's colour. */
+static void checkOwnerColour(const GraphicsImage* frame, const Sheet* sheet, const Camera* camera,
+                             const EntityView* tank, bool blue) {
+    const SpriteImage* image = imageOf(&sheet->index, "tank", 0, tank->facing, false);
+    ScreenPoint anchor = anchorOf(camera, tank);
+    uint32_t checked = 0;
+    for (uint32_t y = 0; y < image->height && checked < 8; y += sheet->ratio) {
+        for (uint32_t x = 0; x < image->width && checked < 8; x += sheet->ratio) {
+            const uint8_t* color = sheetPixel(&sheet->colors, sheet, image, x, y);
+            const uint8_t* mask = sheetPixel(&sheet->masks, sheet, image, x, y);
+            if (color[3] < 255 || mask[0] < 250 || color[0] < 120) {
+                continue;
+            }
+            float left = anchor.x + ((float)x - (float)image->anchorX) / (float)sheet->ratio;
+            float top = anchor.y + ((float)y - (float)image->anchorY) / (float)sheet->ratio;
+            /* The turret may cover the hull, so a pixel is only checked when it shows a player's
+             * colour. */
+            Pixel pixel = framePixel(frame, left, top);
+            bool owned = blue ? pixel.blue > pixel.red + 60 : pixel.red > pixel.blue + 60;
+            bool other = blue ? pixel.red > pixel.blue + 60 : pixel.blue > pixel.red + 60;
+            CHECK(!other);
+            checked += owned;
+        }
+    }
+    CHECK(checked == 8);
+}
+
+/* A strong pixel of the outpost's shadow that its body leaves uncovered must darken the ground. */
+static void checkShadow(const GraphicsImage* frame, const GraphicsImage* ground, const Sheet* sheet,
+                        const Camera* camera, const EntityView* outpost) {
+    const SpriteImage* shadow = imageOf(&sheet->index, "outpost", 0, 0, true);
+    const SpriteImage* body = imageOf(&sheet->index, "outpost", 0, 0, false);
+    ScreenPoint anchor = anchorOf(camera, outpost);
+    uint32_t checked = 0;
+    for (uint32_t y = 0; y < shadow->height; y += sheet->ratio) {
+        for (uint32_t x = 0; x < shadow->width; x += sheet->ratio) {
+            if (sheetPixel(&sheet->colors, sheet, shadow, x, y)[3] < 110) {
+                continue;
+            }
+            int32_t bodyX = (int32_t)x - shadow->anchorX + body->anchorX;
+            int32_t bodyY = (int32_t)y - shadow->anchorY + body->anchorY;
+            bool insideBody = bodyX >= 0 && bodyY >= 0 && (uint32_t)bodyX < body->width &&
+                              (uint32_t)bodyY < body->height;
+            if (insideBody &&
+                sheetPixel(&sheet->colors, sheet, body, (uint32_t)bodyX, (uint32_t)bodyY)[3] > 0) {
+                continue;
+            }
+            float left = anchor.x + ((float)x - (float)shadow->anchorX) / (float)sheet->ratio;
+            float top = anchor.y + ((float)y - (float)shadow->anchorY) / (float)sheet->ratio;
+            int shaded = brightness(framePixel(frame, left, top));
+            int open = brightness(framePixel(ground, left, top));
+            CHECK(shaded * 10 < open * 8);
+            checked++;
+        }
+    }
+    CHECK(checked >= 4);
+}
+
+static Angle turnBetween(Angle first, Angle second) {
+    int32_t difference = angleDifference(first, second);
+    return (Angle)(difference < 0 ? -difference : difference);
+}
+
+/* Draws one view, saves it, and checks owner colours, turrets and the shadow. */
+static bool checkView(const Match* match, const WorldSnapshot* snapshot, ViewProjection projection,
+                      const char* name) {
+    ViewDefinition view = match->definitions.view;
+    view.projection = projection;
+    Camera camera;
+    cameraCreate(&camera, &view, (float)match->map.width, (float)match->map.height);
+    float width = 0.0F;
+    float height = 0.0F;
+    cameraMapExtent(&camera, &width, &height);
+    cameraSetViewSize(&camera, ceilf(width) + 2 * MARGIN, ceilf(height) + 2 * MARGIN);
+    GraphicsImage frame;
+    GraphicsImage ground;
+    static WorldSnapshot empty;
+    empty.tick = snapshot->tick;
+    if (!drawFrame(match, snapshot, &camera, view, &frame)) {
+        return false;
+    }
+    CHECK(drawFrame(match, &empty, &camera, view, &ground));
+    char path[512];
+    snprintf(path, sizeof path, "%s/skirmish%s.png", PHANTOM_TEST_OUTPUT, name);
+    CHECK(graphicsSaveImage(path, &frame));
+    printf("spriteTest: saved %s\n", path);
+
+    Sheet sheet;
+    loadSheet(projection == VIEW_FRONT ? "front" : "isometric", &sheet);
+    /* The map lists the blue outpost first, then the blue tanks, and later the red tanks. */
+    static const uint32_t tankSlots[] = {1, 2, 6, 7};
+    const EntityView* entities = snapshot->entities;
+    for (size_t number = 0; number < sizeof tankSlots / sizeof tankSlots[0]; number++) {
+        const EntityView* tank = &entities[tankSlots[number]];
+        CHECK(turnBetween(tank->facing, tank->turretFacing) > ANGLE_QUARTER_TURN / 2);
+        checkOwnerColour(&frame, &sheet, &camera, tank, tank->owner == 0);
+    }
+    checkShadow(&frame, &ground, &sheet, &camera, &entities[0]);
+    releaseSheet(&sheet);
+    graphicsFreeImage(&frame);
+    graphicsFreeImage(&ground);
+    return true;
+}
+
+int main(void) {
+    Match* match = calloc(1, sizeof *match);
+    CHECK(match != NULL);
+    MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER, .mapName = "skirmish", .seed = 1};
+    CHECK(matchStart(match, &settings));
+    while (match->world.tick < TICKS) {
+        matchStep(match);
+    }
+    static WorldSnapshot snapshot;
+    worldPublish(&match->world, &snapshot);
+    CHECK(snapshot.entityCount == 10);
+    bool drawn = checkView(match, &snapshot, VIEW_FRONT, "Front") &&
+                 checkView(match, &snapshot, VIEW_ISOMETRIC, "Isometric");
+    matchEnd(match);
+    free(match);
+    if (!drawn) {
+        fprintf(stderr, "spriteTest: no graphics card is available, so the test is skipped\n");
+        return SKIPPED;
+    }
+    return EXIT_SUCCESS;
+}

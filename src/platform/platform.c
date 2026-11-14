@@ -179,3 +179,11 @@ void platformWindowSize(const Platform* platform, int* width, int* height) {
         *height = 0;
     }
 }
+
+float platformPixelDensity(const Platform* platform) {
+    if (platform->window == NULL) {
+        return 1.0F;
+    }
+    float density = SDL_GetWindowPixelDensity(platform->window);
+    return density > 0.0F ? density : 1.0F;
+}

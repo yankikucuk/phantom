@@ -35,9 +35,15 @@ phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
 phantomTest(cameraTest phantomRender)
 phantomTest(renderTest phantomRender phantomMatch)
+phantomTest(spriteTest phantomRender phantomMatch)
+phantomTest(spriteIndexTest phantomArt)
+phantomTest(packerTest phantomArt)
+phantomTest(renderCacheTest phantomArt)
 
-# The render test needs a graphics card, and it exits with 77 without one.
-set_tests_properties(renderTest PROPERTIES SKIP_RETURN_CODE 77)
+# The render and sprite tests need a graphics card, and they exit with 77
+# without one. None of the tests runs Blender: the sprite tests read the
+# packed sprites that are committed in games/proving/sprites.
+set_tests_properties(renderTest spriteTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
 if(UNIX)
@@ -86,15 +92,21 @@ set_tests_properties(headlessReplay PROPERTIES
     FIXTURES_REQUIRED headlessReplayFile
     PASS_REGULAR_EXPRESSION "replay verified: 300 ticks, 11 hashes match")
 
-# A headless run draws its last tick into a PNG file in each view. Without a
-# graphics card the run cannot draw, and the tests report themselves skipped.
+# A headless run draws its last tick into a PNG file in each view, once on
+# the crossing and once on the skirmish, where the turrets have turned away
+# from their hulls. Without a graphics card the run cannot draw, and the
+# tests report themselves skipped.
 foreach(viewName IN ITEMS Front Isometric)
     string(TOLOWER "${viewName}" view)
     add_test(NAME headlessDump${viewName}
         COMMAND phantom --headless --ticks 90 --view ${view}
                 --dump "${CMAKE_CURRENT_BINARY_DIR}/${view}Frame.png"
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-    set_tests_properties(headlessDump${viewName} PROPERTIES
+    add_test(NAME headlessDumpSkirmish${viewName}
+        COMMAND phantom --headless --map skirmish --ticks 45 --view ${view}
+                --dump "${CMAKE_CURRENT_BINARY_DIR}/${view}Skirmish.png"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(headlessDump${viewName} headlessDumpSkirmish${viewName} PROPERTIES
         PASS_REGULAR_EXPRESSION "frame saved to"
         SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
 endforeach()

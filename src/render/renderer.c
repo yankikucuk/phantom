@@ -3,10 +3,12 @@
 #include "data/terrainWeights.h"
 #include "platform/graphics.h"
 #include "render/atlas.h"
+#include "render/spriteSheet.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     /* A frame holds at most this many quads, which is about sixteen for every entity. */
@@ -40,9 +42,14 @@ static const float TWO_PI = 6.28318531F;
 typedef struct DrawnEntity {
     const EntityView* view;
     const EntityDefinition* type;
+    /* The number of the entity's sprite in the sheet, or -1 when it is drawn as a placeholder. */
+    int32_t sprite;
     float x;
     float y;
     float facing;
+    /* The facings of the hull and of the turret as angles, which choose the frames of a sprite. */
+    Angle facingAngle;
+    Angle turretAngle;
     ScreenPoint centre;
     /* Entities lower on the screen stand nearer to the viewer and are drawn later. */
     float depth;
@@ -55,6 +62,13 @@ typedef struct DrawnEntity {
 
 struct Renderer {
     Platform* platform;
+    SpriteSheet sheet;
+    /* The sprite of every entity type in the sheet, or -1 for the placeholder. */
+    int32_t spriteOfType[DEFINITIONS_MAX_ENTITY_TYPES];
+    /* The level of the sheet that this frame draws, and the screen size of one of its pixels. */
+    uint32_t level;
+    float spriteScale;
+    float density;
     Atlas atlas;
     GraphicsTexture* atlasColors;
     GraphicsTexture* atlasMasks;
@@ -143,8 +157,31 @@ static bool uploadAtlas(Renderer* renderer) {
     return renderer->atlasColors != NULL && renderer->atlasMasks != NULL;
 }
 
-Renderer* rendererCreate(Platform* platform, const GameMap* map, const TerrainSet* terrainSet,
-                         const char* gameFolder) {
+/*
+ * Finds the sprite of every entity type in the sheet. A type whose sprite
+ * is missing keeps its placeholder, and the renderer says so once.
+ */
+static void matchSprites(Renderer* renderer, const GameDefinitions* definitions) {
+    for (uint32_t type = 0; type < DEFINITIONS_MAX_ENTITY_TYPES; type++) {
+        renderer->spriteOfType[type] = -1;
+    }
+    for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
+        const char* name = definitions->entityTypes[type].sprite;
+        if (name[0] == '\0') {
+            continue;
+        }
+        int32_t sprite =
+            renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
+        if (sprite < 0) {
+            fprintf(stderr, "phantom: the sprite %s is missing, so a placeholder is drawn\n", name);
+        }
+        renderer->spriteOfType[type] = sprite;
+    }
+}
+
+Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
+                         const ViewDefinition* view, const GameMap* map,
+                         const TerrainSet* terrainSet, const char* gameFolder) {
     Renderer* renderer = calloc(1, sizeof *renderer);
     if (renderer == NULL) {
         return NULL;
@@ -152,7 +189,11 @@ Renderer* rendererCreate(Platform* platform, const GameMap* map, const TerrainSe
     renderer->platform = platform;
     renderer->drawn = malloc(sizeof(DrawnEntity) * WORLD_MAX_ENTITIES);
     bool ready = renderer->drawn != NULL && spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) &&
-                 uploadAtlas(renderer) && uploadTerrain(renderer, map, terrainSet, gameFolder);
+                 uploadAtlas(renderer) && uploadTerrain(renderer, map, terrainSet, gameFolder) &&
+                 spriteSheetLoad(&renderer->sheet, platform, gameFolder, view);
+    if (ready) {
+        matchSprites(renderer, definitions);
+    }
     if (!ready) {
         fprintf(stderr, "phantom: the renderer could not be created\n");
         rendererDestroy(renderer);
@@ -162,6 +203,7 @@ Renderer* rendererCreate(Platform* platform, const GameMap* map, const TerrainSe
 }
 
 void rendererDestroy(Renderer* renderer) {
+    spriteSheetRelease(&renderer->sheet, renderer->platform);
     graphicsDestroyTerrain(renderer->platform, renderer->terrain);
     graphicsDestroyTexture(renderer->platform, renderer->atlasColors);
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
@@ -203,8 +245,36 @@ static void projectRectangle(const Camera* camera, float x, float y, float along
     corners[3] = cameraToScreen(camera, x - alongX + acrossX, y - alongY + acrossY, 0.0F);
 }
 
-/* Sets the enclosing rectangle: the footprint of a building, or a square around a unit. */
-static void encloseEntity(const Camera* camera, DrawnEntity* entity) {
+/* Returns the anchor of an entity's sprite: its position, on a whole pixel of the drawable. */
+static ScreenPoint spriteAnchor(const Renderer* renderer, const DrawnEntity* entity) {
+    float density = renderer->density;
+    return (ScreenPoint){roundf(entity->centre.x * density) / density,
+                         roundf(entity->centre.y * density) / density};
+}
+
+/* Sets the enclosing rectangle from the selection bounds of the sprite's facing. */
+static void encloseSprite(const Renderer* renderer, DrawnEntity* entity) {
+    const SpriteIndex* index = &renderer->sheet.index;
+    const Sprite* sprite = &index->sprites[entity->sprite];
+    uint32_t facing = spriteFacingIndex(entity->facingAngle, sprite->facingCount);
+    const SpriteBounds* box = &index->bounds[sprite->firstBounds + facing];
+    ScreenPoint anchor = spriteAnchor(renderer, entity);
+    float scale = renderer->spriteScale;
+    entity->left = anchor.x + (float)box->left * scale;
+    entity->right = anchor.x + (float)box->right * scale;
+    entity->top = anchor.y + (float)box->top * scale;
+    entity->bottom = anchor.y + (float)box->bottom * scale;
+}
+
+/*
+ * Sets the enclosing rectangle: the selection bounds of a sprite, the
+ * footprint of a building, or a square around a unit.
+ */
+static void encloseEntity(const Renderer* renderer, const Camera* camera, DrawnEntity* entity) {
+    if (entity->sprite >= 0) {
+        encloseSprite(renderer, entity);
+        return;
+    }
     if (entity->type->components & COMPONENT_BUILDING) {
         ScreenPoint corners[4];
         projectRectangle(camera, entity->x, entity->y, (float)entity->type->building.width / 2.0F,
@@ -226,29 +296,40 @@ static void encloseEntity(const Camera* camera, DrawnEntity* entity) {
     entity->bottom = entity->centre.y + extent;
 }
 
-static DrawnEntity placeEntity(const Camera* camera, const RenderScene* scene,
-                               const EntityView* before, const EntityView* after) {
+/* Turns from one angle toward the next by the blend, the short way round. */
+static Angle blendAngle(Angle before, Angle after, float blend) {
+    int32_t turn = angleDifference(before, after);
+    return (Angle)((int32_t)before + (int32_t)lroundf((float)turn * blend));
+}
+
+static DrawnEntity placeEntity(const Renderer* renderer, const Camera* camera,
+                               const RenderScene* scene, const EntityView* before,
+                               const EntityView* after) {
     float x = fixedToFloat(after->position.x);
     float y = fixedToFloat(after->position.y);
     float z = fixedToFloat(after->position.z);
-    float facing = angleToRadians(after->facing);
+    Angle facing = after->facing;
+    Angle turret = after->turretFacing;
     if (before != NULL) {
         float blend = scene->blend;
         x = fixedToFloat(before->position.x) + (x - fixedToFloat(before->position.x)) * blend;
         y = fixedToFloat(before->position.y) + (y - fixedToFloat(before->position.y)) * blend;
-        float turn = (float)angleDifference(before->facing, after->facing);
-        facing = angleToRadians(before->facing) + turn * TWO_PI / 65536.0F * blend;
+        facing = blendAngle(before->facing, after->facing, blend);
+        turret = blendAngle(before->turretFacing, after->turretFacing, blend);
     }
     DrawnEntity entity = {
         .view = after,
         .type = &scene->definitions->entityTypes[after->entityType],
+        .sprite = renderer->spriteOfType[after->entityType],
         .x = x,
         .y = y,
-        .facing = facing,
+        .facing = angleToRadians(facing),
+        .facingAngle = facing,
+        .turretAngle = turret,
         .centre = cameraToScreen(camera, x, y, z),
         .depth = cameraToScreen(camera, x, y, 0.0F).y,
     };
-    encloseEntity(camera, &entity);
+    encloseEntity(renderer, camera, &entity);
     return entity;
 }
 
@@ -270,7 +351,8 @@ static void placeEntities(Renderer* renderer, const Camera* camera, const Render
     for (uint32_t index = 0; index < scene->current->entityCount; index++) {
         const EntityView* after = &scene->current->entities[index];
         const EntityView* before = findPrevious(scene->previous, &cursor, after->entity);
-        renderer->drawn[renderer->drawnCount++] = placeEntity(camera, scene, before, after);
+        renderer->drawn[renderer->drawnCount++] =
+            placeEntity(renderer, camera, scene, before, after);
     }
     qsort(renderer->drawn, renderer->drawnCount, sizeof(DrawnEntity), compareDepth);
 }
@@ -342,8 +424,116 @@ static void drawVehicle(Renderer* renderer, const Camera* camera, const DrawnEnt
     spriteBatchAddQuad(&renderer->batch, wedge, atlas->plain, FACING_MARK, WHITE);
 }
 
+static void usePlaceholderAtlas(Renderer* renderer) {
+    spriteBatchUseTextures(&renderer->batch, renderer->atlasColors, renderer->atlasMasks);
+}
+
+/*
+ * Picks the animation that a part plays: the one named "move" while the
+ * entity moves, the one named "idle" otherwise, and the first one when the
+ * part has neither.
+ */
+static const SpriteAnimation* pickAnimation(const SpriteIndex* index, const SpritePart* part,
+                                            bool moving) {
+    const SpriteAnimation* first = &index->animations[part->firstAnimation];
+    const SpriteAnimation* idle = first;
+    for (uint32_t number = 0; number < part->animationCount; number++) {
+        if (moving && strcmp(first[number].name, "move") == 0) {
+            return &first[number];
+        }
+        if (strcmp(first[number].name, "idle") == 0) {
+            idle = &first[number];
+        }
+    }
+    return idle;
+}
+
+/*
+ * Returns the frame that an animation shows now. Every entity starts at
+ * another frame, so that a group does not march in step.
+ */
+static uint32_t animationFrame(const SpriteAnimation* animation, const RenderScene* scene,
+                               const DrawnEntity* entity) {
+    if (animation->frameCount == 1 || animation->framesPerSecond == 0) {
+        return 0;
+    }
+    float ticks = (float)scene->current->tick - 1.0F + scene->blend;
+    float seconds = ticks / (float)scene->definitions->ticksPerSecond;
+    uint32_t frame =
+        (uint32_t)(seconds * (float)animation->framesPerSecond) + handleIndex(entity->view->entity);
+    return frame % animation->frameCount;
+}
+
+/* Returns the image of an animation's frame in the facing closest to the angle, or its shadow. */
+static const SpriteImage* frameImage(const SpriteIndex* index, const Sprite* sprite,
+                                     const SpriteAnimation* animation, Angle angle, uint32_t frame,
+                                     bool shadow) {
+    uint32_t facing = spriteFacingIndex(angle, sprite->facingCount);
+    uint32_t first = shadow ? animation->firstShadow : animation->firstImage;
+    return &index->images[first + facing * animation->frameCount + frame];
+}
+
+/* Adds a quad that shows an image of the sprite sheet with its anchor on the given point. */
+static void addSpriteImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
+                           Color owner) {
+    if (image->width == 0 || image->height == 0) {
+        return;
+    }
+    const SpriteSheet* sheet = &renderer->sheet;
+    spriteBatchUseTextures(&renderer->batch, sheet->colors[renderer->level][image->page],
+                           sheet->masks[renderer->level][image->page]);
+    float pageWidth = (float)sheet->index.pageWidths[image->page];
+    float pageHeight = (float)sheet->index.pageHeights[image->page];
+    AtlasRegion region = {
+        (float)image->x / pageWidth,
+        (float)image->y / pageHeight,
+        (float)(image->x + image->width) / pageWidth,
+        (float)(image->y + image->height) / pageHeight,
+    };
+    float scale = renderer->spriteScale;
+    spriteBatchAddRectangle(&renderer->batch, anchor.x - (float)image->anchorX * scale,
+                            anchor.y - (float)image->anchorY * scale, (float)image->width * scale,
+                            (float)image->height * scale, region, WHITE, owner);
+}
+
+/* The shadow belongs to the first part, which is rendered with the whole model casting it. */
+static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
+                             const DrawnEntity* entity) {
+    const SpriteIndex* index = &renderer->sheet.index;
+    const Sprite* sprite = &index->sprites[entity->sprite];
+    const SpritePart* base = &index->parts[sprite->firstPart];
+    const SpriteAnimation* animation = pickAnimation(index, base, entity->view->moving);
+    if (animation->hasShadows) {
+        uint32_t frame = animationFrame(animation, scene, entity);
+        addSpriteImage(renderer,
+                       frameImage(index, sprite, animation, entity->facingAngle, frame, true),
+                       spriteAnchor(renderer, entity), WHITE);
+    }
+}
+
+/* Draws the parts in their order, each turning part by the turret's angle. */
+static void drawSprite(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
+    const SpriteIndex* index = &renderer->sheet.index;
+    const Sprite* sprite = &index->sprites[entity->sprite];
+    Color owner = playerColor(scene->map, entity->view->owner);
+    ScreenPoint anchor = spriteAnchor(renderer, entity);
+    for (uint32_t number = 0; number < sprite->partCount; number++) {
+        const SpritePart* part = &index->parts[sprite->firstPart + number];
+        const SpriteAnimation* animation = pickAnimation(index, part, entity->view->moving);
+        Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
+        uint32_t frame = animationFrame(animation, scene, entity);
+        addSpriteImage(renderer, frameImage(index, sprite, animation, angle, frame, false), anchor,
+                       owner);
+    }
+}
+
 static void drawBody(Renderer* renderer, const Camera* camera, const RenderScene* scene,
                      const DrawnEntity* entity) {
+    if (entity->sprite >= 0) {
+        drawSprite(renderer, scene, entity);
+        return;
+    }
+    usePlaceholderAtlas(renderer);
     Color owner = playerColor(scene->map, entity->view->owner);
     if (entity->type->placeholder == PLACEHOLDER_BLOCK) {
         drawBuilding(renderer, camera, entity, owner);
@@ -438,12 +628,36 @@ static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOv
     }
 }
 
+/*
+ * Chooses the level of the sprite sheet for this frame. The pixel scale
+ * is how many pixels of the drawable a pixel of the game's art covers, so
+ * a high-density display uses a larger level than an ordinary one.
+ */
+static void chooseSpriteLevel(Renderer* renderer, const Camera* camera) {
+    renderer->density = platformPixelDensity(renderer->platform);
+    if (!renderer->sheet.loaded) {
+        return;
+    }
+    const SpriteIndex* index = &renderer->sheet.index;
+    float cellRatio = camera->pixelsPerCell / (float)index->pixelsPerCell;
+    renderer->level = spriteSheetPickLevel(&renderer->sheet, cellRatio * renderer->density);
+    renderer->spriteScale = cellRatio / (float)index->scales[0];
+}
+
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     spriteBatchClear(&renderer->batch);
+    chooseSpriteLevel(renderer, camera);
     placeEntities(renderer, camera, scene);
+    /* Every shadow lies on the ground, so all of them go below every entity. */
+    for (uint32_t index = 0; index < renderer->drawnCount; index++) {
+        if (renderer->drawn[index].sprite >= 0) {
+            drawSpriteShadow(renderer, scene, &renderer->drawn[index]);
+        }
+    }
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawBody(renderer, camera, scene, &renderer->drawn[index]);
     }
+    usePlaceholderAtlas(renderer);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawShot(renderer, camera, scene, &renderer->drawn[index]);
     }
@@ -457,10 +671,10 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         .viewWidth = camera->viewWidth,
         .viewHeight = camera->viewHeight,
         .terrain = renderer->terrain,
-        .atlasColors = renderer->atlasColors,
-        .atlasMasks = renderer->atlasMasks,
         .vertices = renderer->batch.vertices,
         .quadCount = renderer->batch.quadCount,
+        .draws = renderer->batch.draws,
+        .drawCount = renderer->batch.drawCount,
     };
     cameraWorldToClip(camera, frame.worldToClip);
     graphicsDrawFrame(renderer->platform, &frame);

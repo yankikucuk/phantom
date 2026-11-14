@@ -6,12 +6,12 @@
 #include <stdbool.h>
 
 /*
- * The placeholder atlas stands in for the sprite atlases of the Blender
- * pipeline until that pipeline exists. It is generated when the renderer
- * starts and has the same two layers as a rendered sprite: premultiplied
- * colours, and a mask whose red channel marks the parts that take the
- * owner's colour. Vehicle bodies and buildings are drawn as projected
- * shapes in its plain regions, and infantry as its disc.
+ * The placeholder atlas draws the entities that have no sprite, and the
+ * health bars, selection frames, markers and shot lines. It is generated
+ * when the renderer starts and has the same two layers as the packed
+ * sprite pages: premultiplied colours, and a mask whose red channel marks
+ * the parts that take the owner's colour. Vehicle bodies and buildings are
+ * drawn as projected shapes in its plain regions, and infantry as its disc.
  */
 typedef struct Atlas {
     GraphicsImage colors;

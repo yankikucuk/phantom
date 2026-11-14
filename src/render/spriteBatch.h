@@ -36,10 +36,17 @@ typedef struct AtlasRegion {
     float bottom;
 } AtlasRegion;
 
+/*
+ * The batch also records which atlas each run of quads samples, as a list
+ * of draws, so a frame can mix the sprite atlases with the placeholder
+ * atlas and still be drawn in its order.
+ */
 typedef struct SpriteBatch {
     GraphicsVertex* vertices;
     uint32_t quadCount;
     uint32_t capacity;
+    GraphicsDraw* draws;
+    uint32_t drawCount;
 } SpriteBatch;
 
 /*
@@ -53,6 +60,13 @@ void spriteBatchDestroy(SpriteBatch* batch);
 
 /* Empties the batch for the next frame. */
 void spriteBatchClear(SpriteBatch* batch);
+
+/*
+ * Makes the quads added from now on sample the given textures. A quad
+ * added before any textures were chosen is dropped.
+ */
+void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
+                            const GraphicsTexture* masks);
 
 /*
  * Adds a quad whose corners are given clockwise from the one that shows

@@ -182,7 +182,9 @@ static Renderer* createRenderer(Platform* platform, const Match* match, const Se
         fprintf(stderr, "phantom: %s\n", error);
         return NULL;
     }
-    return rendererCreate(platform, &match->map, &terrainSet, settings->match.gameFolder);
+    ViewDefinition view = chosenView(match, settings);
+    return rendererCreate(platform, &match->definitions, &view, &match->map, &terrainSet,
+                          settings->match.gameFolder);
 }
 
 /* Draws one frame of the scene offscreen and writes it to the file. */

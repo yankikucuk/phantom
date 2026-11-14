@@ -68,3 +68,10 @@ uint64_t platformNanoseconds(void);
 
 /* Writes the current size of the window in window coordinates. */
 void platformWindowSize(const Platform* platform, int* width, int* height);
+
+/*
+ * Returns how many pixels of the window's drawable lie along one unit of
+ * window coordinates, such as 2 on a high-density display. An offscreen
+ * platform draws in its own pixels and returns 1.
+ */
+float platformPixelDensity(const Platform* platform);
