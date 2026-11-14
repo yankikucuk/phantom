@@ -1,0 +1,11 @@
+1
+00:00:01,000 --> 00:00:05,000
+The outpost holds the middle of the plain.
+
+2
+00:00:06,000 --> 00:00:10,500
+Two enemy tanks are closing in from the east.
+
+3
+00:00:12,000 --> 00:00:16,500
+Hold the line, commander.

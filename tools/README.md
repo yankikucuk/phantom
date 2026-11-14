@@ -11,6 +11,8 @@ build itself never runs them.
 | `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
 | `blender/renderSprites.py` | Renders the sprite frames of one model in Blender; the art tool `phantomArt` runs it |
 | `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
+| `video/makeTestVideo.sh` | Renders the test video of the proving ground in Blender and encodes it into WebM with ffmpeg |
+| `video/renderTestVideo.py` | The Blender script that films the test models for the test video |
 | `audio/makeTestSounds.py` | Synthesizes the test sounds and music of the proving ground and writes them as FLAC masters with the `flac` program |
 
 ## Translating shaders
@@ -81,3 +83,13 @@ material that marks the owner's colour. Both scripts are part of the
 render key, so changing either of them renders every model again.
 `docs/decisions/thirdMilestoneSecondPart.md` explains the camera, the
 light, the layers and the choice of Cycles.
+
+## Making the test videos
+
+`video/makeTestVideo.sh` renders the frames of `video/renderTestVideo.py`
+in Blender, a camera that circles the proving ground's test models, and
+encodes them with the test music into `games/proving/videos/tour.webm`
+(1920 by 1080) and `tourSmall.webm` (480 by 270), with AV1 pictures and
+Opus sound, as `docs/decisions/cinematicVideo.md` decides. It needs
+Blender and an ffmpeg with the encoders libsvtav1 and libopus, and it takes
+a few minutes. The subtitles beside the videos are written by hand.
