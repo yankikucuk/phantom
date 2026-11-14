@@ -42,8 +42,41 @@ static void testSymmetry(void) {
     }
 }
 
+/*
+ * The angle of a vector is compared with atan2() around the whole circle
+ * and at several lengths. It may be off by a few steps of 65536 per turn.
+ */
+static void testAngleOfVector(void) {
+    CHECK(angleOfVector(0, 0) == 0);
+    CHECK(angleOfVector(FIXED_ONE, 0) == 0);
+    CHECK(angleOfVector(0, FIXED_ONE) == ANGLE_QUARTER_TURN);
+    CHECK(angleOfVector(-FIXED_ONE, 0) == ANGLE_HALF_TURN);
+    CHECK(angleOfVector(0, -FIXED_ONE) == 3 * ANGLE_QUARTER_TURN);
+    const double turn = 65536.0;
+    const double pi = 3.14159265358979323846;
+    for (uint32_t step = 0; step < 65536; step += 37) {
+        for (int32_t length = 1; length <= 4096; length *= 8) {
+            double radians = step * 2.0 * pi / turn;
+            Fixed x = (Fixed)(cos(radians) * length * FIXED_ONE);
+            Fixed y = (Fixed)(sin(radians) * length * FIXED_ONE);
+            double exact = atan2((double)y, (double)x) * turn / (2.0 * pi);
+            int32_t expected = (int32_t)lround(exact < 0 ? exact + turn : exact);
+            CHECK(llabs(angleDifference((Angle)expected, angleOfVector(x, y))) <= 3);
+        }
+    }
+}
+
+static void testDifference(void) {
+    CHECK(angleDifference(0, ANGLE_QUARTER_TURN) == ANGLE_QUARTER_TURN);
+    CHECK(angleDifference(ANGLE_QUARTER_TURN, 0) == -ANGLE_QUARTER_TURN);
+    CHECK(angleDifference(65000, 500) == 1036);
+    CHECK(angleDifference(500, 65000) == -1036);
+}
+
 int main(void) {
     testExactValues();
+    testAngleOfVector();
+    testDifference();
     testEveryAngleAgainstTheLibrary();
     testSymmetry();
     return EXIT_SUCCESS;

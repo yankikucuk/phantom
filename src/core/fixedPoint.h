@@ -58,3 +58,10 @@ Fixed fixedSquareRoot(Fixed value);
  * which is how distances are measured without overflow.
  */
 uint32_t integerSquareRoot(uint64_t value);
+
+/*
+ * Returns the length of the vector (x, y). The squares are summed in 64
+ * bits, so the result is exact to one step and saturates only when the
+ * length itself exceeds the range.
+ */
+Fixed fixedLength(Fixed x, Fixed y);

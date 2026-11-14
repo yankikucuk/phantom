@@ -179,3 +179,45 @@ Fixed angleSine(Angle angle) {
 Fixed angleCosine(Angle angle) {
     return angleSine((Angle)(angle + ANGLE_QUARTER_TURN));
 }
+
+/*
+ * Finds the angle in the first quarter turn whose direction matches the
+ * vector (x, y) with x and y not negative. The direction is reached where
+ * sine * x equals cosine * y, and a binary search over the table finds
+ * that point using only integer products, and the nearer of the two last
+ * candidates is the result.
+ */
+static int64_t directionError(Angle angle, int64_t x, int64_t y) {
+    return angleSine(angle) * x - angleCosine(angle) * y;
+}
+
+static Angle quarterAngleOfVector(int64_t x, int64_t y) {
+    Angle low = 0;
+    Angle high = ANGLE_QUARTER_TURN;
+    while (high - low > 1) {
+        Angle middle = (Angle)((low + high) / 2);
+        if (directionError(middle, x, y) < 0) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return -directionError(low, x, y) < directionError(high, x, y) ? low : high;
+}
+
+Angle angleOfVector(Fixed x, Fixed y) {
+    if (x == 0 && y == 0) {
+        return 0;
+    }
+    int64_t absoluteX = x < 0 ? -(int64_t)x : x;
+    int64_t absoluteY = y < 0 ? -(int64_t)y : y;
+    Angle quarter = quarterAngleOfVector(absoluteX, absoluteY);
+    if (x >= 0) {
+        return y >= 0 ? quarter : (Angle)(0U - quarter);
+    }
+    return y >= 0 ? (Angle)(ANGLE_HALF_TURN - quarter) : (Angle)(ANGLE_HALF_TURN + quarter);
+}
+
+int32_t angleDifference(Angle from, Angle to) {
+    return (int16_t)(uint16_t)(to - from);
+}

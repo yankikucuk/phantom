@@ -79,3 +79,8 @@ uint32_t integerSquareRoot(uint64_t value) {
     }
     return (uint32_t)root;
 }
+
+Fixed fixedLength(Fixed x, Fixed y) {
+    uint64_t squares = (uint64_t)((int64_t)x * x) + (uint64_t)((int64_t)y * y);
+    return saturate(integerSquareRoot(squares));
+}

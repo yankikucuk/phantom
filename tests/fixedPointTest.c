@@ -55,8 +55,16 @@ static void testSquareRoots(void) {
     }
 }
 
+static void testLengths(void) {
+    CHECK(fixedLength(fixedFromInt(3), fixedFromInt(-4)) == fixedFromInt(5));
+    CHECK(fixedLength(0, 0) == 0);
+    CHECK(fixedLength(FIXED_ONE, FIXED_ONE) == 92681);
+    CHECK(fixedLength(FIXED_MAX, FIXED_MAX) == FIXED_MAX);
+}
+
 int main(void) {
     testConversions();
+    testLengths();
     testMultiplyAndDivide();
     testSquareRoots();
     return EXIT_SUCCESS;
