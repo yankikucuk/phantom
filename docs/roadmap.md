@@ -251,7 +251,13 @@ encodes changed masters into Opus for release. The choices, the
 measurements and the postponed parts are described in
 `docs/decisions/fifthMilestoneSecondPart.md`.
 
-The cinematic video comes next.
+The cinematic video is complete as well, which completes the fifth
+milestone. dav1d and nestegg are vendored; videos are decoded as they play,
+their pictures drawn through a YUV shader and their sound mixed and used as
+the clock. Cut-scenes hold the game and can be skipped, panel videos play
+over the map, missions start both, `--video` plays a file, and subtitles in
+SRT follow the player's language. The choices and measurements are in
+`docs/decisions/fifthMilestoneSecondPart.md`.
 
 ## Later milestones
 

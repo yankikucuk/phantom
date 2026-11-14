@@ -46,7 +46,8 @@ with three levels of difficulty, and two of them can play each other. The
 second part of the fifth milestone has given the games sound: shots,
 deaths, buildings, the answers of units and music, mixed at 48 kHz and
 placed in stereo, from FLAC masters during development and from Opus in
-released games. The planned order of work is described in
+released games, and cinematic videos in AV1 with subtitles, as cut-scenes
+or in panels. The planned order of work is described in
 `docs/roadmap.md`.
 
 ## Requirements
@@ -187,6 +188,15 @@ and plays the Opus file once the master is gone. The production test checks
 the new events, and the mission test the mission's sounds and music and the
 upgrade of a mission section of the first version.
 
+The video decoder test decodes every picture and the sound of the small
+test video, also when the sound is read first, refuses files that are no
+WebM video and measures how fast the 1080p video decodes. The video player
+test reads the English and Turkish subtitles, refuses a malformed one, and
+plays the video silently and through a mixer, whose sound must set the
+clock. The video render test draws a decoded picture through the video
+shader and compares its colours with a conversion on the processor, and the
+interface test checks the layout of cut-scenes and panel videos.
+
 The test `floatCheck` fails if any file in `src/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
 the shaders no longer match their sources. Some tests read the test game,
@@ -249,6 +259,8 @@ drawn at the refresh rate of the display, between the last two ticks.
 | F5 | Saves the game into the quick save |
 | F9 | Loads the quick save |
 
+During a cut-scene, Escape or Space skips it.
+
 Units answer with a short sound when they are selected or given an order,
 the sidebar clicks, and a refusal buzzes, for example when a building does
 not fit where it is placed.
@@ -300,6 +312,7 @@ giving orders work the same way in both views.
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
 | `--load file.phs` | Continues a saved game, which brings its own map, mission and seed |
 | `--save file.phs` | With `--headless`, saves the game it ends with |
+| `--video file.webm` | Plays the video as a cut-scene before the game; a headless run decodes it and reports its pictures |
 | `--opponent player=script[:level]` | Lets the opponent of `opponents/script.lua` play the player, counted from 1, at the level `easy`, `normal` (the default) or `hard`; may be given once per player |
 | `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map and the sidebar |
 
@@ -348,9 +361,12 @@ beside the saved games, which the first start writes with defaults:
 
 ```lua
 settings = {
+    language = "en",
     volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100 },
 }
 ```
+
+The language chooses the subtitles of videos.
 
 During development the engine plays the FLAC and WAV masters directly. A
 released game holds Opus files instead, which the packaging tool makes from
@@ -362,6 +378,23 @@ phantomPack sounds                 # writes games/proving/packed/...opus
 
 The engine plays a master while it exists and its Opus file in `packed/`
 otherwise, so a release copies the game without its masters.
+
+## Videos
+
+Cinematic videos are WebM files with AV1 pictures and Opus sound in the
+game's `videos` folder, with their subtitles beside them as SRT files per
+language, such as `tour.en.srt` and `tour.tr.srt`. A cut-scene holds the
+game until it ends or is skipped; a panel video plays over the map while
+the game goes on. Missions start them with `mission.playVideo(name)` and
+`mission.showVideoPanel(name)`, and the test mission shows the test video in
+a panel. To watch the test video:
+
+```sh
+phantom --video games/proving/videos/tour.webm
+```
+
+The test videos are made by `tools/video/makeTestVideo.sh` from the test
+models.
 
 ## Computer opponents
 
@@ -520,15 +553,16 @@ The decisions below are listed in the order in which they were made.
 | `src/save` | Writing and reading saved game files and their checked sections |
 | `src/audio` | Decoding sounds, streaming music, the mixer and the sound of a game's events |
 | `src/pack` | The packaging tool `phantomPack`, which encodes sound masters into Opus for release |
+| `src/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
-| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc and dr_libs, described in `vendor/README.md` |
+| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d and nestegg, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
-| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds, described in `tools/README.md` |
+| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |
 

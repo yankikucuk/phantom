@@ -20,9 +20,26 @@ same place is merged. Sounds are panned in stereo and fade with distance,
 and the mixer keeps every sound's place, so more speakers can follow with
 the three-dimensional camera.
 
-This document records the choices that the audio needed, its measurements
-and the parts left for later. The video will be added to it when it is
-built.
+The owner then decided how the cinematic video is built on top of
+`cinematicVideo.md`. dav1d and nestegg are vendored beside the libopus that
+the audio brought; nestegg reads the WebM container, dav1d the AV1
+pictures and libopus the sound. The graphics card turns the decoded planes
+into colours with a shader, and the pictures serve both full-screen
+cut-scenes and videos in panels inside the game. The sound goes through the
+mixer, and the pictures follow the sound's clock. dav1d is built in
+portable C first, and its assembly follows only if a measurement shows that
+1080p does not play in real time. The test video is a camera tour of the
+test models rendered in Blender and encoded by ffmpeg, with the
+synthesized music, as a 1080p and a small file. A cut-scene holds the
+simulation, so the number of ticks and therefore replays are untouched,
+and Escape or Space skips it; panel videos do not hold the game.
+Subtitles are SRT files per language beside a video, chosen by the
+language in `settings.lua` with English as the fallback. `--video` plays a
+file, and missions start cut-scenes and panel videos. A cut-scene allows no
+quick save, and panel videos are not saved.
+
+This document records the choices that the audio and the video needed,
+their measurements and the parts left for later.
 
 ## Decision
 
@@ -145,6 +162,90 @@ standard library of Python, from a fixed seed, and writes them as FLAC
 masters with the `flac` program into `games/proving/assets`. Real sounds
 replace them later.
 
+### Video libraries
+
+dav1d 1.5.4 and nestegg are vendored as `vendor/README.md` records. dav1d
+is built from the upstream sources by a build file of Phantom's own, which
+reads the source lists from the upstream `meson.build` and compiles the
+templates for 8-bit pictures; a configuration header of Phantom's own
+replaces the one that meson generates, with every architecture switch off.
+nestegg has no releases, so it is pinned to a commit.
+
+### Decoding
+
+`src/video/videoDecoder.c` reads the WebM file as it plays, so a long video
+never sits in memory. nestegg hands out the packets in the file's order:
+picture packets wait in a queue until dav1d wants them, and sound packets
+are decoded by libopus at once into a buffer of stereo frames at 48 kHz,
+after the pre-skip that the Opus header names. Asking for a picture may
+read sound and asking for sound may read pictures, and nothing is lost
+either way. At the end of the file dav1d gives out the pictures that it
+still holds when it is asked again without new data. dav1d uses one thread
+for each core, which stay inside dav1d. The engine plays 8-bit 4:2:0
+pictures, which is what every encoder writes by default, and refuses
+others.
+
+### Pictures on the graphics card
+
+A video keeps three single-channel textures, brightness at full size and
+the two colour differences at half, and each new picture is copied into an
+upload buffer that cycles, so the card can still read the last picture
+while the next is written. `shaders/video.hlsl` turns the three samples into
+a colour with the BT.709 matrix in the limited range that encoders write.
+The video is a quad of the sprite batch with a draw of its own, so it takes
+its place in the order of the frame: a cut-scene's black background goes
+below it and its subtitle above. A test draws a decoded picture offscreen
+and compares five pixels with the same conversion done on the processor.
+
+### Playing
+
+`src/video/videoPlayer.c` plays a video. Its sound reaches the mixer as a
+stream that the mixer pulls from while it mixes, and the frames that the
+mixer has taken, less the sixty milliseconds of the sound card's queue, are
+the clock. The picture whose time the clock has reached is uploaded, and a
+video that fell behind uploads the pictures it skipped in one frame,
+because a picture's planes last only until the next is decoded. A video
+without sound, or played without a sound card, follows the time of the
+frames. The stream plays at the master volume alone, because a video
+brings its own mix; a cut-scene hushes the game's music while it plays,
+and a panel video does not.
+
+### Cut-scenes and panel videos
+
+A cut-scene covers the window: black, the picture as large as fits without
+changing its shape, and the subtitle centred over a dark band near the
+bottom. While it plays, no tick runs and no time is saved up, so the game
+continues exactly where it stopped; the interface shows only the
+cut-scene, notes Escape or Space as a request to skip, and ignores F5 and
+F9. A panel video shows in a frame at the top right of the map area with
+its subtitle below, while the game goes on.
+
+`mission.playVideo(name)` and `mission.showVideoPanel(name)` play
+`videos/name.webm` of the game folder, whose name may only hold letters and
+digits. Like the mission's sounds, the requests wait in the mission's
+status for the program and never reach the simulation, and saved games do
+not keep them. The test mission shows the test video in a panel when it
+starts. `phantom --video file.webm` plays a cut-scene before the game,
+and a headless run decodes it and reports its pictures and length.
+
+### Subtitles
+
+`src/video/subtitles.c` reads SRT files: numbered blocks of a time range
+and lines of UTF-8 text, which are joined with spaces, because the
+interface wraps them to its own width. A malformed time range is refused
+with its line. A video `name.webm` takes `name.<language>.srt`, with the
+language of `settings.lua`, or `name.en.srt` when there is none in it. The
+test video has English and Turkish subtitles.
+
+### Test video
+
+`tools/video/makeTestVideo.sh` renders 540 frames of
+`tools/video/renderTestVideo.py` in Blender with EEVEE, a camera that
+circles the outpost while two red tanks drive in, and encodes them with the
+test music with SVT-AV1 and libopus into `games/proving/videos/tour.webm`
+at 1920 by 1080 and `tourSmall.webm` at 480 by 270, which the tests decode
+quickly.
+
 ## Measurements
 
 These figures were measured on the development Mac with the default
@@ -158,10 +259,18 @@ preset; other machines will differ.
 | The same packed as Opus | 496 KB |
 | Packing all of them | 0.5 seconds; a second run encodes nothing |
 | State hash of the test mission after 3000 ticks, before and after its sounds | unchanged |
+| The same with the mission's panel video | unchanged |
+| Decoding the 1080p test video with dav1d in portable C | 540 pictures in 0.47 s, about 1160 per second |
+| The test videos | 940 KB at 1080p and 450 KB at 480 by 270, each 18 seconds |
+| Rendering and encoding the test videos | about five minutes |
 
 ## Consequences
 
-The games of the engine now have sound. These parts were left for later:
+The games of the engine now have sound and cinematic video. The test video
+is simple to decode, flat colours that hardly move, so real cut-scenes will
+decode far more slowly than the figure above; with forty times real time to
+spare, the portable build is kept, and the assembly of dav1d waits for a
+measurement with real videos. These parts were left for later:
 
 - More than two speakers, which wait for the three-dimensional camera.
 - A menu for the volumes and a way to choose the music.
@@ -173,3 +282,10 @@ The games of the engine now have sound. These parts were left for later:
   48 kHz.
 - The SIMD code of libopus, if encoding or the sound of videos ever needs
   it.
+- The assembly of dav1d and 10-bit pictures, once real videos need them.
+- Transparent videos, which cinematicVideo.md leaves to VP9 with alpha if
+  they are ever needed.
+- A volume of its own for the sound of videos, which now follows the
+  master volume alone.
+- Seeking and pausing videos, an intro before the menus, and missions that
+  wait for a cut-scene to end before they go on.
