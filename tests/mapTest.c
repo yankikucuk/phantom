@@ -37,12 +37,12 @@ static void testCrossing(void) {
     CHECK(cellAt(&map, 22, 26) == cliff);
     CHECK(cellAt(&map, 23, 15) == 0);
 
-    CHECK(map.unitCount == 24);
+    CHECK(map.unitCount == 28);
     const MapUnit* outpost = &map.units[0];
     CHECK(outpost->player == 0);
     CHECK(outpost->entityType == definitionsFindEntityType(&definitions, "outpost"));
     CHECK(outpost->x == 4 * FIXED_ONE && outpost->y == 16 * FIXED_ONE);
-    const MapUnit* redUnit = &map.units[12];
+    const MapUnit* redUnit = &map.units[14];
     CHECK(redUnit->player == 1 && redUnit->facing == ANGLE_HALF_TURN);
     CHECK(map.units[1].x == 9 * FIXED_ONE + FIXED_ONE / 2);
 

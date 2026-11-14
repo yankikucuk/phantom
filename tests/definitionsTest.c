@@ -39,7 +39,7 @@ static void testGameSettings(void) {
 static void testTerrainAndMovementClasses(void) {
     GameDefinitions definitions;
     loadProvingGround(&definitions);
-    CHECK(definitions.terrainClassCount == 3 && definitions.movementClassCount == 2);
+    CHECK(definitions.terrainClassCount == 3 && definitions.movementClassCount == 3);
     int32_t ground = definitionsFindTerrainClass(&definitions, "ground");
     int32_t rock = definitionsFindTerrainClass(&definitions, "rock");
     int32_t cliff = definitionsFindTerrainClass(&definitions, "cliff");
@@ -51,12 +51,14 @@ static void testTerrainAndMovementClasses(void) {
     CHECK(foot->costs[ground] == FIXED_ONE && foot->costs[rock] == 2 * FIXED_ONE);
     CHECK(foot->costs[cliff] == 0);
     CHECK(wheeled->costs[ground] == FIXED_ONE && wheeled->costs[rock] == 0);
+    const MovementClass* tracked = &definitions.movementClasses[2];
+    CHECK(strcmp(tracked->name, "tracked") == 0 && tracked->costs[rock] == 3 * FIXED_ONE);
 }
 
 static void testUnitConversion(void) {
     GameDefinitions definitions;
     loadProvingGround(&definitions);
-    CHECK(definitions.entityTypeCount == 3);
+    CHECK(definitions.entityTypeCount == 4);
     const EntityDefinition* rifleman = findType(&definitions, "rifleman");
     uint32_t expected = COMPONENT_MOVEMENT | COMPONENT_WEAPON | COMPONENT_HEALTH | COMPONENT_SIGHT;
     CHECK(rifleman->components == expected);
@@ -72,7 +74,9 @@ static void testUnitConversion(void) {
     CHECK(rifleman->weapon.cooldownTicks == 36);
     CHECK(rifleman->health.maximum == 60 * FIXED_ONE);
     CHECK(rifleman->sight.range == 6 * FIXED_ONE);
-    CHECK(rifleman->placeholder == PLACEHOLDER_DISC);
+    /* The rifleman has a sprite, so it lost its placeholder and falls back to the default body. */
+    CHECK(strcmp(rifleman->sprite, "rifleman") == 0);
+    CHECK(rifleman->placeholder == PLACEHOLDER_BODY);
 
     const EntityDefinition* scout = findType(&definitions, "scout");
     CHECK(scout->movement.movementClass == 1);
@@ -84,8 +88,15 @@ static void testUnitConversion(void) {
     CHECK(outpost->components & COMPONENT_WEAPON);
     CHECK(outpost->building.width == 2 && outpost->building.height == 2);
     CHECK(outpost->weapon.cooldownTicks == 45);
-    CHECK(outpost->placeholder == PLACEHOLDER_BLOCK);
-    CHECK(scout->placeholder == PLACEHOLDER_BODY);
+    CHECK(outpost->placeholder == PLACEHOLDER_BLOCK && strcmp(outpost->sprite, "outpost") == 0);
+    CHECK(scout->placeholder == PLACEHOLDER_BODY && scout->sprite[0] == '\0');
+
+    /* The tank aims with a turret that turns 150 degrees per second, five per tick. */
+    const EntityDefinition* tank = findType(&definitions, "tank");
+    CHECK(tank->components & COMPONENT_TURRET);
+    CHECK(tank->turret.turnRate == 910);
+    CHECK(tank->movement.movementClass == 2 && strcmp(tank->sprite, "tank") == 0);
+    CHECK((rifleman->components & COMPONENT_TURRET) == 0);
 }
 
 static void testHashIsStable(void) {

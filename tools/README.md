@@ -9,6 +9,8 @@ build itself never runs them.
 | `tidy.sh` | Runs clang-tidy over `src/` and `tests/`, using a configured build folder |
 | `sineTable.sh` | Prints the sine table that `src/core/angle.c` contains |
 | `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
+| `blender/renderSprites.py` | Renders the sprite frames of one model in Blender; the art tool `phantomArt` runs it |
+| `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
 
 ## Translating shaders
 
@@ -58,3 +60,23 @@ tool, take the newest successful run of the Build workflow on main,
 download the macOS artifact in the same way, and record its run and
 checksum here. Building it from its sources with CMake is the
 alternative when no artifact is available.
+
+## Rendering sprites
+
+The scripts in `blender/` run inside Blender 5.3, started without a window
+by `phantomArt render`, as the main README describes. `renderSprites.py`
+reads a job file that the art tool writes, imports the model script that
+the job names, and renders every part, facing and animation frame of the
+model in both camera views with Cycles on the processor. It turns the
+passes of every render into the colour, mask, shadow, normal and emissive
+layers of a frame and writes them as PNG files, together with a
+`layout.txt` that gives the render size, the anchor and the selection
+bounds of every facing. It uses only Blender's own Python modules, among
+them OpenImageIO and NumPy, so no add-on is needed.
+
+`modelKit.py` gives the model scripts their building blocks: boxes,
+cylinders and spheres, plain materials, glowing materials and the house
+material that marks the owner's colour. Both scripts are part of the
+render key, so changing either of them renders every model again.
+`docs/decisions/thirdMilestoneSecondPart.md` explains the camera, the
+light, the layers and the choice of Cycles.

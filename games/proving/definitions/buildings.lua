@@ -6,6 +6,7 @@ buildings = {
     {
         name = "outpost",
         radius = 1,
+        sprite = "outpost",
         health = { maximum = 600 },
         building = { width = 2, height = 2 },
         weapon = { range = 5, damage = 12, cooldown = 1.5 },

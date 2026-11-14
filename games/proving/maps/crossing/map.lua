@@ -1,8 +1,9 @@
 -- The crossing is the test map of the proving ground. A ridge of rock
 -- runs from north to south through the middle of the map, and cliffs sit
 -- inside it. Infantry can climb over the rock, while vehicles have to use
--- the open pass in the middle. Each player starts with an outpost, eight
--- riflemen and three scouts.
+-- the open pass in the middle, while tanks may crawl over the rock. Each
+-- player starts with an outpost, eight riflemen, three scouts and two
+-- tanks.
 map = {
     title = "The Crossing",
     width = 48,
@@ -78,6 +79,8 @@ map = {
         { player = 1, type = "scout", x = 13, y = 14, facing = 0 },
         { player = 1, type = "scout", x = 13, y = 16, facing = 0 },
         { player = 1, type = "scout", x = 13, y = 18, facing = 0 },
+        { player = 1, type = "tank", x = 7, y = 12.5, facing = 0 },
+        { player = 1, type = "tank", x = 7, y = 19.5, facing = 0 },
         { player = 2, type = "outpost", x = 44, y = 16, facing = 180 },
         { player = 2, type = "rifleman", x = 38.5, y = 14.5, facing = 180 },
         { player = 2, type = "rifleman", x = 37.5, y = 14.5, facing = 180 },
@@ -90,5 +93,7 @@ map = {
         { player = 2, type = "scout", x = 35, y = 14, facing = 180 },
         { player = 2, type = "scout", x = 35, y = 16, facing = 180 },
         { player = 2, type = "scout", x = 35, y = 18, facing = 180 },
+        { player = 2, type = "tank", x = 41, y = 12.5, facing = 180 },
+        { player = 2, type = "tank", x = 41, y = 19.5, facing = 180 },
     },
 }

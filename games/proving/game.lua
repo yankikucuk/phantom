@@ -14,6 +14,11 @@ game = {
     -- the option --view chooses either one for a single run.
     view = { projection = "front", pitch = 45, pixelsPerCell = 32 },
 
+    -- The sprites are rendered from the models at four times the pixels
+    -- per cell and packed in three levels, at the scales four, two and one.
+    -- Only the art tool phantomArt reads this table.
+    sprites = { scale = 4, levels = 3 },
+
     -- The definition files are run in this order, in one sandboxed state.
     definitions = {
         "definitions/terrain.lua",
