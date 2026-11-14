@@ -195,23 +195,22 @@ static char* readFile(const char* path, size_t* size) {
     if (file == NULL) {
         return NULL;
     }
-    char* text = NULL;
     long length = -1;
     if (fseek(file, 0, SEEK_END) == 0) {
         length = ftell(file);
     }
-    if (length >= 0 && fseek(file, 0, SEEK_SET) == 0) {
-        text = malloc((size_t)length + 1);
+    if (length < 0 || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        return NULL;
     }
-    if (text != NULL && fread(text, 1, (size_t)length, file) != (size_t)length) {
+    size_t byteCount = (size_t)length;
+    char* text = calloc(byteCount + 1, 1);
+    if (text != NULL && fread(text, 1, byteCount, file) != byteCount) {
         free(text);
         text = NULL;
     }
     fclose(file);
-    if (text != NULL) {
-        text[length] = '\0';
-        *size = (size_t)length;
-    }
+    *size = byteCount;
     return text;
 }
 

@@ -12,7 +12,7 @@ enum {
  * that would otherwise fill the memory or never finish.
  */
 static const ScriptLimits LOADING_LIMITS = {
-    .memoryBytes = 64 * 1024 * 1024,
+    .memoryBytes = (size_t)64 * 1024 * 1024,
     .instructions = 200000000,
 };
 

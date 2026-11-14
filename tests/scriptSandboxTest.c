@@ -10,7 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-static const ScriptLimits LIMITS = {.memoryBytes = 4 * 1024 * 1024, .instructions = 10000000};
+static const ScriptLimits LIMITS = {.memoryBytes = (size_t)4 * 1024 * 1024,
+                                    .instructions = 10000000};
 
 /* Runs a chunk in a fresh state and tells whether it finished without error. */
 static bool runs(ScriptPurpose purpose, const char* text) {
@@ -66,7 +67,7 @@ static void testSimulationStatesAreDeterministic(void) {
 }
 
 static void testMemoryIsCapped(void) {
-    ScriptLimits small = {.memoryBytes = 256 * 1024, .instructions = 100000000};
+    ScriptLimits small = {.memoryBytes = (size_t)256 * 1024, .instructions = 100000000};
     checkFails(SCRIPT_FOR_SIMULATION, small,
                "local parts = {} for i = 1, 1000000 do parts[i] = {i} end", "not enough memory");
     checkFails(SCRIPT_FOR_SIMULATION, small, "local text = string.rep('x', 1000000)",
@@ -82,7 +83,7 @@ static void testMemoryIsCapped(void) {
 }
 
 static void testInstructionBudget(void) {
-    ScriptLimits limits = {.memoryBytes = 1024 * 1024, .instructions = 100000};
+    ScriptLimits limits = {.memoryBytes = (size_t)1024 * 1024, .instructions = 100000};
     checkFails(SCRIPT_FOR_SIMULATION, limits, "while true do end", "instruction budget");
     /* Catching the error with pcall must not let the script continue. */
     checkFails(SCRIPT_FOR_SIMULATION, limits,

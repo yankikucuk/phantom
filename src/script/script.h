@@ -18,7 +18,7 @@
  */
 typedef struct Script Script;
 
-/* What a Lua state is used for, which decides its library set. */
+/* The purpose of a Lua state decides its library set. */
 typedef enum ScriptPurpose {
     /*
      * The state reads data while a game loads, such as definitions and
@@ -34,15 +34,15 @@ typedef enum ScriptPurpose {
     SCRIPT_FOR_SIMULATION,
 } ScriptPurpose;
 
-/* The limits of a sandboxed state. */
+/* These are the limits of a sandboxed state. */
 typedef struct ScriptLimits {
-    /* The largest number of bytes that the state may hold at once. */
+    /* The state may hold at most this many bytes at once. */
     size_t memoryBytes;
-    /* The number of Lua instructions that the runs may spend in total. */
+    /* The runs may spend at most this many Lua instructions in total. */
     uint64_t instructions;
 } ScriptLimits;
 
-/* The outcome of reading one value from an open table. */
+/* A read result tells how reading one value from an open table went. */
 typedef enum ScriptRead {
     SCRIPT_READ_FOUND,
     SCRIPT_READ_MISSING,
