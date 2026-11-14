@@ -1,0 +1,183 @@
+/*
+ * Plays the sound of the proving ground without a sound card. Every file
+ * that its audio.lua names must decode, the music must start at once, and
+ * the scripted battle of the test map must make the shots, deaths and
+ * placements heard as they happen. The volumes of the settings must reach
+ * the mixer, the interface's cues must play the answers of units, and
+ * malformed audio.lua and settings.lua files must be refused with a reason.
+ */
+
+#include "audio/gameAudio.h"
+#include "check.h"
+#include "scriptedGame.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+enum {
+    /* One tick of the test game lasts this many frames at 48 kHz. */
+    FRAMES_PER_TICK = SOUND_RATE / 30,
+    BATTLE_TICKS = 900,
+};
+
+static float peakOf(const float* frames, uint32_t count) {
+    float peak = 0.0F;
+    for (uint32_t sample = 0; sample < count; sample++) {
+        peak = fmaxf(peak, fabsf(frames[sample]));
+    }
+    return peak;
+}
+
+static GameAudio* createProvingAudio(const GameDefinitions* definitions) {
+    AudioDefinitions* audioDefinitions = malloc(sizeof *audioDefinitions);
+    CHECK(audioDefinitions != NULL);
+    char error[256];
+    bool loaded = audioDefinitionsLoad(PHANTOM_GAME_FOLDER, definitions, audioDefinitions, error,
+                                       sizeof error);
+    if (!loaded) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(loaded && audioDefinitions->musicCount == 1);
+    GameAudio* audio =
+        gameAudioCreate(PHANTOM_GAME_FOLDER, audioDefinitions, 0, false, error, sizeof error);
+    if (audio == NULL) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(audio != NULL);
+    free(audioDefinitions);
+    return audio;
+}
+
+/* Plays the scripted battle and listens: shots and deaths must start sounds in the mixer. */
+static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) {
+    float frames[FRAMES_PER_TICK * MIXER_CHANNELS];
+    gameAudioRender(audio, frames, FRAMES_PER_TICK);
+    CHECK(peakOf(frames, FRAMES_PER_TICK * MIXER_CHANNELS) > 0.0F);
+    CHECK(gameAudioMixer(audio)->music != NULL);
+    uint32_t busiest = 0;
+    uint32_t shots = 0;
+    Listener listener = {24.0F, 16.0F, 30.0F};
+    gameAudioListen(audio, &listener);
+    uint32_t sequence = 0;
+    while (match->world.tick < BATTLE_TICKS) {
+        queueScriptedOrders(match, &sequence);
+        matchStep(match);
+        worldPublish(&match->world, snapshot);
+        for (uint32_t number = 0; number < snapshot->eventCount; number++) {
+            shots += snapshot->events[number].kind == WORLD_EVENT_SHOT;
+        }
+        gameAudioHandleTick(audio, snapshot);
+        uint32_t playing = gameAudioMixer(audio)->voiceCount;
+        busiest = playing > busiest ? playing : busiest;
+        gameAudioRender(audio, frames, FRAMES_PER_TICK);
+    }
+    printf("shots %u, most sounds playing at once %u\n", shots, busiest);
+    CHECK(shots > 0 && busiest >= 3);
+}
+
+static void testVolumesAndCues(GameAudio* audio, const GameDefinitions* definitions) {
+    GameSettings settings = settingsDefaults();
+    for (uint32_t volume = 0; volume < SETTINGS_VOLUME_COUNT; volume++) {
+        settings.volumes[volume] = 0;
+    }
+    gameAudioSetVolumes(audio, &settings);
+    float frames[FRAMES_PER_TICK * MIXER_CHANNELS];
+    gameAudioRender(audio, frames, FRAMES_PER_TICK);
+    CHECK(peakOf(frames, FRAMES_PER_TICK * MIXER_CHANNELS) == 0.0F);
+    settings.volumes[SETTINGS_VOLUME_MASTER] = 100;
+    settings.volumes[SETTINGS_VOLUME_VOICE] = 50;
+    gameAudioSetVolumes(audio, &settings);
+    const Mixer* mixer = gameAudioMixer(audio);
+    CHECK(mixer->master == 1.0F && mixer->volumes[SOUND_VOICE] == 0.5F);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.0F);
+
+    /* A building has no answers, so selecting it plays nothing. */
+    uint32_t before = mixer->voiceCount;
+    gameAudioCue(audio, AUDIO_CUE_SELECT,
+                 (uint16_t)definitionsFindEntityType(definitions, "outpost"));
+    CHECK(mixer->voiceCount == before);
+    for (uint32_t type = 0; type < DEFINITIONS_MAX_ENTITY_TYPES; type++) {
+        gameAudioCue(audio, AUDIO_CUE_MOVE, (uint16_t)type);
+    }
+    gameAudioCue(audio, AUDIO_CUE_CLICK, 0);
+    CHECK(mixer->voiceCount > before);
+    gameAudioRender(audio, frames, FRAMES_PER_TICK);
+    CHECK(peakOf(frames, FRAMES_PER_TICK * MIXER_CHANNELS) > 0.0F);
+    CHECK(!gameAudioPlayMusic(audio, "missing"));
+    CHECK(gameAudioPlayMusic(audio, "proving"));
+    CHECK(gameAudioPlayFile(audio, "assets/sounds/click.flac", true, 3.0F, 4.0F));
+    CHECK(!gameAudioPlayFile(audio, "assets/sounds/missing.flac", false, 0.0F, 0.0F));
+}
+
+static void writeText(const char* path, const char* text) {
+    FILE* file = fopen(path, "wb");
+    CHECK(file != NULL);
+    fputs(text, file);
+    fclose(file);
+}
+
+/* An audio.lua in a scratch game folder must be refused with the given reason. */
+static void expectAudioRefusal(const GameDefinitions* definitions, const char* text,
+                               const char* reason) {
+    const char* folder = PHANTOM_TEST_OUTPUT "/audioGame";
+    mkdir(folder, 0755);
+    writeText(PHANTOM_TEST_OUTPUT "/audioGame/audio.lua", text);
+    AudioDefinitions* audio = malloc(sizeof *audio);
+    CHECK(audio != NULL);
+    char error[256];
+    bool loaded = audioDefinitionsLoad(folder, definitions, audio, error, sizeof error);
+    if (loaded || strstr(error, reason) == NULL) {
+        fprintf(stderr, "expected \"%s\", got \"%s\"\n", reason, loaded ? "success" : error);
+    }
+    CHECK(!loaded && strstr(error, reason) != NULL);
+    free(audio);
+}
+
+static void testRefusals(const GameDefinitions* definitions) {
+    expectAudioRefusal(definitions, "audio = { types = { dragon = { fire = 'a.flac' } } }",
+                       "no entity type");
+    expectAudioRefusal(definitions, "audio = { types = { tank = { roar = 'a.flac' } } }",
+                       "not a sound the engine knows");
+    expectAudioRefusal(definitions, "audio = { game = { click = '../click.flac' } }",
+                       "inside the game folder");
+    expectAudioRefusal(definitions, "audio = { game = { click = { 'a', 'b', 'c', 'd', 'e' } } }",
+                       "from 1 to 4 paths");
+    expectAudioRefusal(definitions, "audio = { music = { { name = 'x' } } }", "file");
+
+    const char* folder = PHANTOM_TEST_OUTPUT "/";
+    remove(PHANTOM_TEST_OUTPUT "/settings.lua");
+    GameSettings settings;
+    char error[256];
+    CHECK(settingsLoad(folder, &settings, error, sizeof error));
+    CHECK(settings.volumes[SETTINGS_VOLUME_MASTER] == 80);
+    writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { volume = { music = 25 } }");
+    CHECK(settingsLoad(folder, &settings, error, sizeof error));
+    CHECK(settings.volumes[SETTINGS_VOLUME_MUSIC] == 25 &&
+          settings.volumes[SETTINGS_VOLUME_EFFECTS] == 100);
+    writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { volume = { music = 250 } }");
+    CHECK(!settingsLoad(folder, &settings, error, sizeof error));
+    CHECK(settings.volumes[SETTINGS_VOLUME_MUSIC] == 60);
+}
+
+int main(void) {
+    Match* match = calloc(1, sizeof *match);
+    WorldSnapshot* snapshot = malloc(sizeof *snapshot);
+    CHECK(match != NULL && snapshot != NULL);
+    MatchSettings settings = {
+        .gameFolder = PHANTOM_GAME_FOLDER, .mapName = "crossing", .seed = 7, .opponentCount = 2};
+    settings.opponents[0] = (MatchOpponent){0, "standard", OPPONENT_HARD};
+    settings.opponents[1] = (MatchOpponent){1, "standard", OPPONENT_HARD};
+    CHECK(matchStart(match, &settings));
+    GameAudio* audio = createProvingAudio(&match->definitions);
+    testBattle(match, audio, snapshot);
+    testVolumesAndCues(audio, &match->definitions);
+    testRefusals(&match->definitions);
+    gameAudioDestroy(audio);
+    matchEnd(match);
+    free(snapshot);
+    free(match);
+    return EXIT_SUCCESS;
+}

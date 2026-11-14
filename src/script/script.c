@@ -333,6 +333,16 @@ uint32_t scriptLength(Script* script) {
     return length > UINT32_MAX ? UINT32_MAX : (uint32_t)length;
 }
 
+uint32_t scriptFieldCount(Script* script) {
+    uint32_t count = 0;
+    lua_pushnil(script->state);
+    while (lua_next(script->state, -2) != 0) {
+        lua_pop(script->state, 1);
+        count++;
+    }
+    return count;
+}
+
 bool scriptHasField(Script* script, const char* key) {
     bool present = pushField(script->state, key) != LUA_TNIL;
     lua_pop(script->state, 1);

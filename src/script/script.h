@@ -98,6 +98,13 @@ void scriptClose(Script* script);
 /* Returns the length of the sequence in the innermost open table. */
 uint32_t scriptLength(Script* script);
 
+/*
+ * Counts every key of the innermost open table, so a reader can tell
+ * whether it holds keys that the reader did not ask for, such as a
+ * misspelt name.
+ */
+uint32_t scriptFieldCount(Script* script);
+
 /* Tells whether the innermost open table has a value under the key. */
 bool scriptHasField(Script* script, const char* key);
 

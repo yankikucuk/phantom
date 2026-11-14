@@ -64,25 +64,15 @@ add_library(phantomOpponent STATIC
 target_link_libraries(phantomOpponent PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)
 
-# The audio layer decodes sounds, streams music and mixes them. It uses
-# floating point freely, because it lies outside the simulation.
-add_library(phantomAudio STATIC
-    audio/mixer.c
-    audio/musicStream.c
-    audio/sound.c)
-target_include_directories(phantomAudio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(phantomAudio PUBLIC drAudio opusfile PRIVATE phantomWarnings)
-if(UNIX AND NOT APPLE)
-    target_link_libraries(phantomAudio PUBLIC m)
-endif()
-
 # The data layer loads game definitions and maps through the script host
 # and converts them into the C structures of the simulation.
 add_library(phantomData STATIC
+    data/audioDefinitions.c
     data/definitionsLoader.c
     data/economyDefinitions.c
     data/loader.c
     data/mapLoader.c
+    data/settings.c
     data/spriteIndex.c
     data/terrainSet.c
     data/terrainWeights.c)
@@ -130,6 +120,20 @@ add_library(phantomPlatform STATIC
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 
+# The audio layer decodes sounds, streams music, mixes them and plays the
+# sounds of a game's events through the platform's audio output. It uses
+# floating point freely, because it lies outside the simulation.
+add_library(phantomAudio STATIC
+    audio/gameAudio.c
+    audio/mixer.c
+    audio/musicStream.c
+    audio/sound.c)
+target_link_libraries(phantomAudio PUBLIC phantomData phantomPlatform drAudio opusfile
+    PRIVATE phantomWarnings)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomAudio PUBLIC m)
+endif()
+
 # The renderer draws the snapshots on the graphics card through the camera,
 # and the interface layer turns the local player's input into commands.
 # Both use floating point, which is why they stay outside the simulation.
@@ -159,7 +163,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_executable(phantom main.c)
-target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomWarnings)
+target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomWarnings)
 
 # The art pipeline turns the models of a game into sprites: it reads the
 # render recipes, keeps the render cache, packs atlases and writes the

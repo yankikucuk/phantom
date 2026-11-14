@@ -42,10 +42,32 @@
 
 enum {
     INTERFACE_MAX_SELECTION = 256,
+    /* One update gives at most this many cues for the audio. */
+    INTERFACE_MAX_CUES = 8,
     INTERFACE_NOTICE_CAPACITY = 96,
     /* The version of the interface section that interfaceSave writes. */
     INTERFACE_STATE_VERSION = 1,
 };
+
+/*
+ * What the interface asks the audio to play in answer to the player: a
+ * click on the sidebar, a refusal, and the answers of the selected units
+ * when they are selected, moved or sent to attack. The interface knows
+ * nothing of sound; the program hands the cues to the audio.
+ */
+typedef enum InterfaceCueKind {
+    INTERFACE_CUE_CLICK,
+    INTERFACE_CUE_CANNOT,
+    INTERFACE_CUE_SELECT,
+    INTERFACE_CUE_MOVE,
+    INTERFACE_CUE_ATTACK,
+} InterfaceCueKind;
+
+/* A cue, with the type of the unit that answers, which only the answers use. */
+typedef struct InterfaceCue {
+    uint8_t kind;
+    uint16_t entityType;
+} InterfaceCue;
 
 /* The state of the local player's interface, which lives across frames. */
 typedef struct Interface {
@@ -77,6 +99,9 @@ typedef struct Interface {
     /* A short notice, such as "Game saved", shows at the top of the map for a moment. */
     char notice[INTERFACE_NOTICE_CAPACITY];
     float noticeAge;
+    /* The cues of the last update, for the audio. */
+    uint32_t cueCount;
+    InterfaceCue cues[INTERFACE_MAX_CUES];
 } Interface;
 
 /* Starts the interface of the given player with nothing selected. */

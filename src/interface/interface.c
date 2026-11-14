@@ -165,6 +165,28 @@ static void forgetTheDead(Interface* interface, const WorldSnapshot* snapshot) {
     interface->selectionCount = kept;
 }
 
+static void addCue(Interface* interface, InterfaceCueKind kind, uint16_t entityType) {
+    if (interface->cueCount < INTERFACE_MAX_CUES) {
+        interface->cues[interface->cueCount++] = (InterfaceCue){(uint8_t)kind, entityType};
+    }
+}
+
+/*
+ * Lets the first selected unit answer with the cue, so a group answers
+ * with one voice. A selection of buildings alone gives no answer.
+ */
+static void answerWith(Interface* interface, const InterfaceView* view, InterfaceCueKind kind) {
+    for (uint32_t number = 0; number < interface->selectionCount; number++) {
+        const EntityView* entity =
+            interfaceFindEntity(view->snapshot, interface->selection[number]);
+        if (entity != NULL &&
+            (view->definitions->entityTypes[entity->entityType].components & COMPONENT_MOVEMENT)) {
+            addCue(interface, kind, entity->entityType);
+            return;
+        }
+    }
+}
+
 static void selectByClick(Interface* interface, const Camera* camera, const InterfaceView* view,
                           ScreenPoint point, bool adding) {
     const EntityView* entity = entityUnderPoint(camera, view, point, interface->localPlayer, true);
@@ -299,6 +321,7 @@ static void giveOrder(Interface* interface, const Camera* camera, const Interfac
     if (enemy != NULL) {
         Command attack = {.type = COMMAND_ATTACK, .targetEntity = enemy->entity};
         queueOrderFor(interface, view, attack, 0, 0);
+        answerWith(interface, view, INTERFACE_CUE_ATTACK);
         showMarker(interface, fixedToFloat(enemy->position.x), fixedToFloat(enemy->position.y),
                    true);
         return;
@@ -307,6 +330,7 @@ static void giveOrder(Interface* interface, const Camera* camera, const Interfac
     float y = 0.0F;
     if (cameraPickGround(camera, point, &x, &y)) {
         orderToGround(interface, view, x, y);
+        answerWith(interface, view, INTERFACE_CUE_MOVE);
     }
 }
 
@@ -342,6 +366,8 @@ static void clickButton(Interface* interface, const InterfaceView* view, uint16_
         Command order = {.type = COMMAND_PRODUCE, .parameter = entityType, .entityCount = 1};
         order.entities[0] = status.freeFactory;
         queueCommand(interface, view, order);
+    } else {
+        addCue(interface, INTERFACE_CUE_CANNOT, 0);
     }
 }
 
@@ -403,6 +429,9 @@ static void place(Interface* interface, const PlatformInput* input, const Camera
     placementCorner(type, x, y, &cornerX, &cornerY);
     placementPreview(view, interface->localPlayer, interface->placingType, cornerX, cornerY,
                      &interface->preview);
+    if (input->leftPressed && !placementFits(&interface->preview)) {
+        addCue(interface, INTERFACE_CUE_CANNOT, 0);
+    }
     if (input->leftPressed && placementFits(&interface->preview)) {
         Command order = {.type = COMMAND_PLACE, .parameter = interface->placingType};
         order.targetPosition = (WorldPosition){
@@ -437,6 +466,7 @@ static void handleMap(Interface* interface, const PlatformInput* input, const Ca
         } else {
             selectByBox(interface, camera, view, adding);
         }
+        answerWith(interface, view, INTERFACE_CUE_SELECT);
     }
     if (input->rightPressed && overMap) {
         giveOrder(interface, camera, view, mouse);
@@ -448,6 +478,7 @@ static void handleMouse(Interface* interface, const PlatformInput* input, const 
     SidebarHit hit = sidebarHitTest(&interface->sidebar, input->mouseX, input->mouseY);
     bool overMap = hit.target == SIDEBAR_OUTSIDE;
     if (!overMap && (input->leftPressed || input->rightPressed)) {
+        addCue(interface, INTERFACE_CUE_CLICK, 0);
         clickSidebar(interface, view, hit, input->rightPressed);
     }
     if (interface->placing) {
@@ -498,6 +529,7 @@ static void describePanel(Interface* interface, const InterfaceView* view) {
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds) {
     sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
+    interface->cueCount = 0;
     scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
     handleMouse(interface, input, camera, view);

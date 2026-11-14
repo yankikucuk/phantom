@@ -20,7 +20,7 @@ typedef struct AudioOutput AudioOutput;
  */
 AudioOutput* audioOutputOpen(uint32_t sampleRate, uint32_t channels);
 
-/* Stops the sound and releases the device. */
+/* Stops the sound and releases the device. A NULL output is allowed and does nothing. */
 void audioOutputClose(AudioOutput* output);
 
 /* Returns how many frames wait to be played. */

@@ -12,7 +12,10 @@
  * player's included, which lets two opponents play each other headless.
  */
 
+#include "audio/gameAudio.h"
+#include "data/audioDefinitions.h"
 #include "data/definitionsLoader.h"
+#include "data/settings.h"
 #include "data/terrainSet.h"
 #include "interface/interface.h"
 #include "match/match.h"
@@ -390,6 +393,8 @@ typedef struct Screen {
     char saveFolder[PATH_CAPACITY];
     /* This counts the autosaves of the session, which take the files in turn. */
     uint32_t autosaveCount;
+    /* The sound of the match, or NULL when the game has none or it could not be loaded. */
+    GameAudio* audio;
 } Screen;
 
 /* Writes the path of a saved game in the player's folder, or returns false when there is none. */
@@ -445,7 +450,38 @@ static void advanceTick(Match* match, Screen* screen) {
     screen->current = swap;
     matchStep(match);
     worldPublish(&match->world, screen->current);
+    if (screen->audio != NULL) {
+        gameAudioHandleTick(screen->audio, screen->current);
+    }
     autosave(match, screen);
+}
+
+/* The interface's cues in their order, as the audio names them. */
+static const AudioCue AUDIO_CUES[] = {
+    [INTERFACE_CUE_CLICK] = AUDIO_CUE_CLICK,   [INTERFACE_CUE_CANNOT] = AUDIO_CUE_CANNOT,
+    [INTERFACE_CUE_SELECT] = AUDIO_CUE_SELECT, [INTERFACE_CUE_MOVE] = AUDIO_CUE_MOVE,
+    [INTERFACE_CUE_ATTACK] = AUDIO_CUE_ATTACK,
+};
+
+/*
+ * Plays the interface's cues, puts the listener in the middle of the view
+ * and keeps the sound card supplied. The listener hears fully what lies
+ * within half the view's width, which the camera measures in cells.
+ */
+static void updateAudio(Screen* screen) {
+    if (screen->audio == NULL) {
+        return;
+    }
+    const Interface* interface = &screen->interface;
+    for (uint32_t number = 0; number < interface->cueCount; number++) {
+        const InterfaceCue* cue = &interface->cues[number];
+        gameAudioCue(screen->audio, AUDIO_CUES[cue->kind], cue->entityType);
+    }
+    const Camera* camera = &screen->camera;
+    Listener listener = {camera->centreX, camera->centreY,
+                         camera->viewWidth / (2.0F * camera->pixelsPerCell)};
+    gameAudioListen(screen->audio, &listener);
+    gameAudioUpdate(screen->audio);
 }
 
 /*
@@ -484,6 +520,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         &panel,
     };
     renderFrame(screen->renderer, &screen->camera, &scene);
+    updateAudio(screen);
 }
 
 /*
@@ -567,8 +604,36 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
 }
 
 /*
+ * Starts the sound of the match with the volumes of the player's settings,
+ * which are read from, or first written into, the player's folder. A game
+ * whose sounds cannot be loaded runs silently and says why.
+ */
+static GameAudio* startAudio(const Match* match, const Settings* settings, const char* folder) {
+    char error[MATCH_ERROR_CAPACITY] = "there is not enough memory for the sound";
+    AudioDefinitions* definitions = malloc(sizeof *definitions);
+    GameAudio* audio = NULL;
+    if (definitions != NULL && audioDefinitionsLoad(settings->match.gameFolder, &match->definitions,
+                                                    definitions, error, sizeof error)) {
+        audio = gameAudioCreate(settings->match.gameFolder, definitions, LOCAL_PLAYER, true, error,
+                                sizeof error);
+    }
+    free(definitions);
+    if (audio == NULL) {
+        fprintf(stderr, "phantom: the game runs without sound: %s\n", error);
+        return NULL;
+    }
+    GameSettings playerSettings = settingsDefaults();
+    if (folder[0] != '\0' && !settingsLoad(folder, &playerSettings, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s; the default settings are used\n", error);
+    }
+    gameAudioSetVolumes(audio, &playerSettings);
+    return audio;
+}
+
+/*
  * Prepares the screen for a match: the renderer for its map, the camera and
- * the interface, which a loaded game takes from its saved section.
+ * the interface, which a loaded game takes from its saved section, and the
+ * sound.
  */
 static bool beginScreen(Match* match, Screen* screen, const Settings* settings) {
     screen->renderer = createRenderer(screen->platform, match, settings);
@@ -590,6 +655,7 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
                             sizeof screen->saveFolder)) {
         screen->saveFolder[0] = '\0';
     }
+    screen->audio = startAudio(match, settings, screen->saveFolder);
     return true;
 }
 
@@ -620,6 +686,8 @@ static int runWindowed(const Settings* settings) {
             rendererDestroy(screen.renderer);
             screen.renderer = NULL;
         }
+        gameAudioDestroy(screen.audio);
+        screen.audio = NULL;
         written &= endMatch(match);
         match = next;
     }

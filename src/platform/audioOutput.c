@@ -25,17 +25,22 @@ AudioOutput* audioOutputOpen(uint32_t sampleRate, uint32_t channels) {
     }
     if (output == NULL || output->stream == NULL || !SDL_ResumeAudioStreamDevice(output->stream)) {
         platformPrintError("opening the audio device");
-        audioOutputClose(output);
+        if (output != NULL) {
+            SDL_DestroyAudioStream(output->stream);
+            free(output);
+        }
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return NULL;
     }
     return output;
 }
 
 void audioOutputClose(AudioOutput* output) {
-    if (output != NULL) {
-        SDL_DestroyAudioStream(output->stream);
-        free(output);
+    if (output == NULL) {
+        return;
     }
+    SDL_DestroyAudioStream(output->stream);
+    free(output);
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
