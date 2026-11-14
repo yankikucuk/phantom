@@ -102,7 +102,9 @@ static Fixed groupSpacing(const World* world, const Command* command) {
 /*
  * Finds a flow field for every movement class of which the command moves
  * enough members, so that they share one search. A class without a field
- * gets -1, and its members search their routes alone.
+ * gets -1, and its members search their routes alone. The members leave
+ * their old fields first, so that a field they leave is never the one that
+ * the new order shares.
  */
 static void requestGroupFields(World* world, const Command* command, int32_t* fields) {
     uint32_t members[DEFINITIONS_MAX_MOVEMENT_CLASSES] = {0};
@@ -110,6 +112,7 @@ static void requestGroupFields(World* world, const Command* command, int32_t* fi
         int32_t index = livingIndex(world, command->entities[number]);
         if (index >= 0 &&
             (entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT)) {
+            leaveFlowField(world, (uint32_t)index);
             members[movementClassOf(world, (uint32_t)index)]++;
         }
     }

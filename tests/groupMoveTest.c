@@ -5,6 +5,11 @@
  * hundred routes. While they march, two buildings narrow the gap, which
  * must make the fields start over. Every unit must arrive, and a second
  * run of the same game must produce the same state hash on every tick.
+ *
+ * A second game orders eight units to a goal and, in the same tick, seven
+ * of them elsewhere and the eighth back to the first goal with seven
+ * others. The field that the eighth unit leaves is the one the new order
+ * would share, and the new group must still get a field that works.
  */
 
 #include "check.h"
@@ -106,9 +111,9 @@ static void observeFields(const World* world, Run* run) {
     }
 }
 
-static bool everyoneArrived(const World* world, const Handle* group) {
+static bool everyoneArrived(const World* world, const Handle* group, uint32_t count) {
     WorldPosition goal = testPosition(GOAL_X, GOAL_Y);
-    for (uint32_t number = 0; number < GROUP_SIZE; number++) {
+    for (uint32_t number = 0; number < count; number++) {
         int32_t index = (int32_t)handleIndex(group[number]);
         const WorldPosition* position = &world->positions[index];
         if (world->movements[index].state != MOVEMENT_IDLE ||
@@ -161,15 +166,56 @@ static void playGroup(Run* run) {
         }
         run->hashes[run->ticks++] = worldHash(&world);
         observeFields(&world, run);
-        if (everyoneArrived(&world, group)) {
+        if (everyoneArrived(&world, group, GROUP_SIZE)) {
             break;
         }
     }
-    CHECK(everyoneArrived(&world, group));
+    CHECK(everyoneArrived(&world, group, GROUP_SIZE));
+    worldDestroy(&world);
+}
+
+/* Builds a move command for some of the units of the group. */
+static Command moveSome(const Handle* group, uint32_t first, uint32_t count, uint32_t sequence,
+                        int32_t x, int32_t y) {
+    Command command = {
+        .tick = 1,
+        .sequence = sequence,
+        .type = COMMAND_MOVE,
+        .targetPosition = testPosition(x, y),
+        .entityCount = (uint16_t)count,
+    };
+    for (uint32_t number = 0; number < count; number++) {
+        command.entities[number] = group[first + number];
+    }
+    return command;
+}
+
+static void testOrderedAgain(void) {
+    static World world;
+    static Handle group[GROUP_SIZE];
+    createWorld(&world);
+    spawnGroup(&world, group);
+    Command commands[3] = {
+        moveSome(group, 0, 8, 0, GOAL_X, GOAL_Y),
+        moveSome(group, 0, 7, 1, 10, 50),
+        moveSome(group, 7, 8, 2, GOAL_X, GOAL_Y),
+    };
+    worldTick(&world, commands, 3);
+    for (uint32_t number = 7; number < 15; number++) {
+        const Movement* movement = &world.movements[handleIndex(group[number])];
+        CHECK(movement->state == MOVEMENT_FLOWING && movement->flowField != 0);
+        CHECK(world.flowFields.fields[movement->flowField - 1].state != FLOW_FIELD_FREE);
+        CHECK(world.flowFields.fields[movement->flowField - 1].memberCount == 8);
+    }
+    for (uint32_t tick = 0; tick < TICK_LIMIT && !everyoneArrived(&world, group + 7, 8); tick++) {
+        worldTick(&world, NULL, 0);
+    }
+    CHECK(everyoneArrived(&world, group + 7, 8));
     worldDestroy(&world);
 }
 
 int main(void) {
+    testOrderedAgain();
     static Run first;
     static Run second;
     playGroup(&first);
