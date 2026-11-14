@@ -47,8 +47,11 @@ second part of the fifth milestone has given the games sound: shots,
 deaths, buildings, the answers of units and music, mixed at 48 kHz and
 placed in stereo, from FLAC masters during development and from Opus in
 released games, and cinematic videos in AV1 with subtitles, as cut-scenes
-or in panels. The planned order of work is described in
-`docs/roadmap.md`.
+or in panels. The sixth milestone has begun with the map editor
+`phantomEdit`, which paints materials, terrain classes and resources,
+places units and buildings, names areas for missions and saves maps as
+`.phx` packages, with undo and redo. The planned order of work is described
+in `docs/roadmap.md`.
 
 ## Requirements
 
@@ -92,7 +95,8 @@ cmake --preset windowsCross
 cmake --build --preset windowsCross
 ```
 
-The engine is then `build/windowsCross/src/phantom.exe`, and the tests
+The engine is then `build/windowsCross/src/phantom.exe`, beside the map
+editor `phantomEdit.exe`, and the tests
 are in `build/windowsCross/tests/`. Each test is a program that exits
 with status 0 when it passes.
 
@@ -396,6 +400,34 @@ phantom --video games/proving/videos/tour.webm
 The test videos are made by `tools/video/makeTestVideo.sh` from the test
 models.
 
+## The map editor
+
+`phantomEdit` opens a map of a game, from its `.phx` package or its
+folder, or starts a new one, and shows it as the game does, with a tool
+panel on the right:
+
+```sh
+phantomEdit                                  # a new map of the test game
+phantomEdit crossing                         # a map of the game by name
+phantomEdit path/to/map.phx
+phantomEdit --convert foothold games/proving/maps/foothold.phx
+```
+
+The tools paint materials of the terrain set (and with them the terrain
+classes they stand for), paint classes alone, fill or empty resource
+cells, place and remove units and buildings for a player, and draw the
+named areas that missions find with `world.area(name)`. The Map tool
+renames the map, edits the players and sets the size of the next new map.
+The left button uses the tool, the arrows and the middle button move the
+view, the wheel sizes the brush, and the shortcut key (Command on macOS,
+Control elsewhere) with Z, Shift Z or Y, S, Shift S, O and N undoes,
+redoes, saves, saves as, opens and starts anew. Unsaved changes are only
+dropped on a second try. `--convert` writes a map folder into a package
+without a window; the test game's maps are kept as packages, and the
+tests fail when a folder changes without its package being converted
+again. The choices are described in
+`docs/decisions/sixthMilestoneFirstPart.md`.
+
 ## Computer opponents
 
 A computer opponent is a Lua script in the game's `opponents` folder that
@@ -538,6 +570,7 @@ The decisions below are listed in the order in which they were made.
 20. [Decisions of the second part of the fourth milestone](docs/decisions/fourthMilestoneSecondPart.md)
 21. [Decisions of the first part of the fifth milestone](docs/decisions/fifthMilestoneFirstPart.md)
 22. [Decisions of the second part of the fifth milestone](docs/decisions/fifthMilestoneSecondPart.md)
+23. [Decisions of the first part of the sixth milestone](docs/decisions/sixthMilestoneFirstPart.md)
 
 ## Layout
 
@@ -555,10 +588,11 @@ The decisions below are listed in the order in which they were made.
 | `src/pack` | The packaging tool `phantomPack`, which encodes sound masters into Opus for release |
 | `src/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
 | `src/editor` | The map editor's library: the open map, its brushes for materials, classes and resources, placing units and areas, and the history of undo and redo, without windows so its tests drive it directly |
+| `src/editorProgram` | The map editor `phantomEdit`: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
-| `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, and the preview of building placement |
+| `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, the preview of building placement, and the widgets of tool panels |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set and textures, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d and nestegg, described in `vendor/README.md` |

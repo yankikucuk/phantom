@@ -59,7 +59,8 @@ These parts were postponed and are not yet scheduled in a milestone:
 
 - The zip packaging of maps as `.phx` files and the binary
   `terrain.bin`. Maps are folders with a `map.lua` until the map editor
-  exists, and their cell layer is written as text.
+  exists, and their cell layer is written as text. (Done in the sixth
+  milestone.)
 - The inheritance of definitions, where one definition builds on
   another.
 - The sight system and the fog of war. The sight component is already
@@ -259,9 +260,28 @@ over the map, missions start both, `--video` plays a file, and subtitles in
 SRT follow the player's language. The choices and measurements are in
 `docs/decisions/fifthMilestoneSecondPart.md`.
 
+## The sixth milestone: the map editor
+
+The map editor is a program of its own, `phantomEdit`, that shows maps
+through the engine's renderer, camera and panels, with its editing in a
+library that needs no window.
+
+The first part is complete. Maps are saved as `.phx` packages with a
+binary `terrain.bin`, written with the vendored miniz, and the test maps
+are kept as packages. Missions find named areas of their map by name. The
+editor paints materials, terrain classes and resources, places units and
+buildings, edits players, the title and areas, saves, opens and starts
+maps through the system's file dialogs, and undoes and redoes per stroke
+with a history of changed tiles capped at 256 MB. The panel interface
+gained buttons, sliders, text fields and lists, and the platform the wheel,
+typed text and file dialogs. The choices are in
+`docs/decisions/sixthMilestoneFirstPart.md`.
+
+The second part adds height editing, decals and props.
+
 ## Later milestones
 
-A map editor and multiplayer follow the fifth milestone.
+Multiplayer follows the map editor.
 
 ## Platforms
 
