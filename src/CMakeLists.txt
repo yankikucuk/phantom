@@ -34,6 +34,7 @@ add_library(phantomSimulation STATIC
     simulation/routeSystem.c
     simulation/searchMarks.c
     simulation/world.c
+    simulation/worldQueries.c
     simulation/worldState.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
 
