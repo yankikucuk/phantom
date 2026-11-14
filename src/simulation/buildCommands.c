@@ -185,6 +185,7 @@ static void applyPlace(World* world, const Command* command) {
         return;
     }
     factoryRemoveOrder(factory, 0);
+    recordEvent(world, WORLD_EVENT_BUILDING_FINISHED, handleIndex(building));
     if (type->building.hasFreeUnit) {
         spawnBeside(world, handleIndex(building), type->building.freeUnit, centre);
     }
@@ -220,7 +221,9 @@ static void applySell(World* world, const Command* command) {
         }
         creditPlayer(world, command->player, refund);
         creditPlayer(world, command->player, world->factories[index].paid);
-        entityAtIndex(world, (uint32_t)index)->dying = true;
+        EntityRecord* record = entityAtIndex(world, (uint32_t)index);
+        record->dying = true;
+        record->sold = true;
     }
     summarizePlayers(world);
 }

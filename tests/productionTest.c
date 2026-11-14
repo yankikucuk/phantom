@@ -489,6 +489,69 @@ static void testPowerDependentBuildings(void) {
     free(snapshot);
 }
 
+/* Returns the first event of the kind in the last tick, or NULL. */
+static const WorldEvent* findEvent(const World* world, WorldEventKind kind) {
+    for (uint32_t number = 0; number < world->eventCount; number++) {
+        if (world->events[number].kind == kind) {
+            return &world->events[number];
+        }
+    }
+    return NULL;
+}
+
+/*
+ * Placing a building records that it is finished, and selling or killing
+ * an entity records its removal, which tells a sale apart. Units that a
+ * mission creates near one cell take different free cells, and a command
+ * applied outside a tick passes the same checks as any other.
+ */
+static void testEventsAndDirectActions(void) {
+    Base base;
+    createBase(&base, true);
+    World* world = &base.world;
+    give(world, orderFor(COMMAND_PRODUCE, base.yard, TEST_PLANT));
+    tickTimes(world, 10);
+    Command place = orderFor(COMMAND_PLACE, base.yard, TEST_PLANT);
+    place.targetPosition = testPosition(5, 9);
+    give(world, place);
+    const WorldEvent* finished = findEvent(world, WORLD_EVENT_BUILDING_FINISHED);
+    CHECK(finished != NULL && finished->entityType == TEST_PLANT && finished->owner == 0);
+    tickTimes(world, 1);
+    CHECK(world->eventCount == 0);
+
+    give(world, orderFor(COMMAND_SELL, base.plant, 0));
+    const WorldEvent* sold = findEvent(world, WORLD_EVENT_REMOVED);
+    CHECK(sold != NULL && sold->sold && handleEquals(sold->entity, base.plant));
+
+    Handle first = worldSpawnNear(world, TEST_DUMMY, 1, 20, 20, 0);
+    Handle second = worldSpawnNear(world, TEST_DUMMY, 1, 20, 20, 0);
+    CHECK(!handleIsNone(first) && !handleIsNone(second));
+    WorldPosition firstPlace = world->positions[handleIndex(first)];
+    WorldPosition secondPlace = world->positions[handleIndex(second)];
+    CHECK(firstPlace.x == testCellCentre(20, 20).x && firstPlace.y == testCellCentre(20, 20).y);
+    CHECK(firstPlace.x != secondPlace.x || firstPlace.y != secondPlace.y);
+    CHECK(handleIsNone(worldSpawnNear(world, TEST_PLANT, 1, 20, 20, 0)));
+    /* Rock is no place for a unit, so the nearest open cell is taken instead. */
+    Handle beside = worldSpawnNear(world, TEST_DUMMY, 1, 27, 3, 0);
+    CHECK(fixedFloor(world->positions[handleIndex(beside)].x) != 27 ||
+          fixedFloor(world->positions[handleIndex(beside)].y) != 3);
+
+    Command move = orderFor(COMMAND_MOVE, first, 0);
+    move.player = 1;
+    move.targetPosition = testCellCentre(24, 24);
+    CHECK(worldApplyCommand(world, &move));
+    CHECK(world->movements[handleIndex(first)].goal.x == testCellCentre(24, 24).x);
+    move.player = 0;
+    CHECK(!worldApplyCommand(world, &move));
+
+    world->pendingDamage[handleIndex(second)] = 1000 * FIXED_ONE;
+    tickTimes(world, 1);
+    const WorldEvent* killed = findEvent(world, WORLD_EVENT_REMOVED);
+    CHECK(killed != NULL && !killed->sold && killed->entityType == TEST_DUMMY);
+    CHECK(killed->owner == 1 && handleEquals(killed->entity, second));
+    worldDestroy(world);
+}
+
 int main(void) {
     testStagedCostAndRefund();
     testProductionWaitsForMoney();
@@ -502,5 +565,6 @@ int main(void) {
     testCommandValidation();
     testPrimaryFactory();
     testPowerDependentBuildings();
+    testEventsAndDirectActions();
     return EXIT_SUCCESS;
 }

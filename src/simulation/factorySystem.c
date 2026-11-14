@@ -72,8 +72,7 @@ void creditPlayer(World* world, uint8_t player, const uint32_t* amounts) {
     }
 }
 
-/* Tells whether a unit of the radius could stand in the cell without touching any other unit. */
-static bool cellIsFree(const World* world, uint32_t cell, Fixed radius) {
+bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius) {
     WorldPosition centre = cellCentre(&world->grid, cell, 0);
     Fixed reach = radius + FIXED_ONE;
     NeighbourWalk walk = beginNeighbourWalk(world, centre, reach);
@@ -115,7 +114,7 @@ static uint32_t exitCell(const World* world, Footprint footprint, const EntityDe
             uint32_t cell = gridCell(&world->grid, x, y);
             if (cell == GRID_OUTSIDE ||
                 gridCost(&world->grid, unit->movement.movementClass, cell) == 0 ||
-                !cellIsFree(world, cell, unit->radius)) {
+                !cellIsFreeOfUnits(world, cell, unit->radius)) {
                 continue;
             }
             int64_t distance = squaredDistance(target, cellCentre(&world->grid, cell, 0));
@@ -139,6 +138,49 @@ int32_t spawnBeside(World* world, uint32_t building, uint16_t unitType, WorldPos
     Angle facing = angleOfVector(place.x - position.x, place.y - position.y);
     Handle spawned = worldSpawn(world, unitType, world->owners[building], place, facing);
     return handleIsNone(spawned) ? -1 : (int32_t)handleIndex(spawned);
+}
+
+/* Tells whether a unit of the type could appear in the cell (x, y). */
+static bool canSpawnAt(const World* world, const EntityDefinition* unit, int32_t x, int32_t y) {
+    uint32_t cell = gridCell(&world->grid, x, y);
+    return cell != GRID_OUTSIDE &&
+           gridCost(&world->grid, unit->movement.movementClass, cell) != 0 &&
+           cellIsFreeOfUnits(world, cell, unit->radius);
+}
+
+/* Finds the first cell of the ring around (x, y) where the unit could appear, or GRID_OUTSIDE. */
+static uint32_t freeCellOfRing(const World* world, const EntityDefinition* unit, int32_t x,
+                               int32_t y, int32_t ring) {
+    for (int32_t row = y - ring; row <= y + ring; row++) {
+        for (int32_t column = x - ring; column <= x + ring; column++) {
+            bool onRing =
+                row == y - ring || row == y + ring || column == x - ring || column == x + ring;
+            if (onRing && canSpawnAt(world, unit, column, row)) {
+                return gridCell(&world->grid, column, row);
+            }
+        }
+    }
+    return GRID_OUTSIDE;
+}
+
+Handle worldSpawnNear(World* world, uint16_t entityType, uint8_t owner, int32_t x, int32_t y,
+                      Angle facing) {
+    if (entityType >= world->definitions.entityTypeCount) {
+        return HANDLE_NONE;
+    }
+    const EntityDefinition* unit = &world->definitions.entityTypes[entityType];
+    if (!(unit->components & COMPONENT_MOVEMENT)) {
+        return HANDLE_NONE;
+    }
+    /* Units spawned since the last tick must count as well, so the neighbours are fresh. */
+    rebuildNeighbours(world);
+    for (int32_t ring = 0; ring <= WORLD_SPAWN_RINGS; ring++) {
+        uint32_t cell = freeCellOfRing(world, unit, x, y, ring);
+        if (cell != GRID_OUTSIDE) {
+            return worldSpawn(world, entityType, owner, cellCentre(&world->grid, cell, 0), facing);
+        }
+    }
+    return HANDLE_NONE;
 }
 
 void factoryRemoveOrder(Factory* factory, uint32_t position) {

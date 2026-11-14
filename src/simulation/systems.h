@@ -42,8 +42,24 @@ void harvestResources(World* world);
  */
 void runFactories(World* world);
 
-/* Removes the entities marked as dying, which happens only at the end of a tick. */
+/*
+ * Removes the entities marked as dying, which happens only at the end of a
+ * tick, and records an event for each of them.
+ */
 void removeDeadEntities(World* world);
+
+/* Records an event of the kind about the entity in the slot, or counts it as lost when full. */
+void recordEvent(World* world, WorldEventKind kind, uint32_t index);
+
+/*
+ * Checks one command for its player, type, flags, target and entities, and
+ * applies it when it passes. It returns false when the command was ignored
+ * as a whole. The players must have been summarised first.
+ */
+bool checkAndApplyCommand(World* world, const Command* command);
+
+/* Tells whether a unit of the radius could stand in the cell without touching any other unit. */
+bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius);
 
 /*
  * A footprint is a rectangle of cells given by its first cell and its size.

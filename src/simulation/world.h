@@ -39,6 +39,10 @@ enum {
     WORLD_MAX_RESOURCE_CELLS = 16384,
     /* Production advances by this many steps per tick at full speed. */
     WORLD_PROGRESS_PER_TICK = 1024,
+    /* A tick records at most this many events, and later ones are only counted. */
+    WORLD_MAX_EVENTS = 4096,
+    /* A unit that a mission creates appears at most this many rings of cells from its place. */
+    WORLD_SPAWN_RINGS = 8,
 };
 
 /* These are the states of a moving entity. */
@@ -164,11 +168,36 @@ typedef struct ResourceFields {
     uint16_t* amounts;
 } ResourceFields;
 
-/* The pool keeps this record for each entity: its components and whether it dies. */
+/*
+ * The pool keeps this record for each entity: its components, whether it
+ * dies, and whether its death is a sale, which only the events report.
+ */
 typedef struct EntityRecord {
     uint32_t components;
     bool dying;
+    bool sold;
 } EntityRecord;
+
+/* The kinds of things that happen in a tick and that a mission can react to. */
+typedef enum WorldEventKind {
+    /* An entity was removed from the world, because it died or was sold. */
+    WORLD_EVENT_REMOVED = 1,
+    /* A building was placed on the map, which finishes it. */
+    WORLD_EVENT_BUILDING_FINISHED = 2,
+} WorldEventKind;
+
+/*
+ * One event of a tick, with the entity as it was at that moment. The
+ * handle of a removed entity is already stale when the event is read.
+ */
+typedef struct WorldEvent {
+    uint8_t kind;
+    bool sold;
+    Handle entity;
+    uint16_t entityType;
+    uint8_t owner;
+    WorldPosition position;
+} WorldEvent;
 
 /* The part of an entity that a renderer may see. */
 typedef struct EntityView {
@@ -276,6 +305,13 @@ typedef struct World {
     /* Only the command system reads the commands of the running tick. */
     const Command* tickCommands;
     uint32_t tickCommandCount;
+    /*
+     * The events of the last tick in the order in which they happened. A
+     * tick that has more than WORLD_MAX_EVENTS counts the rest as lost.
+     */
+    WorldEvent* events;
+    uint32_t eventCount;
+    uint32_t lostEventCount;
 } World;
 
 /*
@@ -316,11 +352,32 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
                   Angle facing);
 
 /*
+ * Adds a unit of the given type for a player in the free cell nearest to
+ * the cell (x, y), within WORLD_SPAWN_RINGS rings of cells around it, that
+ * its movement class can enter. The rings are searched from the inside
+ * out, and each ring row by row from the south-west, so the choice is the
+ * same on every machine. It returns the new unit's handle, or HANDLE_NONE
+ * when the type cannot move, no cell is free or the world is full.
+ */
+Handle worldSpawnNear(World* world, uint16_t entityType, uint8_t owner, int32_t x, int32_t y,
+                      Angle facing);
+
+/*
  * Advances the world by one tick. The commands must be in the order of
  * application, and invalid commands are ignored, as described in
- * inputAndCommands.md.
+ * inputAndCommands.md. The tick starts by forgetting the events of the
+ * previous one.
  */
 void worldTick(World* world, const Command* commands, uint32_t commandCount);
+
+/*
+ * Checks a command and applies it at once, outside a tick, as the actions
+ * of a mission script do; luaScripting.md lets missions act inside the
+ * simulation. The checks are the same as for the commands of a tick, and
+ * the command's tick and sequence number are ignored. It returns false when
+ * the command was ignored as a whole.
+ */
+bool worldApplyCommand(World* world, const Command* command);
 
 /* Returns the record of a live entity, or NULL when the handle is stale. */
 EntityRecord* worldEntity(const World* world, Handle entity);

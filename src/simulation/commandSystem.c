@@ -232,14 +232,24 @@ static void applyCommand(World* world, const Command* command) {
     }
 }
 
+bool checkAndApplyCommand(World* world, const Command* command) {
+    if (!isWellFormed(world, command) || !playerOwnsEntities(world, command) ||
+        !hasTarget(world, command)) {
+        return false;
+    }
+    applyCommand(world, command);
+    return true;
+}
+
 void applyCommands(World* world) {
     /* The commands check prerequisites against the buildings that stand now. */
     summarizePlayers(world);
     for (uint32_t number = 0; number < world->tickCommandCount; number++) {
-        const Command* command = &world->tickCommands[number];
-        if (isWellFormed(world, command) && playerOwnsEntities(world, command) &&
-            hasTarget(world, command)) {
-            applyCommand(world, command);
-        }
+        checkAndApplyCommand(world, &world->tickCommands[number]);
     }
+}
+
+bool worldApplyCommand(World* world, const Command* command) {
+    summarizePlayers(world);
+    return checkAndApplyCommand(world, command);
 }

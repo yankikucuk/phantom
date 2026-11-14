@@ -35,7 +35,7 @@ static size_t bytesPerEntity(void) {
            sizeof(WorldPosition) + 2 * sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
            sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Harvester) + sizeof(Factory) +
            sizeof(Repair) + sizeof(Fixed) + sizeof(WorldPosition) + sizeof(Handle) +
-           sizeof(int32_t);
+           sizeof(int32_t) + sizeof(WorldEvent);
 }
 
 /* Returns the bytes of the list of resource fields, which has a fixed capacity. */
@@ -76,11 +76,13 @@ static bool createEntityArrays(World* world) {
     world->pushes = ENTITY_ARRAY(world, WorldPosition);
     world->routeRequests = ENTITY_ARRAY(world, Handle);
     world->neighbours.next = ENTITY_ARRAY(world, int32_t);
-    return world->positions != NULL && world->facings != NULL && world->turretFacings != NULL &&
-           world->owners != NULL && world->entityTypes != NULL && world->healths != NULL &&
-           world->movements != NULL && world->weapons != NULL && world->harvesters != NULL &&
-           world->factories != NULL && world->repairs != NULL && world->pendingDamage != NULL &&
-           world->pushes != NULL && world->routeRequests != NULL && world->neighbours.next != NULL;
+    world->events = ENTITY_ARRAY(world, WorldEvent);
+    return world->events != NULL && world->positions != NULL && world->facings != NULL &&
+           world->turretFacings != NULL && world->owners != NULL && world->entityTypes != NULL &&
+           world->healths != NULL && world->movements != NULL && world->weapons != NULL &&
+           world->harvesters != NULL && world->factories != NULL && world->repairs != NULL &&
+           world->pendingDamage != NULL && world->pushes != NULL && world->routeRequests != NULL &&
+           world->neighbours.next != NULL;
 }
 
 static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
@@ -256,12 +258,29 @@ int32_t livingIndex(const World* world, Handle entity) {
     return (int32_t)handleIndex(entity);
 }
 
+void recordEvent(World* world, WorldEventKind kind, uint32_t index) {
+    if (world->eventCount == WORLD_MAX_EVENTS) {
+        world->lostEventCount++;
+        return;
+    }
+    const EntityRecord* record = entityAtIndex(world, index);
+    world->events[world->eventCount++] = (WorldEvent){
+        .kind = (uint8_t)kind,
+        .sold = record != NULL && record->sold,
+        .entity = poolHandleAt(&world->entities, index),
+        .entityType = world->entityTypes[index],
+        .owner = world->owners[index],
+        .position = world->positions[index],
+    };
+}
+
 void removeDeadEntities(World* world) {
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         EntityRecord* record = entityAtIndex(world, index);
         if (record == NULL || !record->dying) {
             continue;
         }
+        recordEvent(world, WORLD_EVENT_REMOVED, index);
         const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
         if (type->components & COMPONENT_BUILDING) {
             Footprint footprint = footprintOf(type, world->positions[index]);
@@ -279,6 +298,8 @@ void removeDeadEntities(World* world) {
 
 void worldTick(World* world, const Command* commands, uint32_t commandCount) {
     world->tick++;
+    world->eventCount = 0;
+    world->lostEventCount = 0;
     world->tickCommands = commands;
     world->tickCommandCount = commandCount;
     for (size_t index = 0; index < sizeof SYSTEMS / sizeof SYSTEMS[0]; index++) {
