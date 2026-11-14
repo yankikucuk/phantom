@@ -99,6 +99,15 @@ static ScreenPoint screenPosition(const Camera* camera, const EntityView* entity
                           fixedToFloat(entity->position.y), fixedToFloat(entity->position.z));
 }
 
+/* Picks the ground under a screen point, on the map's heights when the view has a map. */
+static bool pickGround(const Camera* camera, const InterfaceView* view, ScreenPoint point, float* x,
+                       float* y) {
+    if (view->map == NULL) {
+        return cameraPickGround(camera, point, x, y);
+    }
+    return cameraPickTerrain(camera, point, renderGroundHeight, view->map, x, y);
+}
+
 /*
  * Tells whether a screen point lies on the entity as it is drawn. A
  * building is hit when the ground under the point lies in its footprint,
@@ -110,7 +119,7 @@ static bool isUnderPoint(const Camera* camera, const InterfaceView* view, const 
     if (type->components & COMPONENT_BUILDING) {
         float x = 0.0F;
         float y = 0.0F;
-        cameraPickGround(camera, point, &x, &y);
+        pickGround(camera, view, point, &x, &y);
         return fabsf(x - fixedToFloat(entity->position.x)) <= (float)type->building.width / 2.0F &&
                fabsf(y - fixedToFloat(entity->position.y)) <= (float)type->building.height / 2.0F;
     }
@@ -328,7 +337,7 @@ static void giveOrder(Interface* interface, const Camera* camera, const Interfac
     }
     float x = 0.0F;
     float y = 0.0F;
-    if (cameraPickGround(camera, point, &x, &y)) {
+    if (pickGround(camera, view, point, &x, &y)) {
         orderToGround(interface, view, x, y);
         answerWith(interface, view, INTERFACE_CUE_MOVE);
     }
@@ -420,7 +429,7 @@ static void place(Interface* interface, const PlatformInput* input, const Camera
     float x = 0.0F;
     float y = 0.0F;
     if (!overMap ||
-        !cameraPickGround(camera, (ScreenPoint){input->mouseX, input->mouseY}, &x, &y)) {
+        !pickGround(camera, view, (ScreenPoint){input->mouseX, input->mouseY}, &x, &y)) {
         return;
     }
     const EntityDefinition* type = &view->definitions->entityTypes[interface->placingType];

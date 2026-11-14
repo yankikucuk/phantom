@@ -129,6 +129,28 @@ static void testZoom(ViewProjection projection) {
     CHECK(near(secondAfter.y - firstAfter.y, 2.0F * (second.y - first.y)));
 }
 
+/* A ridge along x that rises a unit for every two cells east, up to eight units. */
+static float ridgeHeight(const void* ground, float x, float y) {
+    (void)ground;
+    (void)y;
+    return fminf(x / 2.0F, 8.0F);
+}
+
+/* A point drawn on a slope is picked back near where it lies, not where flat ground would put it.
+ */
+static void testPickingOnTerrain(ViewProjection projection) {
+    Camera camera = makeCamera(projection);
+    for (int index = 0; index < 20; index++) {
+        float x = 3.0F + 2.0F * (float)index;
+        float y = 6.0F + (float)index;
+        ScreenPoint drawn = cameraToScreen(&camera, x, y, ridgeHeight(NULL, x, y));
+        float pickedX = 0.0F;
+        float pickedY = 0.0F;
+        CHECK(cameraPickTerrain(&camera, drawn, ridgeHeight, NULL, &pickedX, &pickedY));
+        CHECK(fabsf(pickedX - x) < 0.05F && fabsf(pickedY - y) < 0.05F);
+    }
+}
+
 int main(void) {
     ViewProjection views[] = {VIEW_FRONT, VIEW_ISOMETRIC};
     for (int index = 0; index < 2; index++) {
@@ -137,6 +159,7 @@ int main(void) {
         testScrolling(views[index]);
         testMatrixAgrees(views[index]);
         testZoom(views[index]);
+        testPickingOnTerrain(views[index]);
     }
     testFrontViewShowsSquares();
     testIsometricViewShowsDiamonds();

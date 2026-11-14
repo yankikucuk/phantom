@@ -121,6 +121,23 @@ bool cameraPickGround(const Camera* camera, ScreenPoint point, float* x, float* 
     return *x >= 0.0F && *y >= 0.0F && *x < camera->mapWidth && *y < camera->mapHeight;
 }
 
+bool cameraPickTerrain(const Camera* camera, ScreenPoint point, CameraGroundHeight height,
+                       const void* ground, float* x, float* y) {
+    const int steps = 8;
+    bool inside = cameraPickGround(camera, point, x, y);
+    for (int step = 0; step < steps; step++) {
+        /* A point at height z appears higher by z times the lift, so the flat pick looks lower. */
+        float lift = height(ground, *x, *y) * camera->pixelsPerHeight;
+        float nextX = 0.0F;
+        float nextY = 0.0F;
+        inside = cameraPickGround(camera, (ScreenPoint){point.x, point.y + lift}, &nextX, &nextY);
+        /* Halfway steps keep the search from swinging across a steep slope. */
+        *x = (*x + nextX) / 2.0F;
+        *y = (*y + nextY) / 2.0F;
+    }
+    return inside && *x >= 0.0F && *y >= 0.0F && *x < camera->mapWidth && *y < camera->mapHeight;
+}
+
 void cameraWorldToClip(const Camera* camera, float matrix[16]) {
     /*
      * Clip space runs from -1 to 1, right and up, so a screen position s

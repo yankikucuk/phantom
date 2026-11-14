@@ -107,6 +107,16 @@ bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
                                   const uint8_t* weights, GraphicsCellRegion cells);
 
 /*
+ * Uploads the heights of the corners of a region of cells again, after the
+ * map editor raised or lowered them. The heights hold only the region's
+ * corners, (width + 1) * (height + 1) of them, row by row from its southern
+ * edge. It returns false when the region lies outside the map or the
+ * upload fails.
+ */
+bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const float* heights, GraphicsCellRegion cells);
+
+/*
  * One corner of a quad in the sprite batch. The position is in window
  * coordinates and the texture coordinate in the atlas. The tint multiplies
  * the colour and carries the alpha, and the owner colour replaces the

@@ -1,6 +1,6 @@
 /*
  * Draws a map open in the editor offscreen, as phantomEdit shows it. After
- * painting, the renderer refreshed by the changed region alone must draw
+ * painting and raising a hill, the renderer refreshed by the changed region alone must draw
  * exactly the frame that a renderer made afresh from the painted map
  * draws, the painted place must look different from before, and the
  * units of the map's description must appear through the editor's
@@ -83,6 +83,7 @@ int main(void) {
     editorBeginStroke(&document);
     editorPaintMaterial(&document, 2, 20.0F, 20.0F, 4.0F, 1.0F);
     editorPaintResource(&document, 0, 800, 30.0F, 30.0F, 2.0F);
+    editorRaiseHeights(&document, 10.0F, 30.0F, 5.0F, 3.0F);
     editorEndStroke(&document);
     uint16_t tank = (uint16_t)definitionsFindEntityType(definitions, "tank");
     CHECK(editorPlaceUnit(&document, 0, tank, 8.5F, 8.5F, 0));

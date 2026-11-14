@@ -26,6 +26,8 @@ typedef enum EditorTool {
     /* Paints terrain classes alone, without changing how the ground looks. */
     EDITOR_TOOL_CLASS,
     EDITOR_TOOL_RESOURCE,
+    /* Raises, lowers, smooths or flattens the ground. */
+    EDITOR_TOOL_HEIGHT,
     /* Places a unit or building with a left click, and removes the nearest with a right click. */
     EDITOR_TOOL_UNIT,
     /* Draws the rectangle of the named area by dragging. */
@@ -46,6 +48,15 @@ typedef enum EditorCommand {
     EDITOR_COMMAND_REDO,
 } EditorCommand;
 
+typedef enum EditorHeightMode {
+    EDITOR_HEIGHT_RAISE,
+    EDITOR_HEIGHT_LOWER,
+    EDITOR_HEIGHT_SMOOTH,
+    /* Brings the ground to the height where the stroke began. */
+    EDITOR_HEIGHT_FLATTEN,
+    EDITOR_HEIGHT_MODE_COUNT,
+} EditorHeightMode;
+
 typedef struct EditorTools {
     EditorTool tool;
     uint32_t material;
@@ -55,6 +66,7 @@ typedef struct EditorTools {
     float strength;
     float amount;
     bool erasing;
+    EditorHeightMode heightMode;
     uint8_t player;
     uint16_t entityType;
     float facingDegrees;

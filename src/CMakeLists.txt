@@ -202,6 +202,7 @@ target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio
 add_library(phantomEditor STATIC
     editor/editorBrush.c
     editor/editorDocument.c
+    editor/editorHeights.c
     editor/editorHistory.c)
 target_link_libraries(phantomEditor PUBLIC phantomData PRIVATE phantomWarnings)
 if(UNIX AND NOT APPLE)

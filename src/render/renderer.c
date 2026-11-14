@@ -1,5 +1,7 @@
 #include "render/renderer.h"
 
+#include "simulation/terrainHeight.h"
+
 #include "data/terrainWeights.h"
 #include "platform/graphics.h"
 #include "render/atlas.h"
@@ -89,6 +91,8 @@ typedef struct DrawnEntity {
 
 struct Renderer {
     Platform* platform;
+    /* The map of the frame being drawn, whose heights the marks on the ground follow. */
+    const GameMap* ground;
     SpriteSheet sheet;
     /* The sprite of every entity type in the sheet, or -1 for the placeholder. */
     int32_t spriteOfType[DEFINITIONS_MAX_ENTITY_TYPES];
@@ -310,7 +314,31 @@ void rendererDestroy(Renderer* renderer) {
     free(renderer);
 }
 
+/* Uploads the corner heights of a region of cells, converted to the floats of the mesh. */
+static bool refreshHeights(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
+    size_t columns = (size_t)cells.width + 1;
+    size_t rows = (size_t)cells.height + 1;
+    float* heights = malloc(sizeof(float) * columns * rows);
+    if (heights == NULL) {
+        return false;
+    }
+    for (size_t row = 0; row < rows; row++) {
+        const Fixed* source =
+            map->cornerHeights + (cells.bottom + row) * ((size_t)map->width + 1) + cells.left;
+        for (size_t column = 0; column < columns; column++) {
+            heights[row * columns + column] = fixedToFloat(source[column]);
+        }
+    }
+    bool refreshed =
+        graphicsUpdateTerrainHeights(renderer->platform, renderer->terrain, heights, cells);
+    free(heights);
+    return refreshed;
+}
+
 bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
+    if (!refreshHeights(renderer, map, cells)) {
+        return false;
+    }
     free(renderer->fieldCells);
     free(renderer->fieldTypes);
     free(renderer->fieldStarts);
@@ -346,13 +374,28 @@ static const EntityView* findPrevious(const WorldSnapshot* previous, uint32_t* c
     return NULL;
 }
 
+float renderGroundHeight(const void* map, float x, float y) {
+    const GameMap* ground = map;
+    Fixed height =
+        terrainHeightAt(ground->cornerHeights, ground->width, ground->height,
+                        (Fixed)lroundf(x * (float)FIXED_ONE), (Fixed)lroundf(y * (float)FIXED_ONE));
+    return fixedToFloat(height);
+}
+
+/* Returns where a point on the ground of the frame's map appears on the screen. */
+static ScreenPoint groundPoint(const Renderer* renderer, const Camera* camera, float x, float y) {
+    float z = renderer->ground != NULL ? renderGroundHeight(renderer->ground, x, y) : 0.0F;
+    return cameraToScreen(camera, x, y, z);
+}
+
 /* Projects the corners of a rectangle on the ground, given by its centre and two half axes. */
-static void projectRectangle(const Camera* camera, float x, float y, float alongX, float alongY,
-                             float acrossX, float acrossY, ScreenPoint corners[4]) {
-    corners[0] = cameraToScreen(camera, x + alongX + acrossX, y + alongY + acrossY, 0.0F);
-    corners[1] = cameraToScreen(camera, x + alongX - acrossX, y + alongY - acrossY, 0.0F);
-    corners[2] = cameraToScreen(camera, x - alongX - acrossX, y - alongY - acrossY, 0.0F);
-    corners[3] = cameraToScreen(camera, x - alongX + acrossX, y - alongY + acrossY, 0.0F);
+static void projectRectangle(const Renderer* renderer, const Camera* camera, float x, float y,
+                             float alongX, float alongY, float acrossX, float acrossY,
+                             ScreenPoint corners[4]) {
+    corners[0] = groundPoint(renderer, camera, x + alongX + acrossX, y + alongY + acrossY);
+    corners[1] = groundPoint(renderer, camera, x + alongX - acrossX, y + alongY - acrossY);
+    corners[2] = groundPoint(renderer, camera, x - alongX - acrossX, y - alongY - acrossY);
+    corners[3] = groundPoint(renderer, camera, x - alongX + acrossX, y - alongY + acrossY);
 }
 
 /* Returns the anchor of an entity's sprite: its position, on a whole pixel of the drawable. */
@@ -387,8 +430,9 @@ static void encloseEntity(const Renderer* renderer, const Camera* camera, DrawnE
     }
     if (entity->type->components & COMPONENT_BUILDING) {
         ScreenPoint corners[4];
-        projectRectangle(camera, entity->x, entity->y, (float)entity->type->building.width / 2.0F,
-                         0.0F, 0.0F, (float)entity->type->building.height / 2.0F, corners);
+        projectRectangle(renderer, camera, entity->x, entity->y,
+                         (float)entity->type->building.width / 2.0F, 0.0F, 0.0F,
+                         (float)entity->type->building.height / 2.0F, corners);
         entity->left = entity->right = corners[0].x;
         entity->top = entity->bottom = corners[0].y;
         for (int corner = 1; corner < 4; corner++) {
@@ -475,13 +519,14 @@ static void drawBuilding(Renderer* renderer, const Camera* camera, const DrawnEn
     float halfHeight = (float)entity->type->building.height / 2.0F;
     float edge = 2.0F / camera->pixelsPerCell;
     ScreenPoint corners[4];
-    projectRectangle(camera, entity->x, entity->y, halfWidth, 0.0F, 0.0F, halfHeight, corners);
+    projectRectangle(renderer, camera, entity->x, entity->y, halfWidth, 0.0F, 0.0F, halfHeight,
+                     corners);
     spriteBatchAddQuad(&renderer->batch, corners, atlas->plain, OUTLINE, WHITE);
-    projectRectangle(camera, entity->x, entity->y, halfWidth - edge, 0.0F, 0.0F, halfHeight - edge,
-                     corners);
+    projectRectangle(renderer, camera, entity->x, entity->y, halfWidth - edge, 0.0F, 0.0F,
+                     halfHeight - edge, corners);
     spriteBatchAddQuad(&renderer->batch, corners, atlas->owned, DARKER, owner);
-    projectRectangle(camera, entity->x, entity->y, halfWidth / 2.0F, 0.0F, 0.0F, halfHeight / 2.0F,
-                     corners);
+    projectRectangle(renderer, camera, entity->x, entity->y, halfWidth / 2.0F, 0.0F, 0.0F,
+                     halfHeight / 2.0F, corners);
     spriteBatchAddQuad(&renderer->batch, corners, atlas->owned, WHITE, owner);
 }
 
@@ -494,7 +539,7 @@ static void drawInfantry(Renderer* renderer, const Camera* camera, const DrawnEn
     /* The facing is a direction on the ground, so the mark follows its projection. */
     ScreenPoint ahead = cameraToScreen(camera, entity->x + cosf(entity->facing),
                                        entity->y + sinf(entity->facing), 0.0F);
-    ScreenPoint ground = cameraToScreen(camera, entity->x, entity->y, 0.0F);
+    ScreenPoint ground = groundPoint(renderer, camera, entity->x, entity->y);
     float directionX = ahead.x - ground.x;
     float directionY = ahead.y - ground.y;
     float length = sqrtf(directionX * directionX + directionY * directionY);
@@ -516,19 +561,19 @@ static void drawVehicle(Renderer* renderer, const Camera* camera, const DrawnEnt
     float width = radius * 0.8F;
     float edge = 1.5F / camera->pixelsPerCell;
     ScreenPoint corners[4];
-    projectRectangle(camera, entity->x, entity->y, forwardX * (length + edge),
+    projectRectangle(renderer, camera, entity->x, entity->y, forwardX * (length + edge),
                      forwardY * (length + edge), -forwardY * (width + edge),
                      forwardX * (width + edge), corners);
     spriteBatchAddQuad(&renderer->batch, corners, atlas->plain, OUTLINE, WHITE);
-    projectRectangle(camera, entity->x, entity->y, forwardX * length, forwardY * length,
+    projectRectangle(renderer, camera, entity->x, entity->y, forwardX * length, forwardY * length,
                      -forwardY * width, forwardX * width, corners);
     spriteBatchAddQuad(&renderer->batch, corners, atlas->owned, WHITE, owner);
     float nose = length + 4.0F / camera->pixelsPerCell;
     float wing = width * 0.7F;
     ScreenPoint wedge[4] = {
-        cameraToScreen(camera, entity->x + forwardX * nose, entity->y + forwardY * nose, 0.0F),
-        cameraToScreen(camera, entity->x - forwardY * wing, entity->y + forwardX * wing, 0.0F),
-        cameraToScreen(camera, entity->x + forwardY * wing, entity->y - forwardX * wing, 0.0F),
+        groundPoint(renderer, camera, entity->x + forwardX * nose, entity->y + forwardY * nose),
+        groundPoint(renderer, camera, entity->x - forwardY * wing, entity->y + forwardX * wing),
+        groundPoint(renderer, camera, entity->x + forwardY * wing, entity->y - forwardX * wing),
     };
     wedge[3] = wedge[2];
     spriteBatchAddQuad(&renderer->batch, wedge, atlas->plain, FACING_MARK, WHITE);
@@ -783,10 +828,10 @@ static void drawPlacement(Renderer* renderer, const Camera* camera,
             float x = (float)(placement->x + (int32_t)column);
             float y = (float)(placement->y + (int32_t)row);
             ScreenPoint corners[4] = {
-                cameraToScreen(camera, x + inset, y + 1.0F - inset, 0.0F),
-                cameraToScreen(camera, x + 1.0F - inset, y + 1.0F - inset, 0.0F),
-                cameraToScreen(camera, x + 1.0F - inset, y + inset, 0.0F),
-                cameraToScreen(camera, x + inset, y + inset, 0.0F),
+                groundPoint(renderer, camera, x + inset, y + 1.0F - inset),
+                groundPoint(renderer, camera, x + 1.0F - inset, y + 1.0F - inset),
+                groundPoint(renderer, camera, x + 1.0F - inset, y + inset),
+                groundPoint(renderer, camera, x + inset, y + inset),
             };
             spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain,
                                fits ? PLACEMENT_FITS : PLACEMENT_BLOCKED, WHITE);
@@ -845,10 +890,10 @@ static void drawClasses(Renderer* renderer, const Camera* camera, const RenderSc
         for (uint32_t x = left; x <= right; x++) {
             uint8_t terrainClass = map->terrain[(size_t)y * map->width + x];
             ScreenPoint corners[4] = {
-                cameraToScreen(camera, (float)x, (float)y + 1.0F, 0.0F),
-                cameraToScreen(camera, (float)x + 1.0F, (float)y + 1.0F, 0.0F),
-                cameraToScreen(camera, (float)x + 1.0F, (float)y, 0.0F),
-                cameraToScreen(camera, (float)x, (float)y, 0.0F),
+                groundPoint(renderer, camera, (float)x, (float)y + 1.0F),
+                groundPoint(renderer, camera, (float)x + 1.0F, (float)y + 1.0F),
+                groundPoint(renderer, camera, (float)x + 1.0F, (float)y),
+                groundPoint(renderer, camera, (float)x, (float)y),
             };
             spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain,
                                CLASS_TINTS[terrainClass % tintCount], WHITE);
@@ -860,8 +905,8 @@ static void drawClasses(Renderer* renderer, const Camera* camera, const RenderSc
 static void addGroundLine(Renderer* renderer, const Camera* camera, float fromX, float fromY,
                           float toX, float toY, Color color) {
     const float halfWidth = 1.0F;
-    ScreenPoint from = cameraToScreen(camera, fromX, fromY, 0.0F);
-    ScreenPoint to = cameraToScreen(camera, toX, toY, 0.0F);
+    ScreenPoint from = groundPoint(renderer, camera, fromX, fromY);
+    ScreenPoint to = groundPoint(renderer, camera, toX, toY);
     float alongX = to.x - from.x;
     float alongY = to.y - from.y;
     float length = sqrtf(alongX * alongX + alongY * alongY);
@@ -930,10 +975,10 @@ static Color shade(Color color, float factor, float whiten) {
 static void addGroundDiamond(Renderer* renderer, const Camera* camera, float x, float y, float size,
                              Color color) {
     ScreenPoint corners[4] = {
-        cameraToScreen(camera, x, y + size, 0.0F),
-        cameraToScreen(camera, x + size, y, 0.0F),
-        cameraToScreen(camera, x, y - size, 0.0F),
-        cameraToScreen(camera, x - size, y, 0.0F),
+        groundPoint(renderer, camera, x, y + size),
+        groundPoint(renderer, camera, x + size, y),
+        groundPoint(renderer, camera, x, y - size),
+        groundPoint(renderer, camera, x - size, y),
     };
     spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, color, WHITE);
 }
@@ -977,7 +1022,7 @@ static void drawFields(Renderer* renderer, const Camera* camera, const RenderSce
 static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOverlay* overlay) {
     AtlasRegion plain = renderer->atlas.plain;
     if (overlay->markerVisible) {
-        ScreenPoint centre = cameraToScreen(camera, overlay->markerX, overlay->markerY, 0.0F);
+        ScreenPoint centre = groundPoint(renderer, camera, overlay->markerX, overlay->markerY);
         float size = 10.0F * (1.0F - overlay->markerFade) + 3.0F;
         Color color = overlay->markerIsAttack ? ATTACK_MARKER : MOVE_MARKER;
         spriteBatchAddLine(&renderer->batch, (ScreenPoint){centre.x - size, centre.y - size},
@@ -1228,6 +1273,7 @@ static void chooseSpriteLevel(Renderer* renderer, const Camera* camera) {
 }
 
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    renderer->ground = scene->map;
     spriteBatchClear(&renderer->batch);
     chooseSpriteLevel(renderer, camera);
     prepareFonts(renderer, scene);

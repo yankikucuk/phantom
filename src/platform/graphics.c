@@ -35,6 +35,9 @@ struct GraphicsTerrain {
     uint32_t indexCount;
     SDL_GPUTexture* materials;
     SDL_GPUTexture* weights;
+    /* The corners along each edge of the mesh. */
+    Uint32 cornerColumns;
+    Uint32 cornerRows;
     /* The weight samples along each edge, and the layers of four materials. */
     Uint32 weightWidth;
     Uint32 weightHeight;
@@ -448,6 +451,8 @@ static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
                               const GraphicsTerrainInfo* info) {
     uint32_t columns = info->width + 1;
     uint32_t cornerCount = columns * (info->height + 1);
+    terrain->cornerColumns = columns;
+    terrain->cornerRows = info->height + 1;
     terrain->indexCount = info->width * info->height * INDICES_PER_QUAD;
     float* corners = malloc(sizeof(float) * 3 * cornerCount);
     uint32_t* indices = malloc(sizeof(uint32_t) * terrain->indexCount);
@@ -533,6 +538,55 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
         return NULL;
     }
     return terrain;
+}
+
+bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const float* heights, GraphicsCellRegion cells) {
+    Uint32 columns = cells.width + 1;
+    Uint32 rows = cells.height + 1;
+    if (cells.width == 0 || cells.height == 0 || cells.left + columns > terrain->cornerColumns ||
+        cells.bottom + rows > terrain->cornerRows) {
+        return false;
+    }
+    Uint32 rowBytes = columns * 3 * (Uint32)sizeof(float);
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = rowBytes * rows};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    float* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        /* The corners are written whole, with their places, as createTerrainMesh lays them out. */
+        for (Uint32 row = 0; row < rows; row++) {
+            for (Uint32 column = 0; column < columns; column++) {
+                float* corner = mapped + ((size_t)row * columns + column) * 3;
+                corner[0] = (float)(cells.left + column);
+                corner[1] = (float)(cells.bottom + row);
+                corner[2] = heights[(size_t)row * columns + column];
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        for (Uint32 row = 0; row < rows; row++) {
+            Uint32 firstCorner = (cells.bottom + row) * terrain->cornerColumns + cells.left;
+            SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer,
+                                                    .offset = row * rowBytes};
+            SDL_GPUBufferRegion destination = {.buffer = terrain->vertices,
+                                               .offset = firstCorner * 3 * (Uint32)sizeof(float),
+                                               .size = rowBytes};
+            SDL_UploadToGPUBuffer(pass, &source, &destination, false);
+        }
+        SDL_EndGPUCopyPass(pass);
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("updating the terrain heights");
+    }
+    return ready;
 }
 
 /* Packs the rows of a region of every weight layer one after another, for the transfer buffer. */

@@ -120,10 +120,37 @@ static TileArea areaOfTile(const GameMap* map, uint32_t tile) {
 }
 
 /* The bytes of a packed tile: classes, resource types and amounts, then the weight samples. */
+/*
+ * The corners a tile keeps: the south-western corner of each of its cells,
+ * and at the map's eastern and northern edges the last column and row as
+ * well, so every corner of the map belongs to exactly one tile, the tile
+ * of the cell editorHistoryTouchCorner names.
+ */
+static TileArea cornersOfTile(const GameMap* map, TileArea area) {
+    TileArea corners = area;
+    corners.width += area.left + area.width == map->width;
+    corners.height += area.bottom + area.height == map->height;
+    return corners;
+}
+
 static size_t tileBytes(const GameMap* map, TileArea area) {
     size_t cells = (size_t)area.width * area.height;
     size_t samples = cells * map->weightsPerCell * map->weightsPerCell;
-    return cells * 4 + samples * 4 * map->weightLayers;
+    TileArea corners = cornersOfTile(map, area);
+    size_t cornerBytes = (size_t)corners.width * corners.height * sizeof(Fixed);
+    return cells * 4 + samples * 4 * map->weightLayers + cornerBytes;
+}
+
+/* Copies the corner heights that a tile keeps, in the direction asked, from the cursor on. */
+static void copyCorners(GameMap* map, TileArea area, uint8_t* cursor, bool intoMap) {
+    TileArea corners = cornersOfTile(map, area);
+    size_t rowBytes = (size_t)corners.width * sizeof(Fixed);
+    for (uint32_t row = corners.bottom; row < corners.bottom + corners.height; row++) {
+        uint8_t* heights =
+            (uint8_t*)(map->cornerHeights + (size_t)row * (map->width + 1) + corners.left);
+        memcpy(intoMap ? heights : cursor, intoMap ? cursor : heights, rowBytes);
+        cursor += rowBytes;
+    }
 }
 
 /* Copies a tile's state between the map and a packed buffer, in the direction asked. */
@@ -152,6 +179,7 @@ static void copyTile(GameMap* map, TileArea area, uint8_t* packed, bool intoMap)
             cursor += rowBytes;
         }
     }
+    copyCorners(map, area, cursor, intoMap);
 }
 
 static uint8_t* packTile(GameMap* map, uint32_t tile) {
@@ -200,6 +228,12 @@ void editorHistoryTouchCell(EditorDocument* document, uint32_t x, uint32_t y) {
     }
     step->tiles[step->tileCount++] = (TileState){tile, before, NULL};
     history->touched[tile] = 1;
+}
+
+void editorHistoryTouchCorner(EditorDocument* document, uint32_t x, uint32_t y) {
+    const GameMap* map = &document->map;
+    editorHistoryTouchCell(document, x < map->width ? x : map->width - 1,
+                           y < map->height ? y : map->height - 1);
 }
 
 /* Forgets the oldest done steps while the history holds more than its limit. */
@@ -324,7 +358,9 @@ static void applyStep(EditorDocument* document, const HistoryStep* step, bool af
         if (packed != NULL) {
             TileArea area = areaOfTile(&document->map, state->tile);
             copyTile(&document->map, area, packed, true);
-            editorMarkChanged(document, area.left, area.bottom, area.left + area.width - 1,
+            /* The tile's corners also shape the cells to its west and south. */
+            editorMarkChanged(document, area.left > 0 ? area.left - 1 : 0,
+                              area.bottom > 0 ? area.bottom - 1 : 0, area.left + area.width - 1,
                               area.bottom + area.height - 1);
         }
     }

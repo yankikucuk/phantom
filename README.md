@@ -415,7 +415,7 @@ phantomEdit --convert foothold games/proving/maps/foothold.phx
 
 The tools paint materials of the terrain set (and with them the terrain
 classes they stand for), paint classes alone, fill or empty resource
-cells, place and remove units and buildings for a player, and draw the
+cells, raise, lower, smooth and flatten the ground, place and remove units and buildings for a player, and draw the
 named areas that missions find with `world.area(name)`. The Map tool
 renames the map, edits the players and sets the size of the next new map.
 The left button uses the tool, the arrows and the middle button move the

@@ -43,8 +43,18 @@ enum {
 };
 
 static const char* const TOOL_NAMES[EDITOR_TOOL_COUNT] = {
-    "Paint", "Class", "Resource", "Units", "Areas", "Map",
+    "Paint", "Class", "Resource", "Height", "Units", "Areas", "Map",
 };
+
+static const char* const HEIGHT_MODE_NAMES[EDITOR_HEIGHT_MODE_COUNT] = {
+    "Raise",
+    "Lower",
+    "Smooth",
+    "Flatten",
+};
+
+/* The tool buttons stand in rows of this many. */
+static const uint32_t TOOLS_PER_ROW = 4;
 
 /* The colours of players added in the editor, one after another. */
 static const uint8_t ADDED_COLOURS[][3] = {
@@ -126,12 +136,14 @@ static EditorCommand fileCommands(WidgetContext* widgets, Layout* layout) {
 }
 
 static void toolChoice(EditorTools* tools, WidgetContext* widgets, Layout* layout) {
-    for (uint32_t line = 0; line < 2; line++) {
+    for (uint32_t first = 0; first < EDITOR_TOOL_COUNT; first += TOOLS_PER_ROW) {
         PanelBox row = takeRow(layout, ROW_HEIGHT);
-        for (uint32_t index = 0; index < 3; index++) {
-            uint32_t tool = line * 3 + index;
-            if (widgetButton(widgets, WIDGET_FIRST_TOOL + tool, cellOfRow(row, index, 3),
-                             TOOL_NAMES[tool], tools->tool == (EditorTool)tool)) {
+        for (uint32_t index = 0; index < TOOLS_PER_ROW && first + index < EDITOR_TOOL_COUNT;
+             index++) {
+            uint32_t tool = first + index;
+            if (widgetButton(widgets, WIDGET_FIRST_TOOL + tool,
+                             cellOfRow(row, index, TOOLS_PER_ROW), TOOL_NAMES[tool],
+                             tools->tool == (EditorTool)tool)) {
                 tools->tool = (EditorTool)tool;
             }
         }
@@ -203,6 +215,15 @@ static void resourceTool(EditorTools* tools, WidgetContext* widgets, Layout* lay
                      tools->erasing)) {
         tools->erasing = !tools->erasing;
     }
+}
+
+static void heightTool(EditorTools* tools, WidgetContext* widgets, Layout* layout) {
+    addHeading(widgets, layout, "Ground height");
+    tools->heightMode =
+        (EditorHeightMode)chooseFrom(tools, widgets, layout, 2, HEIGHT_MODE_NAMES,
+                                     EDITOR_HEIGHT_MODE_COUNT, (int32_t)tools->heightMode, 4);
+    slider(widgets, layout, WIDGET_RADIUS, "Radius", &tools->radius, 0.5F, 16.0F);
+    slider(widgets, layout, WIDGET_STRENGTH, "Strength", &tools->strength, 0.05F, 1.0F);
 }
 
 static void unitTool(EditorTools* tools, WidgetContext* widgets, Layout* layout,
@@ -350,6 +371,9 @@ EditorCommand editorToolsUpdate(EditorTools* tools, WidgetContext* widgets,
         break;
     case EDITOR_TOOL_RESOURCE:
         resourceTool(tools, widgets, &layout, document);
+        break;
+    case EDITOR_TOOL_HEIGHT:
+        heightTool(tools, widgets, &layout);
         break;
     case EDITOR_TOOL_UNIT:
         unitTool(tools, widgets, &layout, document);

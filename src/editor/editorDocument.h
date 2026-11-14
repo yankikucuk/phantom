@@ -22,7 +22,7 @@
  *
  * The history keeps, for each step, the state before and after of what the
  * step changed: the tiles of 16 by 16 cells that a stroke touched, with
- * their classes, resources and material weights, or the map's description
+ * their classes, resources, material weights and corner heights, or the map's description
  * when units, areas or players changed. Undo and redo copy those states
  * back, so even the largest map costs the history only what was painted.
  * When the history holds more than EDITOR_HISTORY_BYTES, its oldest steps
@@ -33,6 +33,8 @@ enum {
     EDITOR_TILE_EDGE = 16,
     EDITOR_HISTORY_BYTES = 256 * 1024 * 1024,
     EDITOR_ERROR_CAPACITY = 512,
+    /* Heights stay this many world units from zero, above and below. */
+    EDITOR_HEIGHT_LIMIT = 32,
 };
 
 typedef struct EditorHistory EditorHistory;
@@ -112,6 +114,29 @@ void editorPaintClass(EditorDocument* document, uint8_t terrainClass, float x, f
  */
 void editorPaintResource(EditorDocument* document, uint8_t resource, uint16_t amount, float x,
                          float y, float radius);
+
+/*
+ * Raises the ground around the place by the amount in world units at the
+ * middle, less toward the edge of the radius and nothing beyond it; a
+ * negative amount lowers it. Heights stay within EDITOR_HEIGHT_LIMIT of
+ * zero either way.
+ */
+void editorRaiseHeights(EditorDocument* document, float x, float y, float radius, float amount);
+
+/*
+ * Moves the ground around the place toward the average of its neighbours,
+ * by the strength from 0 to 1 at the middle, which smooths hills and
+ * steps into slopes.
+ */
+void editorSmoothHeights(EditorDocument* document, float x, float y, float radius, float strength);
+
+/* Moves the ground around the place toward the height, by the strength from 0 to 1 at the middle.
+ */
+void editorFlattenHeights(EditorDocument* document, float x, float y, float radius, float height,
+                          float strength);
+
+/* Returns the height of the ground at a place in world units, as the simulation reckons it. */
+float editorHeightAt(const EditorDocument* document, float x, float y);
 
 /*
  * Places a unit or building of a player at the place, facing the angle in

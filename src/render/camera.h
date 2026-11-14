@@ -75,6 +75,20 @@ ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z);
  */
 bool cameraPickGround(const Camera* camera, ScreenPoint point, float* x, float* y);
 
+/* Returns the height of the ground at a world place, for picking against the terrain. */
+typedef float (*CameraGroundHeight)(const void* ground, float x, float y);
+
+/*
+ * Casts the ray under a screen point against the terrain whose heights
+ * the function gives, and writes the world position it hits. The ray is
+ * followed by a few steps from the flat answer, each lifting the point to
+ * the height found at the last one, which settles on hills and slopes as
+ * steep as the views ever show. It returns false when the point found lies
+ * outside the map.
+ */
+bool cameraPickTerrain(const Camera* camera, ScreenPoint point, CameraGroundHeight height,
+                       const void* ground, float* x, float* y);
+
 /*
  * Writes the matrix that takes world positions to the clip space of the
  * graphics card, with its sixteen numbers stored column by column. It

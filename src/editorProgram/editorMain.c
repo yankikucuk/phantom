@@ -43,6 +43,8 @@ enum {
 static const float SCROLL_SPEED = 700.0F;
 /* A brush is applied again once the mouse has moved this share of its radius. */
 static const float BRUSH_SPACING = 0.25F;
+/* A height brush held still is applied again this often, twenty times a second. */
+static const uint64_t HEIGHT_DAB_NANOSECONDS = 50000000;
 static const float REMOVE_REACH = 1.5F;
 static const float MINIMUM_RADIUS = 0.5F;
 static const float MAXIMUM_RADIUS = 16.0F;
@@ -94,6 +96,9 @@ typedef struct Editor {
     /* A command that would drop unsaved changes runs on its second try. */
     bool discardArmed;
     bool stroking;
+    /* Flattening brings the ground to the height where the stroke began. */
+    float flattenHeight;
+    uint64_t lastDab;
     float lastDabX;
     float lastDabY;
     bool drawingArea;
@@ -418,7 +423,29 @@ static EditorCommand shortcutCommand(const Editor* editor) {
 
 static bool isBrush(EditorTool tool) {
     return tool == EDITOR_TOOL_MATERIAL || tool == EDITOR_TOOL_CLASS ||
-           tool == EDITOR_TOOL_RESOURCE;
+           tool == EDITOR_TOOL_RESOURCE || tool == EDITOR_TOOL_HEIGHT;
+}
+
+/* Applies the height brush; one dab at full strength raises or lowers the middle this much. */
+static void applyHeightBrush(Editor* editor, float x, float y) {
+    const float heightStep = 0.5F;
+    const EditorTools* tools = &editor->tools;
+    EditorDocument* document = &editor->document;
+    switch (tools->heightMode) {
+    case EDITOR_HEIGHT_RAISE:
+    case EDITOR_HEIGHT_LOWER: {
+        float sign = tools->heightMode == EDITOR_HEIGHT_RAISE ? 1.0F : -1.0F;
+        editorRaiseHeights(document, x, y, tools->radius, sign * heightStep * tools->strength);
+        break;
+    }
+    case EDITOR_HEIGHT_SMOOTH:
+        editorSmoothHeights(document, x, y, tools->radius, tools->strength);
+        break;
+    case EDITOR_HEIGHT_FLATTEN:
+    case EDITOR_HEIGHT_MODE_COUNT:
+        editorFlattenHeights(document, x, y, tools->radius, editor->flattenHeight, tools->strength);
+        break;
+    }
 }
 
 static void applyBrush(Editor* editor, float x, float y) {
@@ -431,6 +458,9 @@ static void applyBrush(Editor* editor, float x, float y) {
     case EDITOR_TOOL_CLASS:
         editorPaintClass(document, tools->terrainClass, x, y, tools->radius);
         break;
+    case EDITOR_TOOL_HEIGHT:
+        applyHeightBrush(editor, x, y);
+        break;
     case EDITOR_TOOL_RESOURCE:
         editorPaintResource(document, tools->resource,
                             tools->erasing ? 0 : (uint16_t)lroundf(tools->amount), x, y,
@@ -441,6 +471,7 @@ static void applyBrush(Editor* editor, float x, float y) {
     }
     editor->lastDabX = x;
     editor->lastDabY = y;
+    editor->lastDab = editor->lastFrame;
 }
 
 /* Paints while the left button is held, one dab each time the mouse has moved far enough. */
@@ -449,10 +480,19 @@ static void useBrush(Editor* editor, bool overMap, float x, float y) {
     if (overMap && input->leftPressed) {
         editorBeginStroke(&editor->document);
         editor->stroking = true;
+        editor->flattenHeight = editorHeightAt(&editor->document, x, y);
         applyBrush(editor, x, y);
-    } else if (overMap && editor->stroking && input->leftDown &&
-               hypotf(x - editor->lastDabX, y - editor->lastDabY) >=
-                   editor->tools.radius * BRUSH_SPACING) {
+        return;
+    }
+    if (!overMap || !editor->stroking || !input->leftDown) {
+        return;
+    }
+    /* The ground keeps rising or sinking while the button is held still, the paints do not. */
+    bool moved =
+        hypotf(x - editor->lastDabX, y - editor->lastDabY) >= editor->tools.radius * BRUSH_SPACING;
+    bool heldLongEnough = editor->tools.tool == EDITOR_TOOL_HEIGHT &&
+                          editor->lastFrame - editor->lastDab >= HEIGHT_DAB_NANOSECONDS;
+    if (moved || heldLongEnough) {
         applyBrush(editor, x, y);
     }
 }
@@ -549,12 +589,14 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
     float x = 0.0F;
     float y = 0.0F;
     ScreenPoint mouse = {input->mouseX, input->mouseY};
-    bool onGround = cameraPickGround(&editor->camera, mouse, &x, &y);
+    bool onGround = cameraPickTerrain(&editor->camera, mouse, renderGroundHeight,
+                                      &editor->document.map, &x, &y);
     bool overMap = onGround && input->mouseInWindow && !editor->widgets.mouseUsed;
     EditorTool tool = editor->tools.tool;
     if (overMap && input->wheel != 0.0F) {
         turnWheel(editor, mouse);
-        onGround = cameraPickGround(&editor->camera, mouse, &x, &y);
+        onGround = cameraPickTerrain(&editor->camera, mouse, renderGroundHeight,
+                                     &editor->document.map, &x, &y);
         overMap = onGround;
     }
     if (isBrush(tool)) {

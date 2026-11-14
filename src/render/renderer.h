@@ -166,13 +166,20 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
                          const TerrainSet* terrainSet, const char* gameFolder);
 
+/*
+ * Returns the height of the ground of a GameMap at a world place, as the
+ * simulation reckons it, in the form that cameraPickTerrain asks for, so
+ * the interface and the editor pick what the renderer draws.
+ */
+float renderGroundHeight(const void* map, float x, float y);
+
 /* Releases the renderer and everything it uploaded. */
 void rendererDestroy(Renderer* renderer);
 
 /*
- * Uploads the painted material weights of a region of the map's cells
- * again, after the map editor changed them, and lists the map's resource
- * fields anew; the map must have weights of its own. It returns false
+ * Uploads the corner heights and painted material weights of a region of
+ * the map's cells again, after the map editor changed them, and lists the
+ * map's resource fields anew; the map must have weights of its own. It returns false
  * when the upload fails or memory runs out.
  */
 bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells);

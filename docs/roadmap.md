@@ -277,7 +277,10 @@ gained buttons, sliders, text fields and lists, and the platform the wheel,
 typed text and file dialogs. The choices are in
 `docs/decisions/sixthMilestoneFirstPart.md`.
 
-The second part adds height editing, decals and props.
+The second part has begun with heights: entities stand on the ground in
+the simulation, picking follows the heights, and the editor raises,
+lowers, smooths and flattens the ground with undo. Decals and props
+follow once their design is decided.
 
 ## Later milestones
 

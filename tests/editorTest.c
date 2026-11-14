@@ -13,6 +13,7 @@
 #include "data/mapPackage.h"
 #include "editor/editorDocument.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,6 +57,8 @@ static uint8_t classAt(const EditorDocument* document, uint32_t x, uint32_t y) {
 
 /* Copies the cells and weights of the map, to compare them after undo and redo. */
 typedef struct Snapshot {
+    Fixed* heights;
+    size_t cornerCount;
     uint8_t* terrain;
     uint16_t* amounts;
     uint8_t* weights;
@@ -71,6 +74,10 @@ static Snapshot takeSnapshot(const EditorDocument* document) {
         .weightBytes = (size_t)map->width * map->height * perCell * perCell * 4 * map->weightLayers,
     };
     CHECK(snapshot.cellCount > 0 && snapshot.weightBytes > 0);
+    snapshot.cornerCount = ((size_t)map->width + 1) * ((size_t)map->height + 1);
+    snapshot.heights = malloc(snapshot.cornerCount * sizeof(Fixed));
+    CHECK(snapshot.heights != NULL);
+    memcpy(snapshot.heights, map->cornerHeights, snapshot.cornerCount * sizeof(Fixed));
     snapshot.terrain = malloc(snapshot.cellCount);
     snapshot.amounts = malloc(snapshot.cellCount * sizeof(uint16_t));
     snapshot.weights = malloc(snapshot.weightBytes);
@@ -83,13 +90,16 @@ static Snapshot takeSnapshot(const EditorDocument* document) {
 
 static bool sameAsSnapshot(const EditorDocument* document, const Snapshot* snapshot) {
     const GameMap* map = &document->map;
-    return memcmp(snapshot->terrain, map->terrain, snapshot->cellCount) == 0 &&
+    return memcmp(snapshot->heights, map->cornerHeights, snapshot->cornerCount * sizeof(Fixed)) ==
+               0 &&
+           memcmp(snapshot->terrain, map->terrain, snapshot->cellCount) == 0 &&
            memcmp(snapshot->amounts, map->resourceAmounts,
                   snapshot->cellCount * sizeof(uint16_t)) == 0 &&
            memcmp(snapshot->weights, map->weights, snapshot->weightBytes) == 0;
 }
 
 static void releaseSnapshot(Snapshot* snapshot) {
+    free(snapshot->heights);
     free(snapshot->terrain);
     free(snapshot->amounts);
     free(snapshot->weights);
@@ -177,6 +187,56 @@ static void testPaintClassAndResource(const TestGame* game) {
     CHECK(document.map.fieldCount == 4);
     CHECK(mapFieldOfCell(&document.map, (uint32_t)40 * MAP_EDGE + 41) >= 0);
     CHECK(editorUndo(&document) && document.map.fieldCount == 5);
+    editorClose(&document);
+}
+
+static Fixed cornerHeight(const EditorDocument* document, uint32_t x, uint32_t y) {
+    return document->map.cornerHeights[(size_t)y * (document->map.width + 1) + x];
+}
+
+/*
+ * Raising lifts the middle by the amount and leaves the ground beyond the
+ * radius; smoothing lowers a peak, flattening brings ground to a height,
+ * heights stay within the limit, and undo gives back every corner, those
+ * on the map's far edges included.
+ */
+static void testHeights(const TestGame* game) {
+    EditorDocument document;
+    createDocument(game, &document);
+    Snapshot start = takeSnapshot(&document);
+    editorBeginStroke(&document);
+    editorRaiseHeights(&document, 20.0F, 20.0F, 4.0F, 2.0F);
+    editorEndStroke(&document);
+    CHECK(cornerHeight(&document, 20, 20) == 2 * FIXED_ONE);
+    CHECK(cornerHeight(&document, 22, 20) > 0 && cornerHeight(&document, 22, 20) < FIXED_ONE * 2);
+    CHECK(cornerHeight(&document, 24, 20) == 0 && cornerHeight(&document, 30, 30) == 0);
+    CHECK(fabsf(editorHeightAt(&document, 20.0F, 20.0F) - 2.0F) < 0.001F);
+    EditorRegion region;
+    CHECK(editorTakeTerrainChange(&document, &region));
+    CHECK(region.left <= 16 && region.left + region.width >= 24);
+
+    editorBeginStroke(&document);
+    editorSmoothHeights(&document, 20.0F, 20.0F, 2.0F, 1.0F);
+    editorEndStroke(&document);
+    Fixed smoothed = cornerHeight(&document, 20, 20);
+    CHECK(smoothed < 2 * FIXED_ONE && smoothed > FIXED_ONE);
+
+    editorBeginStroke(&document);
+    editorFlattenHeights(&document, 20.0F, 20.0F, 3.0F, -1.0F, 1.0F);
+    editorEndStroke(&document);
+    CHECK(cornerHeight(&document, 20, 20) == -FIXED_ONE);
+
+    /* The far corner of the map belongs to the last tile, and undo restores it. */
+    editorBeginStroke(&document);
+    for (int dab = 0; dab < 40; dab++) {
+        editorRaiseHeights(&document, (float)MAP_EDGE, (float)MAP_EDGE, 3.0F, 4.0F);
+    }
+    editorEndStroke(&document);
+    CHECK(cornerHeight(&document, MAP_EDGE, MAP_EDGE) == EDITOR_HEIGHT_LIMIT * FIXED_ONE);
+    while (editorUndo(&document)) {
+    }
+    CHECK(sameAsSnapshot(&document, &start));
+    releaseSnapshot(&start);
     editorClose(&document);
 }
 
@@ -307,6 +367,7 @@ static void testSave(const TestGame* game) {
     editorBeginStroke(&document);
     editorPaintMaterial(&document, 1, 20.0F, 20.0F, 6.0F, 0.7F);
     editorPaintResource(&document, 0, 900, 50.0F, 20.0F, 3.0F);
+    editorRaiseHeights(&document, 40.0F, 40.0F, 5.0F, 1.75F);
     editorEndStroke(&document);
     CHECK(editorPlaceUnit(&document, 1, tank, 33.25F, 41.5F, 8192));
     CHECK(editorSetArea(&document, "landing", 2, 3, 8, 9));
@@ -333,6 +394,8 @@ static void testSave(const TestGame* game) {
     CHECK(memcmp(loaded.weights, edited->weights,
                  cellCount * edited->weightsPerCell * edited->weightsPerCell * 4 *
                      edited->weightLayers) == 0);
+    CHECK(memcmp(loaded.cornerHeights, edited->cornerHeights,
+                 ((size_t)edited->width + 1) * ((size_t)edited->height + 1) * sizeof(Fixed)) == 0);
     CHECK(mapHash(&loaded) == mapHash(edited));
     char* mission = mapPackageReadFile(PACKAGE, "mission.lua");
     CHECK(mission != NULL && strcmp(mission, "-- no mission yet\n") == 0);
@@ -353,6 +416,7 @@ int main(void) {
     testUndoRedo(&game);
     testDescription(&game);
     testHistoryLimit(&game);
+    testHeights(&game);
     testSave(&game);
     free(game.definitions);
     puts("editorTest passed");

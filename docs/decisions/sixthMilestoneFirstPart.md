@@ -117,8 +117,36 @@ every cell in view by its terrain class under the fields and units, the
 optional overlay of the logic layer that the owner asked for; the tints
 come from a fixed palette of eight colours.
 
+### Heights
+
+Height editing opens the second part. Until now the simulation kept every
+entity at height zero and no map had heights. The grid now holds the
+corner heights of the map, and `terrainHeightAt` blends the four corners
+of a cell in fixed point, so the simulation, the editor and the renderer
+agree on the ground. A spawned entity takes the height of its place, and
+moving entities follow the ground after each tick's movement. Heights do
+not yet change speed or sight; how slopes should play is a question for
+later. On flat maps every height stays zero, so replays and hashes are
+unchanged.
+
+The Height tool raises, lowers, smooths and flattens the corners with a
+soft round brush, and flattening brings the ground to the height where
+the stroke began. A held height brush keeps working twenty times a
+second; paints are applied as the mouse moves. Heights stay within 32
+world units of zero. The history's tiles keep their corners too: each
+corner belongs to the tile of the cell to its north-east, the corners on
+the map's far edges to the last tiles, so undo restores every corner.
+Only the changed corners are uploaded to the mesh again.
+
+Picking follows the heights: the camera steps from the flat answer
+toward the ground under the mouse, so clicks in the game and brushes in
+the editor land where the pointer shows. The marks on the ground (fields,
+placement, frames, class tints, placeholders and markers) are drawn on
+the heights as well.
+
 ## Postponed
 
-- Heights, decals and props, which are the second part.
-- The frames of areas and the brush are drawn at height zero, as the
-  preview of building placement is, until heights can be edited.
+- Shading the terrain by its slope. The terrain shader does no lighting,
+  so a hill shows only by how it lifts the ground and the units on it.
+- Effects of slopes on movement and sight.
+- Decals and props, which need their own decisions.

@@ -25,6 +25,13 @@ void editorHistoryDestroy(EditorHistory* history);
  */
 void editorHistoryTouchCell(EditorDocument* document, uint32_t x, uint32_t y);
 
+/*
+ * Must be called before a brush changes the height of the corner (x, y),
+ * which belongs to the tile of the cell to its north-east, or of the last
+ * cell at the map's eastern and northern edges.
+ */
+void editorHistoryTouchCorner(EditorDocument* document, uint32_t x, uint32_t y);
+
 /* Must be called before the description of the map changes, which then becomes a step. */
 void editorHistoryBeginDescription(EditorDocument* document);
 
