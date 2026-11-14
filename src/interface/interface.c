@@ -444,6 +444,12 @@ static void handleMouse(Interface* interface, const PlatformInput* input, const 
     handleMap(interface, input, camera, view, overMap);
 }
 
+/* Describes everything that the interface draws over the map, which is the sidebar for now. */
+static void describePanel(Interface* interface, const InterfaceView* view) {
+    panelClear(&interface->panel);
+    sidebarDescribe(&interface->sidebar, view, interface->localPlayer, &interface->panel);
+}
+
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds) {
     sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
@@ -454,16 +460,16 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
     if (interface->markerAge >= MARKER_SECONDS) {
         interface->markerVisible = false;
     }
-    sidebarDescribe(&interface->sidebar, view, interface->localPlayer);
+    describePanel(interface, view);
 }
 
 void interfaceDescribe(Interface* interface, const InterfaceView* view) {
     sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
-    sidebarDescribe(&interface->sidebar, view, interface->localPlayer);
+    describePanel(interface, view);
 }
 
 void interfacePanel(const Interface* interface, RenderPanel* panel) {
-    *panel = (RenderPanel){interface->sidebar.items, interface->sidebar.itemCount};
+    *panel = (RenderPanel){interface->panel.items, interface->panel.count};
 }
 
 void interfaceOverlay(const Interface* interface, RenderOverlay* overlay) {

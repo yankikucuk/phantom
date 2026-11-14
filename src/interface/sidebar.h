@@ -2,6 +2,7 @@
 
 #include "core/handle.h"
 #include "interface/interfaceView.h"
+#include "interface/panelBuilder.h"
 #include "render/renderer.h"
 
 #include <stdbool.h>
@@ -15,13 +16,14 @@
  * buttons that sell and repair the selected buildings. The sidebar lays
  * itself out for the size of the window, answers which part of it lies
  * under a point, and describes itself as the items of a panel, which the
- * renderer draws without knowing what they mean.
+ * renderer draws without knowing what they mean. Labels and buttons are
+ * written in the game's text font, and the stock and the power in its
+ * heading font.
  */
 
 enum {
     SIDEBAR_WIDTH = 240,
     SIDEBAR_MAX_BUTTONS = 24,
-    SIDEBAR_MAX_ITEMS = 512,
 };
 
 typedef enum SidebarTab {
@@ -48,28 +50,18 @@ typedef struct SidebarHit {
     uint32_t value;
 } SidebarHit;
 
-/* A rectangle of the sidebar in window coordinates. */
-typedef struct SidebarBox {
-    float left;
-    float top;
-    float width;
-    float height;
-} SidebarBox;
-
-/* The layout of the sidebar for one frame, and its description as items of a panel. */
+/* The layout of the sidebar for one frame. */
 typedef struct Sidebar {
-    SidebarBox panel;
-    SidebarBox tabs[SIDEBAR_TAB_COUNT];
-    SidebarBox sell;
-    SidebarBox repair;
+    PanelBox panel;
+    PanelBox tabs[SIDEBAR_TAB_COUNT];
+    PanelBox sell;
+    PanelBox repair;
     float stockTop;
     float powerTop;
     uint8_t tab;
     uint32_t buttonCount;
     uint16_t buttonTypes[SIDEBAR_MAX_BUTTONS];
-    SidebarBox buttons[SIDEBAR_MAX_BUTTONS];
-    uint32_t itemCount;
-    PanelItem items[SIDEBAR_MAX_ITEMS];
+    PanelBox buttons[SIDEBAR_MAX_BUTTONS];
 } Sidebar;
 
 /*
@@ -106,8 +98,16 @@ SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y);
 ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16_t entityType);
 
 /*
- * Describes the laid out sidebar for the player as the items of a panel:
- * the stock, the power, the tabs, the buttons with their icons, progress,
- * queue counts and dimming, and the buttons for selling and repairing.
+ * Returns the box in which a button writes its label, below its icon. Every
+ * label is fitted into this box, and the sidebar test checks that each
+ * label of the game fits without being shortened.
  */
-void sidebarDescribe(Sidebar* sidebar, const InterfaceView* view, uint8_t player);
+PanelBox sidebarLabelBox(PanelBox button);
+
+/*
+ * Adds the laid out sidebar for the player to the panel: the stock, the
+ * power, the tabs, the buttons with their icons, progress, queue counts and
+ * dimming, and the buttons for selling and repairing.
+ */
+void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                     PanelList* panel);

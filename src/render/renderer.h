@@ -5,6 +5,7 @@
 #include "data/terrainSet.h"
 #include "platform/platform.h"
 #include "render/camera.h"
+#include "render/fonts.h"
 #include "render/spriteBatch.h"
 #include "simulation/definitions.h"
 #include "simulation/world.h"
@@ -51,14 +52,18 @@ typedef struct RenderOverlay {
 } RenderOverlay;
 
 enum {
-    PANEL_TEXT_CAPACITY = 24,
+    /* A text item holds one line of at most this many bytes of UTF-8, the terminator included. */
+    PANEL_TEXT_CAPACITY = 96,
 };
 
 /* The kinds of the items of a panel. */
 typedef enum PanelItemKind {
     /* A box is a rectangle filled with its colour. */
     PANEL_BOX,
-    /* A text is drawn in the bitmap font from the top left corner of the item. */
+    /*
+     * A text is one line in the font of its role and its size, whose line
+     * box has its top left corner at the item's corner.
+     */
     PANEL_TEXT,
     /*
      * An icon shows an entity type in its owner's colour, fitted into the
@@ -69,8 +74,9 @@ typedef enum PanelItemKind {
 } PanelItemKind;
 
 /*
- * One item of a panel, in window coordinates. A text uses its height as
- * the size of one pixel of the font.
+ * One item of a panel, in window coordinates. A text names the role of its
+ * font and its size in window pixels per em, and leaves its width and
+ * height unused.
  */
 typedef struct PanelItem {
     uint8_t kind;
@@ -81,6 +87,8 @@ typedef struct PanelItem {
     Color color;
     uint16_t entityType;
     uint8_t owner;
+    uint8_t font;
+    uint16_t fontSize;
     char text[PANEL_TEXT_CAPACITY];
 } PanelItem;
 
@@ -117,8 +125,9 @@ typedef struct Renderer Renderer;
 /*
  * Creates a renderer for one map, seen in the given view. It loads the
  * textures of the terrain set from the game folder, generates the material
- * weights from the map's cells and uploads both, and it loads the sprites
- * that phantomArt packed for the view, if the game has them. It returns
+ * weights from the map's cells and uploads both, it loads the sprites that
+ * phantomArt packed for the view, if the game has them, and the fonts that
+ * the game names. It returns
  * NULL and prints the reason when that fails. The caller owns the renderer
  * and releases it with rendererDestroy before the platform.
  */
@@ -128,6 +137,12 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
 
 /* Releases the renderer and everything it uploaded. */
 void rendererDestroy(Renderer* renderer);
+
+/*
+ * Returns the fonts of the game, which the renderer loads with the game and
+ * rasterises for the display. The interface measures its texts with them.
+ */
+const Fonts* rendererFonts(const Renderer* renderer);
 
 /*
  * Draws the scene through the camera and presents it. The camera's view is

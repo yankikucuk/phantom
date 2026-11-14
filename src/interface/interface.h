@@ -59,6 +59,8 @@ typedef struct Interface {
     uint16_t placingType;
     RenderPlacement preview;
     Sidebar sidebar;
+    /* The items that the last update described, which the renderer draws over the map. */
+    PanelList panel;
 } Interface;
 
 /* Starts the interface of the given player with nothing selected. */

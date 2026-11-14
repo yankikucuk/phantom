@@ -1,21 +1,20 @@
 #include "interface/sidebar.h"
 
-#include "render/bitmapFont.h"
-
 #include <stdio.h>
 #include <string.h>
 
 /* The sidebar keeps this margin inside its edges and between its parts. */
 static const float MARGIN = 8.0F;
-static const float LINE_HEIGHT = 20.0F;
-static const float TAB_HEIGHT = 24.0F;
-static const float BUTTON_HEIGHT = 78.0F;
-static const float ACTION_HEIGHT = 24.0F;
+static const float LINE_HEIGHT = 24.0F;
+/* The baseline of a line of the stock or the power lies this far below the line's top. */
+static const float LINE_BASELINE = 18.0F;
+static const float TAB_HEIGHT = 26.0F;
+static const float BUTTON_HEIGHT = 80.0F;
+static const float ACTION_HEIGHT = 26.0F;
 /* The icon of a button fills its top, above the label. */
 static const float ICON_HEIGHT = 58.0F;
-/* Headings and numbers are drawn with font pixels of two, labels with font pixels of one. */
-static const float LARGE_TEXT = 2.0F;
-static const float SMALL_TEXT = 1.0F;
+/* A label keeps this much room from the edges of its button. */
+static const float LABEL_INSET = 3.0F;
 
 static const Color PANEL_BACK = {26, 28, 33, 255};
 static const Color PANEL_EDGE = {70, 76, 88, 255};
@@ -36,11 +35,7 @@ static const Color POWER_BACK = {16, 16, 18, 255};
 static const Color POWER_GOOD = {110, 210, 100, 255};
 static const Color POWER_SHORT = {235, 80, 60, 255};
 
-static const char* const TAB_NAMES[SIDEBAR_TAB_COUNT] = {"BUILD", "UNITS"};
-
-static SidebarBox box(float left, float top, float width, float height) {
-    return (SidebarBox){left, top, width, height};
-}
+static const char* const TAB_NAMES[SIDEBAR_TAB_COUNT] = {"Buildings", "Units"};
 
 static bool belongsToTab(const EntityDefinition* type, uint8_t tab) {
     bool building = (type->components & COMPONENT_BUILDING) != 0;
@@ -65,29 +60,30 @@ static void layoutButtons(Sidebar* sidebar, const GameDefinitions* definitions, 
         float left = sidebar->panel.left + MARGIN + (float)column * (width + MARGIN);
         float buttonTop = top + (float)row * (BUTTON_HEIGHT + MARGIN);
         sidebar->buttonTypes[number] = (uint16_t)type;
-        sidebar->buttons[number] = box(left, buttonTop, width, BUTTON_HEIGHT);
+        sidebar->buttons[number] = panelBox(left, buttonTop, width, BUTTON_HEIGHT);
     }
 }
 
 void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float windowWidth,
                    float windowHeight) {
-    sidebar->panel = box(windowWidth - SIDEBAR_WIDTH, 0.0F, SIDEBAR_WIDTH, windowHeight);
+    sidebar->panel = panelBox(windowWidth - SIDEBAR_WIDTH, 0.0F, SIDEBAR_WIDTH, windowHeight);
     float left = sidebar->panel.left + MARGIN;
     float inner = SIDEBAR_WIDTH - 2.0F * MARGIN;
     float half = (inner - MARGIN) / 2.0F;
-    sidebar->stockTop = MARGIN + 2.0F;
+    sidebar->stockTop = MARGIN;
     sidebar->powerTop = sidebar->stockTop + LINE_HEIGHT * (float)definitions->resourceCount;
-    float tabTop = sidebar->powerTop + LINE_HEIGHT + 14.0F;
+    float tabTop = sidebar->powerTop + LINE_HEIGHT + 16.0F;
     for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
-        sidebar->tabs[tab] = box(left + (float)tab * (half + MARGIN), tabTop, half, TAB_HEIGHT);
+        sidebar->tabs[tab] =
+            panelBox(left + (float)tab * (half + MARGIN), tabTop, half, TAB_HEIGHT);
     }
     layoutButtons(sidebar, definitions, tabTop + TAB_HEIGHT + MARGIN);
     float actionTop = windowHeight - MARGIN - ACTION_HEIGHT;
-    sidebar->sell = box(left, actionTop, half, ACTION_HEIGHT);
-    sidebar->repair = box(left + half + MARGIN, actionTop, half, ACTION_HEIGHT);
+    sidebar->sell = panelBox(left, actionTop, half, ACTION_HEIGHT);
+    sidebar->repair = panelBox(left + half + MARGIN, actionTop, half, ACTION_HEIGHT);
 }
 
-static bool contains(SidebarBox area, float x, float y) {
+static bool contains(PanelBox area, float x, float y) {
     return x >= area.left && x < area.left + area.width && y >= area.top &&
            y < area.top + area.height;
 }
@@ -167,58 +163,43 @@ ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16
     return status;
 }
 
-static void addItem(Sidebar* sidebar, PanelItem item) {
-    if (sidebar->itemCount < SIDEBAR_MAX_ITEMS) {
-        sidebar->items[sidebar->itemCount++] = item;
-    }
+/* Returns the size of a role, or zero when there are no fonts. */
+static uint32_t sizeOf(const Fonts* fonts, FontRole role) {
+    return fonts == NULL ? 0 : fontsSize(fonts, role);
 }
 
-static void addBox(Sidebar* sidebar, SidebarBox area, Color color) {
-    addItem(sidebar, (PanelItem){.kind = PANEL_BOX,
-                                 .left = area.left,
-                                 .top = area.top,
-                                 .width = area.width,
-                                 .height = area.height,
-                                 .color = color});
+/* Returns the top of a line box of the role's size whose baseline lies at the height. */
+static float topForBaseline(const Fonts* fonts, FontRole role, float baseline) {
+    return fonts == NULL ? baseline : baseline - fontsAscent(fonts, role, fontsSize(fonts, role));
 }
 
-/* Adds a text whose font pixels are the given size, with its top left corner at the point. */
-static void addText(Sidebar* sidebar, const char* text, float left, float top, float pixel,
-                    Color color) {
-    PanelItem item = {
-        .kind = PANEL_TEXT, .left = left, .top = top, .height = pixel, .color = color};
-    snprintf(item.text, sizeof item.text, "%s", text);
-    addItem(sidebar, item);
+/*
+ * Adds a line with a name in the text font on the left and a value in the
+ * heading font on the right, both standing on one baseline.
+ */
+static void addLine(PanelList* panel, const Fonts* fonts, PanelBox area, const char* name,
+                    const char* value, float top, Color valueColor) {
+    float left = area.left + MARGIN;
+    float right = area.left + area.width - MARGIN;
+    float baseline = top + LINE_BASELINE;
+    panelAddText(panel, FONT_ROLE_TEXT, sizeOf(fonts, FONT_ROLE_TEXT), name, left,
+                 topForBaseline(fonts, FONT_ROLE_TEXT, baseline), FAINT_TEXT);
+    uint32_t size = sizeOf(fonts, FONT_ROLE_HEADING);
+    float width = panelTextWidth(fonts, FONT_ROLE_HEADING, size, value);
+    panelAddText(panel, FONT_ROLE_HEADING, size, value, right - width,
+                 topForBaseline(fonts, FONT_ROLE_HEADING, baseline), valueColor);
 }
 
-/* Adds a text that is centred in the box. */
-static void addCentredText(Sidebar* sidebar, const char* text, SidebarBox area, float pixel,
-                           Color color) {
-    float width = bitmapFontTextWidth(text, pixel);
-    float height = FONT_GLYPH_HEIGHT * pixel;
-    addText(sidebar, text, area.left + (area.width - width) / 2.0F,
-            area.top + (area.height - height) / 2.0F, pixel, color);
-}
-
-/* Adds a line with a name on the left and a value on the right. */
-static void addLine(Sidebar* sidebar, const char* name, const char* value, float top,
-                    Color valueColor) {
-    float left = sidebar->panel.left + MARGIN;
-    float right = sidebar->panel.left + sidebar->panel.width - MARGIN;
-    addText(sidebar, name, left, top, LARGE_TEXT, FAINT_TEXT);
-    addText(sidebar, value, right - bitmapFontTextWidth(value, LARGE_TEXT), top, LARGE_TEXT,
-            valueColor);
-}
-
-static void describeStock(Sidebar* sidebar, const InterfaceView* view, uint8_t player) {
+static void describeStock(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                          PanelList* panel) {
     const GameDefinitions* definitions = view->definitions;
     for (uint32_t resource = 0; resource < definitions->resourceCount; resource++) {
         const ResourceType* type = &definitions->resources[resource];
         char amount[PANEL_TEXT_CAPACITY];
         snprintf(amount, sizeof amount, "%u", view->snapshot->players[player].stock[resource]);
         Color color = {type->red, type->green, type->blue, 255};
-        addLine(sidebar, type->name, amount, sidebar->stockTop + LINE_HEIGHT * (float)resource,
-                color);
+        addLine(panel, view->fonts, sidebar->panel, type->label, amount,
+                sidebar->stockTop + LINE_HEIGHT * (float)resource, color);
     }
 }
 
@@ -227,28 +208,31 @@ static void describeStock(Sidebar* sidebar, const InterfaceView* view, uint8_t p
  * it fills with the share of the power that is used. It turns red when
  * the buildings use more than they make.
  */
-static void describePower(Sidebar* sidebar, const PlayerEconomy* economy) {
+static void describePower(const Sidebar* sidebar, const InterfaceView* view,
+                          const PlayerEconomy* economy, PanelList* panel) {
     bool shortOfPower = economy->powerUsed > economy->powerMade;
     char value[PANEL_TEXT_CAPACITY];
-    snprintf(value, sizeof value, "%d/%d", economy->powerUsed, economy->powerMade);
-    addLine(sidebar, "POWER", value, sidebar->powerTop, shortOfPower ? POWER_SHORT : TEXT);
+    snprintf(value, sizeof value, "%d / %d", economy->powerUsed, economy->powerMade);
+    addLine(panel, view->fonts, sidebar->panel, "Power", value, sidebar->powerTop,
+            shortOfPower ? POWER_SHORT : TEXT);
     float width = sidebar->panel.width - 2.0F * MARGIN;
-    SidebarBox bar = box(sidebar->panel.left + MARGIN, sidebar->powerTop + 18.0F, width, 6.0F);
-    addBox(sidebar, bar, POWER_BACK);
+    PanelBox bar =
+        panelBox(sidebar->panel.left + MARGIN, sidebar->powerTop + LINE_HEIGHT, width, 6.0F);
+    panelAddBox(panel, bar, POWER_BACK);
     float share = 1.0F;
     if (economy->powerMade > 0 && !shortOfPower) {
         share = (float)economy->powerUsed / (float)economy->powerMade;
     }
     bar.width *= economy->powerMade == 0 && economy->powerUsed == 0 ? 0.0F : share;
-    addBox(sidebar, bar, shortOfPower ? POWER_SHORT : POWER_GOOD);
+    panelAddBox(panel, bar, shortOfPower ? POWER_SHORT : POWER_GOOD);
 }
 
-static void describeTabs(Sidebar* sidebar) {
+static void describeTabs(const Sidebar* sidebar, const Fonts* fonts, PanelList* panel) {
     for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
         bool open = tab == sidebar->tab;
-        addBox(sidebar, sidebar->tabs[tab], open ? TAB_OPEN : TAB_CLOSED);
-        addCentredText(sidebar, TAB_NAMES[tab], sidebar->tabs[tab], LARGE_TEXT,
-                       open ? TEXT : FAINT_TEXT);
+        panelAddBox(panel, sidebar->tabs[tab], open ? TAB_OPEN : TAB_CLOSED);
+        panelAddFittedText(panel, fonts, FONT_ROLE_TEXT, TAB_NAMES[tab], sidebar->tabs[tab],
+                           open ? TEXT : FAINT_TEXT);
     }
 }
 
@@ -257,72 +241,85 @@ static void describeTabs(Sidebar* sidebar) {
  * that shrinks from the top as production advances, and draws a bar of
  * the progress below the icon.
  */
-static void describeProgress(Sidebar* sidebar, SidebarBox icon, Fixed progress) {
+static void describeProgress(PanelList* panel, PanelBox icon, Fixed progress) {
     float done = (float)progress / (float)FIXED_ONE;
-    SidebarBox veil = box(icon.left, icon.top, icon.width, icon.height * (1.0F - done));
-    addBox(sidebar, veil, PROGRESS_VEIL);
-    addBox(sidebar, box(icon.left, icon.top + icon.height - 3.0F, icon.width * done, 3.0F),
-           PROGRESS_BAR);
+    PanelBox veil = panelBox(icon.left, icon.top, icon.width, icon.height * (1.0F - done));
+    panelAddBox(panel, veil, PROGRESS_VEIL);
+    panelAddBox(panel, panelBox(icon.left, icon.top + icon.height - 3.0F, icon.width * done, 3.0F),
+                PROGRESS_BAR);
 }
 
-static void describeButton(Sidebar* sidebar, const InterfaceView* view, uint8_t player,
-                           uint32_t number) {
-    SidebarBox button = sidebar->buttons[number];
+/* Shows the number of queued orders in a dark badge at the top right of the button. */
+static void describeQueueCount(PanelList* panel, const Fonts* fonts, PanelBox button,
+                               uint32_t queued) {
+    char count[PANEL_TEXT_CAPACITY];
+    snprintf(count, sizeof count, "%u", queued);
+    uint32_t size = sizeOf(fonts, FONT_ROLE_HEADING);
+    float width = panelTextWidth(fonts, FONT_ROLE_HEADING, size, count);
+    PanelBox badge = panelBox(button.left + button.width - width - 10.0F, button.top + 2.0F,
+                              width + 8.0F, 22.0F);
+    panelAddBox(panel, badge, COUNT_BACK);
+    panelAddCentredText(panel, fonts, FONT_ROLE_HEADING, size, count, badge, TEXT);
+}
+
+PanelBox sidebarLabelBox(PanelBox button) {
+    return panelBox(button.left + LABEL_INSET, button.top + ICON_HEIGHT,
+                    button.width - 2.0F * LABEL_INSET, BUTTON_HEIGHT - ICON_HEIGHT);
+}
+
+static void describeButton(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                           uint32_t number, PanelList* panel) {
+    PanelBox button = sidebar->buttons[number];
     uint16_t type = sidebar->buttonTypes[number];
     ProductionStatus status = sidebarStatus(view, player, type);
-    addBox(sidebar, button, BUTTON_BACK);
-    SidebarBox icon =
-        box(button.left + 4.0F, button.top + 4.0F, button.width - 8.0F, ICON_HEIGHT - 8.0F);
+    panelAddBox(panel, button, BUTTON_BACK);
+    PanelBox icon =
+        panelBox(button.left + 4.0F, button.top + 4.0F, button.width - 8.0F, ICON_HEIGHT - 8.0F);
     Color tint = !status.available   ? ICON_LOCKED
                  : status.affordable ? ICON_PLAIN
                                      : ICON_UNAFFORDABLE;
-    addItem(sidebar, (PanelItem){.kind = PANEL_ICON,
-                                 .left = icon.left,
-                                 .top = icon.top,
-                                 .width = icon.width,
-                                 .height = icon.height,
-                                 .color = tint,
-                                 .entityType = type,
-                                 .owner = player});
+    panelAddItem(panel, (PanelItem){.kind = PANEL_ICON,
+                                    .left = icon.left,
+                                    .top = icon.top,
+                                    .width = icon.width,
+                                    .height = icon.height,
+                                    .color = tint,
+                                    .entityType = type,
+                                    .owner = player});
     if (status.producing && !status.ready) {
-        describeProgress(sidebar, icon, status.progress);
+        describeProgress(panel, icon, status.progress);
     }
     if (status.ready) {
-        addCentredText(sidebar, "READY", icon, LARGE_TEXT, READY_TEXT);
+        /* A dark band behind the word keeps it readable over any icon. */
+        PanelBox band =
+            panelBox(icon.left, icon.top + icon.height / 2.0F - 11.0F, icon.width, 22.0F);
+        panelAddBox(panel, band, COUNT_BACK);
+        panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Ready", band, READY_TEXT);
     }
     if (status.queued > 0) {
-        char count[PANEL_TEXT_CAPACITY];
-        snprintf(count, sizeof count, "%u", status.queued);
-        float width = bitmapFontTextWidth(count, LARGE_TEXT);
-        SidebarBox badge =
-            box(button.left + button.width - width - 8.0F, button.top + 2.0F, width + 6.0F, 18.0F);
-        addBox(sidebar, badge, COUNT_BACK);
-        addCentredText(sidebar, count, badge, LARGE_TEXT, TEXT);
+        describeQueueCount(panel, view->fonts, button, status.queued);
     }
-    /* A label that is too long for large letters is written in small ones. */
-    const char* name = view->definitions->entityTypes[type].label;
-    SidebarBox label =
-        box(button.left, button.top + ICON_HEIGHT, button.width, BUTTON_HEIGHT - ICON_HEIGHT);
-    float pixel =
-        bitmapFontTextWidth(name, LARGE_TEXT) <= button.width - 2.0F ? LARGE_TEXT : SMALL_TEXT;
-    addCentredText(sidebar, name, label, pixel, status.available ? TEXT : FAINT_TEXT);
+    panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT,
+                       view->definitions->entityTypes[type].label, sidebarLabelBox(button),
+                       status.available ? TEXT : FAINT_TEXT);
     if (!status.available) {
-        addBox(sidebar, button, LOCKED_VEIL);
+        panelAddBox(panel, button, LOCKED_VEIL);
     }
 }
 
-void sidebarDescribe(Sidebar* sidebar, const InterfaceView* view, uint8_t player) {
-    sidebar->itemCount = 0;
-    addBox(sidebar, sidebar->panel, PANEL_BACK);
-    addBox(sidebar, box(sidebar->panel.left, 0.0F, 2.0F, sidebar->panel.height), PANEL_EDGE);
-    describeStock(sidebar, view, player);
-    describePower(sidebar, &view->snapshot->players[player]);
-    describeTabs(sidebar);
+void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                     PanelList* panel) {
+    panelAddBox(panel, sidebar->panel, PANEL_BACK);
+    panelAddBox(panel, panelBox(sidebar->panel.left, 0.0F, 2.0F, sidebar->panel.height),
+                PANEL_EDGE);
+    describeStock(sidebar, view, player, panel);
+    describePower(sidebar, view, &view->snapshot->players[player], panel);
+    describeTabs(sidebar, view->fonts, panel);
     for (uint32_t number = 0; number < sidebar->buttonCount; number++) {
-        describeButton(sidebar, view, player, number);
+        describeButton(sidebar, view, player, number, panel);
     }
-    addBox(sidebar, sidebar->sell, TAB_CLOSED);
-    addCentredText(sidebar, "SELL", sidebar->sell, LARGE_TEXT, TEXT);
-    addBox(sidebar, sidebar->repair, TAB_CLOSED);
-    addCentredText(sidebar, "REPAIR", sidebar->repair, LARGE_TEXT, TEXT);
+    panelAddBox(panel, sidebar->sell, TAB_CLOSED);
+    panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Sell", sidebar->sell, TEXT);
+    panelAddBox(panel, sidebar->repair, TAB_CLOSED);
+    panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Repair", sidebar->repair, TEXT);
 }

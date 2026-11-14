@@ -72,8 +72,13 @@ static bool openStage(Stage* stage, const Match* match, ViewProjection projectio
                                      PHANTOM_GAME_FOLDER);
     CHECK(stage->renderer != NULL);
     stage->view = (InterfaceView){
-        &match->definitions, &match->map, snapshot, NULL, (float)(width + SIDEBAR_WIDTH),
+        &match->definitions,
+        &match->map,
+        snapshot,
+        NULL,
+        (float)(width + SIDEBAR_WIDTH),
         (float)height,
+        rendererFonts(stage->renderer),
     };
     return true;
 }
@@ -111,7 +116,7 @@ static void clickButton(Interface* interface, Stage* stage, uint16_t entityType)
     const Sidebar* sidebar = &interface->sidebar;
     for (uint32_t number = 0; number < sidebar->buttonCount; number++) {
         if (sidebar->buttonTypes[number] == entityType) {
-            SidebarBox button = sidebar->buttons[number];
+            PanelBox button = sidebar->buttons[number];
             ScreenPoint centre = {button.left + button.width / 2.0F,
                                   button.top + button.height / 2.0F};
             handleInput(interface, stage, centre, true);

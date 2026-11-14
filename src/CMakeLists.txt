@@ -91,7 +91,6 @@ target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 # The renderer's fonts rasterise their glyphs with stb_truetype.
 add_library(phantomRender STATIC
     render/atlas.c
-    render/bitmapFont.c
     render/camera.c
     render/fonts.c
     render/renderer.c
@@ -103,6 +102,7 @@ target_link_libraries(phantomRender PUBLIC phantomPlatform phantomData
 
 add_library(phantomInterface STATIC
     interface/interface.c
+    interface/panelBuilder.c
     interface/placement.c
     interface/sidebar.c)
 target_link_libraries(phantomInterface PUBLIC phantomRender PRIVATE phantomWarnings)

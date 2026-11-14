@@ -213,8 +213,13 @@ static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camer
         worldPublish(&match->world, snapshot);
         interfaceCreate(interface, LOCAL_PLAYER);
         InterfaceView view = {
-            &match->definitions, &match->map, snapshot, NULL, camera->viewWidth + SIDEBAR_WIDTH,
+            &match->definitions,
+            &match->map,
+            snapshot,
+            NULL,
+            camera->viewWidth + SIDEBAR_WIDTH,
             camera->viewHeight,
+            rendererFonts(renderer),
         };
         interfaceDescribe(interface, &view);
         RenderOverlay overlay = {0};
@@ -311,7 +316,13 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     cameraSetViewSize(&screen->camera, mapWidth, (float)height);
     CommandQueue* queue = match->replaying ? NULL : &match->queue;
     InterfaceView view = {
-        &match->definitions, &match->map, screen->current, queue, (float)width, (float)height,
+        &match->definitions,
+        &match->map,
+        screen->current,
+        queue,
+        (float)width,
+        (float)height,
+        rendererFonts(screen->renderer),
     };
     interfaceUpdate(&screen->interface, &screen->input, &screen->camera, &view, seconds);
     RenderOverlay overlay;

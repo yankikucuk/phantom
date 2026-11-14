@@ -3,7 +3,6 @@
 #include "data/terrainWeights.h"
 #include "platform/graphics.h"
 #include "render/atlas.h"
-#include "render/bitmapFont.h"
 #include "render/spriteSheet.h"
 
 #include <math.h>
@@ -106,6 +105,14 @@ struct Renderer {
     uint8_t* fieldTypes;
     uint16_t* fieldStarts;
     uint32_t mapWidth;
+    /*
+     * The fonts, the texture of their glyph atlas and a mask without any
+     * owner's colour for it. The texture is uploaded again whenever the
+     * fonts are rasterised anew, for a new size or a new pixel density.
+     */
+    Fonts* fonts;
+    GraphicsTexture* fontAtlas;
+    GraphicsTexture* fontMask;
 };
 
 static float fixedToFloat(Fixed value) {
@@ -230,6 +237,28 @@ static bool listFields(Renderer* renderer, const GameMap* map) {
     return true;
 }
 
+/*
+ * Loads the fonts of the game and uploads the mask of their glyphs, which
+ * marks no part for the owner's colour. A single transparent pixel serves,
+ * because the sampler clamps every coordinate to it.
+ */
+static bool loadFonts(Renderer* renderer, const GameDefinitions* definitions,
+                      const char* gameFolder) {
+    char error[PATH_CAPACITY];
+    renderer->fonts = fontsLoad(definitions, gameFolder, error, sizeof error);
+    if (renderer->fonts == NULL) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    if (!fontsAvailable(renderer->fonts)) {
+        fprintf(stderr, "phantom: the game names no fonts, so no text is drawn\n");
+    }
+    uint8_t nothing[4] = {0, 0, 0, 0};
+    GraphicsImage mask = {nothing, 1, 1};
+    renderer->fontMask = graphicsCreateTexture(renderer->platform, &mask);
+    return renderer->fontMask != NULL;
+}
+
 Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
                          const TerrainSet* terrainSet, const char* gameFolder) {
@@ -242,7 +271,8 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     bool ready = renderer->drawn != NULL && spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) &&
                  listFields(renderer, map) && uploadAtlas(renderer) &&
                  uploadTerrain(renderer, map, terrainSet, gameFolder) &&
-                 spriteSheetLoad(&renderer->sheet, platform, gameFolder, view);
+                 spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
+                 loadFonts(renderer, definitions, gameFolder);
     if (ready) {
         matchSprites(renderer, definitions);
     }
@@ -259,12 +289,19 @@ void rendererDestroy(Renderer* renderer) {
     graphicsDestroyTerrain(renderer->platform, renderer->terrain);
     graphicsDestroyTexture(renderer->platform, renderer->atlasColors);
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
+    graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
+    graphicsDestroyTexture(renderer->platform, renderer->fontMask);
+    fontsDestroy(renderer->fonts);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
     free(renderer->fieldCells);
     free(renderer->fieldTypes);
     free(renderer->fieldStarts);
     free(renderer);
+}
+
+const Fonts* rendererFonts(const Renderer* renderer) {
+    return renderer->fonts;
 }
 
 static Color playerColor(const GameMap* map, uint8_t player) {
@@ -822,30 +859,49 @@ static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOv
     }
 }
 
-/* Draws a text in the bitmap font, one rectangle for each run of lit pixels in a row. */
-static void drawText(Renderer* renderer, const char* text, float left, float top, float pixel,
-                     Color color) {
-    AtlasRegion plain = renderer->atlas.plain;
-    for (const char* character = text; *character != '\0'; character++) {
-        const uint8_t* rows = bitmapFontGlyph(*character);
-        for (int row = 0; row < FONT_GLYPH_HEIGHT; row++) {
-            int column = 0;
-            while (column < FONT_GLYPH_WIDTH) {
-                int run = 0;
-                while (column + run < FONT_GLYPH_WIDTH &&
-                       (rows[row] >> (FONT_GLYPH_WIDTH - 1 - column - run) & 1U) != 0) {
-                    run++;
-                }
-                if (run > 0) {
-                    spriteBatchAddRectangle(&renderer->batch, left + (float)column * pixel,
-                                            top + (float)row * pixel, (float)run * pixel, pixel,
-                                            plain, color, WHITE);
-                }
-                column += run > 0 ? run : 1;
-            }
-        }
-        left += FONT_ADVANCE * pixel;
+/*
+ * Draws a text item as one quad per visible glyph of the font atlas, with
+ * its first line's baseline below the top of the item by the ascent.
+ */
+static void drawText(Renderer* renderer, const PanelItem* item) {
+    FontRole role = (FontRole)item->font;
+    float baseline = item->top + fontsAscent(renderer->fonts, role, item->fontSize);
+    FontQuad quads[PANEL_TEXT_CAPACITY];
+    uint32_t count = fontsLayout(renderer->fonts, role, item->fontSize, item->text, item->left,
+                                 baseline, quads, PANEL_TEXT_CAPACITY);
+    spriteBatchUseTextures(&renderer->batch, renderer->fontAtlas, renderer->fontMask);
+    for (uint32_t index = 0; index < count; index++) {
+        const FontQuad* quad = &quads[index];
+        AtlasRegion region = {quad->atlasLeft, quad->atlasTop, quad->atlasRight, quad->atlasBottom};
+        spriteBatchAddRectangle(&renderer->batch, quad->left, quad->top, quad->right - quad->left,
+                                quad->bottom - quad->top, region, item->color, WHITE);
     }
+}
+
+/*
+ * Makes sure that the font atlas holds every size that the panel writes
+ * in, at the pixel density of the display, and uploads it again when it
+ * had to be rasterised anew. This happens when a size appears for the
+ * first time or the window moves to a display of another density, never
+ * on an ordinary frame.
+ */
+static void prepareFonts(Renderer* renderer, const RenderScene* scene) {
+    const RenderPanel* panel = scene->panel;
+    if (!fontsAvailable(renderer->fonts)) {
+        return;
+    }
+    for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
+        const PanelItem* item = &panel->items[number];
+        if (item->kind == PANEL_TEXT) {
+            fontsRequest(renderer->fonts, (FontRole)item->font, item->fontSize);
+        }
+    }
+    if (!fontsNeedBake(renderer->fonts, renderer->density) ||
+        !fontsBake(renderer->fonts, renderer->density)) {
+        return;
+    }
+    graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
+    renderer->fontAtlas = graphicsCreateTexture(renderer->platform, fontsAtlas(renderer->fonts));
 }
 
 /*
@@ -933,12 +989,12 @@ static void drawPanel(Renderer* renderer, const RenderScene* scene) {
             drawIcon(renderer, scene, item);
             continue;
         }
-        usePlaceholderAtlas(renderer);
         if (item->kind == PANEL_BOX) {
+            usePlaceholderAtlas(renderer);
             spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,
                                     item->height, renderer->atlas.plain, item->color, WHITE);
-        } else {
-            drawText(renderer, item->text, item->left, item->top, item->height, item->color);
+        } else if (renderer->fontAtlas != NULL) {
+            drawText(renderer, item);
         }
     }
 }
@@ -986,6 +1042,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         drawPlacement(renderer, camera, &scene->overlay->placement);
     }
     drawOverlay(renderer, camera, scene->overlay);
+    prepareFonts(renderer, scene);
     drawPanel(renderer, scene);
 
     int windowWidth = 0;

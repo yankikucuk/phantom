@@ -63,10 +63,12 @@ typedef struct TerrainClass {
 /*
  * A resource type such as ore. Fields of it lie in the cells of a map, and
  * every player keeps a stock of it, which starts at the given amount.
- * Amounts are whole units. The colour only serves the renderer.
+ * Amounts are whole units. The label names the resource on the sidebar,
+ * and only the interface reads it; the colour only serves the renderer.
  */
 typedef struct ResourceType {
     char name[DEFINITIONS_NAME_CAPACITY];
+    char label[DEFINITIONS_NAME_CAPACITY];
     uint32_t startingStock;
     uint8_t red;
     uint8_t green;

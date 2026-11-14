@@ -49,6 +49,15 @@ static bool readResourceColor(Loader* loader, const char* place, ResourceType* r
     return true;
 }
 
+/* Reads the optional label of the sidebar, which defaults to the name. */
+static bool readResourceLabel(Loader* loader, const char* place, ResourceType* resource) {
+    if (!scriptHasField(loader->script, "label")) {
+        snprintf(resource->label, sizeof resource->label, "%s", resource->name);
+        return true;
+    }
+    return loaderText(loader, place, "label", resource->label, sizeof resource->label);
+}
+
 static bool readResource(Loader* loader, GameDefinitions* definitions, uint32_t position) {
     ResourceType* resource = &definitions->resources[position - 1];
     char place[PLACE_CAPACITY];
@@ -56,6 +65,7 @@ static bool readResource(Loader* loader, GameDefinitions* definitions, uint32_t 
     int64_t stock = 0;
     if (!loaderText(loader, place, "name", resource->name, sizeof resource->name) ||
         !loaderInteger(loader, place, "startingStock", 0, LARGEST_STOCK, &stock) ||
+        !readResourceLabel(loader, place, resource) ||
         !readResourceColor(loader, place, resource)) {
         return false;
     }

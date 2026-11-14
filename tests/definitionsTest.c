@@ -120,6 +120,7 @@ static void testEconomy(void) {
     loadProvingGround(&definitions);
     CHECK(definitions.resourceCount == 1 && strcmp(definitions.resources[0].name, "ore") == 0);
     CHECK(definitions.resources[0].startingStock == 5000 && definitions.resources[0].red == 222);
+    CHECK(strcmp(definitions.resources[0].label, "Ore") == 0);
     CHECK(definitions.terrainClasses[0].buildable && !definitions.terrainClasses[1].buildable);
     const GameRules* rules = &definitions.rules;
     CHECK(rules->placementDistance == 2 && rules->sellShare == FIXED_ONE / 2);
