@@ -298,8 +298,9 @@ int main(void) {
             fieldsReady = world.tick;
         }
     }
-    printf("%ux%u cells, %u clusters, %u units; clusters built in %.1f ms\n", MAP_EDGE, MAP_EDGE,
-           world.clusters.count, UNIT_COUNT, creation * 1000.0);
+    printf("%ux%u cells, %u clusters, %u units; clusters built in %.1f ms; world memory %.1f MB\n",
+           MAP_EDGE, MAP_EDGE, world.clusters.count, UNIT_COUNT, creation * 1000.0,
+           (double)world.arena.used / (1024.0 * 1024.0));
     printf("%u single routes planned by tick %u; %u flow fields of %u units ready by tick %u\n",
            SINGLE_ORDERS, singlesPlanned, GROUP_COUNT, GROUP_SIZE, fieldsReady);
     printf("tick time over %u ticks: average %.3f ms, longest %.3f ms\n", timing.ticks,
