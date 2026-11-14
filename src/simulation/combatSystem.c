@@ -1,0 +1,189 @@
+#include "simulation/systems.h"
+
+/*
+ * Combat works in two systems. The weapon system lets every armed entity
+ * keep or pick a target, follow a target it was ordered to attack, and
+ * fire when its weapon is ready. Shots hit at once and only add to the
+ * damage that waits for the damage system, so every shot of a tick lands,
+ * whatever the order of the shooters. The damage system then lowers the
+ * health and marks the entities that die, and the clean-up at the end of
+ * the tick removes them.
+ */
+
+enum {
+    /* Idle entities look for a new target once in this many ticks. */
+    TARGET_SEARCH_INTERVAL = 8,
+};
+
+/* An entity with movement fires only while it faces its target this closely. */
+static const int32_t AIM_TOLERANCE = ANGLE_QUARTER_TURN / 4;
+
+/* A followed target that has moved this far from the goal causes a new route. */
+static const Fixed FOLLOW_DISTANCE = FIXED_ONE;
+
+static const EntityDefinition* typeOf(const World* world, uint32_t index) {
+    return &world->definitions.entityTypes[world->entityTypes[index]];
+}
+
+static Fixed distanceBetween(WorldPosition from, WorldPosition to) {
+    return fixedLength(to.x - from.x, to.y - from.y);
+}
+
+/* Tells whether the target's outline lies within the weapon's range. */
+static bool isInRange(const World* world, uint32_t index, uint32_t target) {
+    Fixed distance = distanceBetween(world->positions[index], world->positions[target]);
+    return distance <= typeOf(world, index)->weapon.range + typeOf(world, target)->radius;
+}
+
+static bool isEnemyTarget(const World* world, uint32_t index, uint32_t other) {
+    const EntityRecord* record = entityAtIndex(world, other);
+    return record != NULL && !record->dying && (record->components & COMPONENT_HEALTH) &&
+           world->owners[other] != world->owners[index];
+}
+
+/* Finds the closest enemy within range, preferring the lower index on a tie, or returns -1 when
+ * there is none. */
+static int32_t closestEnemyInRange(const World* world, uint32_t index) {
+    const EntityDefinition* type = typeOf(world, index);
+    Fixed largestRadius = 0;
+    for (uint32_t number = 0; number < world->definitions.entityTypeCount; number++) {
+        Fixed radius = world->definitions.entityTypes[number].radius;
+        largestRadius = radius > largestRadius ? radius : largestRadius;
+    }
+    NeighbourWalk walk =
+        beginNeighbourWalk(world, world->positions[index], type->weapon.range + largestRadius);
+    int32_t closest = -1;
+    Fixed closestDistance = FIXED_MAX;
+    uint32_t other = 0;
+    while (nextNeighbour(world, &walk, &other)) {
+        if (!isEnemyTarget(world, index, other) || !isInRange(world, index, other)) {
+            continue;
+        }
+        Fixed distance = distanceBetween(world->positions[index], world->positions[other]);
+        if (distance < closestDistance ||
+            (distance == closestDistance && (int32_t)other < closest)) {
+            closest = (int32_t)other;
+            closestDistance = distance;
+        }
+    }
+    return closest;
+}
+
+static void dropTarget(Weapon* weapon) {
+    weapon->target = HANDLE_NONE;
+    weapon->ordered = false;
+}
+
+/* Returns the slot of the weapon's target after checking it, or -1 when there is none. */
+static int32_t currentTarget(World* world, uint32_t index) {
+    Weapon* weapon = &world->weapons[index];
+    int32_t target = livingIndex(world, weapon->target);
+    if (target >= 0 && !isEnemyTarget(world, index, (uint32_t)target)) {
+        target = -1;
+    }
+    /* A target that was picked rather than ordered is given up once it leaves the range. */
+    if (target >= 0 && !weapon->ordered && !isInRange(world, index, (uint32_t)target)) {
+        target = -1;
+    }
+    if (target < 0) {
+        dropTarget(weapon);
+    }
+    return target;
+}
+
+/* Picks the closest enemy in range for an entity that stands still. */
+static int32_t pickTarget(World* world, uint32_t index, bool moving) {
+    if (moving || (world->tick + index) % TARGET_SEARCH_INTERVAL != 0) {
+        return -1;
+    }
+    int32_t target = closestEnemyInRange(world, index);
+    if (target >= 0) {
+        world->weapons[index].target = poolHandleAt(&world->entities, (uint32_t)target);
+        world->weapons[index].ordered = false;
+    }
+    return target;
+}
+
+/* Sends an entity after the target it was ordered to attack. */
+static void followTarget(World* world, uint32_t index, uint32_t target) {
+    const Movement* movement = &world->movements[index];
+    WorldPosition goal = world->positions[target];
+    if (movement->state == MOVEMENT_IDLE ||
+        distanceBetween(movement->goal, goal) > FOLLOW_DISTANCE) {
+        requestRoute(world, index, goal);
+    }
+}
+
+static void fireAt(World* world, uint32_t index, uint32_t target) {
+    Weapon* weapon = &world->weapons[index];
+    world->pendingDamage[target] += typeOf(world, index)->weapon.damage;
+    weapon->cooldown = typeOf(world, index)->weapon.cooldownTicks;
+    weapon->lastShotTick = world->tick;
+    weapon->shotAt = world->positions[target];
+}
+
+static void useWeapon(World* world, uint32_t index, uint32_t components) {
+    Weapon* weapon = &world->weapons[index];
+    if (weapon->cooldown > 0) {
+        weapon->cooldown--;
+    }
+    bool mobile = (components & COMPONENT_MOVEMENT) != 0;
+    bool moving = mobile && world->movements[index].state != MOVEMENT_IDLE;
+    int32_t target = currentTarget(world, index);
+    if (target < 0) {
+        target = pickTarget(world, index, moving);
+    }
+    if (target < 0) {
+        return;
+    }
+    if (!isInRange(world, index, (uint32_t)target)) {
+        if (mobile) {
+            followTarget(world, index, (uint32_t)target);
+        } else {
+            dropTarget(weapon);
+        }
+        return;
+    }
+    if (moving) {
+        stopMoving(world, index);
+    }
+    if (mobile) {
+        WorldPosition from = world->positions[index];
+        WorldPosition to = world->positions[target];
+        Angle wanted = angleOfVector(to.x - from.x, to.y - from.y);
+        Angle turnRate = typeOf(world, index)->movement.turnRate;
+        world->facings[index] = turnToward(world->facings[index], wanted, turnRate);
+        int32_t aimError = angleDifference(world->facings[index], wanted);
+        if (aimError > AIM_TOLERANCE || aimError < -AIM_TOLERANCE) {
+            return;
+        }
+    }
+    if (weapon->cooldown == 0) {
+        fireAt(world, index, (uint32_t)target);
+    }
+}
+
+void fireWeapons(World* world) {
+    rebuildNeighbours(world);
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        if (record != NULL && !record->dying && (record->components & COMPONENT_WEAPON)) {
+            useWeapon(world, index, record->components);
+        }
+    }
+}
+
+void applyDamage(World* world) {
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        EntityRecord* record = entityAtIndex(world, index);
+        if (record == NULL || world->pendingDamage[index] == 0) {
+            continue;
+        }
+        world->healths[index] -= world->pendingDamage[index];
+        world->pendingDamage[index] = 0;
+        if (world->healths[index] <= 0) {
+            world->healths[index] = 0;
+            record->dying = true;
+        }
+    }
+}

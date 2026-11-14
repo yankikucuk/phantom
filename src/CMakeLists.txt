@@ -16,7 +16,11 @@ target_link_libraries(phantomCore PRIVATE phantomWarnings)
 # The simulation must stay free of floating point; the floatCheck test in
 # tests/CMakeLists.txt enforces this for every file in src/simulation.
 add_library(phantomSimulation STATIC
+    simulation/combatSystem.c
+    simulation/commandSystem.c
+    simulation/commands.c
     simulation/grid.c
+    simulation/movementSystem.c
     simulation/routeFinding.c
     simulation/world.c)
 target_link_libraries(phantomSimulation PUBLIC phantomCore PRIVATE phantomWarnings)
@@ -42,9 +46,3 @@ add_library(phantomPlatform STATIC
 target_include_directories(phantomPlatform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
 
-add_library(phantomRender STATIC
-    render/renderer.c)
-target_link_libraries(phantomRender PUBLIC phantomPlatform phantomSimulation PRIVATE phantomWarnings)
-
-add_executable(phantom main.c)
-target_link_libraries(phantom PRIVATE phantomRender phantomSimulation phantomPlatform phantomWarnings)

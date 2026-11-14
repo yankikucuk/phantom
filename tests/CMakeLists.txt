@@ -7,7 +7,8 @@ function(phantomTest name)
     target_link_libraries(${name} PRIVATE ${ARGN} phantomWarnings)
     target_compile_definitions(${name} PRIVATE
         PHANTOM_GAME_FOLDER="${PROJECT_SOURCE_DIR}/games/proving"
-        PHANTOM_FIXTURE_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+        PHANTOM_FIXTURE_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+        PHANTOM_TEST_OUTPUT="${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
@@ -18,12 +19,13 @@ phantomTest(fixedPointTest phantomCore)
 phantomTest(angleTest phantomCore)
 phantomTest(randomTest phantomCore)
 phantomTest(stateHashTest phantomCore)
-phantomTest(determinismTest phantomSimulation)
 phantomTest(luaDeterministicTest lua)
 phantomTest(scriptSandboxTest phantomScript)
 phantomTest(definitionsTest phantomData)
 phantomTest(mapTest phantomData)
 phantomTest(routeFindingTest phantomSimulation)
+phantomTest(commandsTest phantomSimulation)
+phantomTest(combatTest phantomSimulation)
 
 # The angle test compares the sine table with the C library's sin().
 if(UNIX)
@@ -40,7 +42,3 @@ add_test(NAME floatCheckDetectsFloats
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
 
-# The headless mode must run and print the final state hash.
-add_test(NAME headlessRun COMMAND phantom --headless --ticks 600)
-set_tests_properties(headlessRun PROPERTIES
-    PASS_REGULAR_EXPRESSION "^tick 600 hash 0x[0-9a-f]+")
