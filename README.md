@@ -50,8 +50,10 @@ released games, and cinematic videos in AV1 with subtitles, as cut-scenes
 or in panels. The sixth milestone has begun with the map editor
 `phantomEdit`, which paints materials, terrain classes and resources,
 places units and buildings, names areas for missions and saves maps as
-`.phx` packages, with undo and redo. The planned order of work is described
-in `docs/roadmap.md`.
+`.phx` packages, with undo and redo, and it now edits heights, decals and
+props as well. The seventh milestone has begun with multiplayer games in
+lockstep over the network, hosted and joined from a lobby. The planned
+order of work is described in `docs/roadmap.md`.
 
 ## Requirements
 
@@ -430,6 +432,32 @@ tests fail when a folder changes without its package being converted
 again. The choices are described in
 `docs/decisions/sixthMilestoneFirstPart.md`.
 
+## Multiplayer games
+
+One player hosts a game on a port and the others join it at the host's
+address; every machine runs the whole simulation in lockstep, and only
+the players' commands travel, through a relay on the host's machine:
+
+```sh
+phantom --host 41234 --name Yanki --map crossing      # the host's lobby
+phantom --join 192.168.1.20:41234 --name Friend       # another machine joins
+```
+
+The lobby shows every slot of the map. The host turns free slots into
+computer opponents or closes them, everyone presses Ready, and the host
+starts the game. A player who leaves is replaced by a computer opponent,
+and when the machines ever disagree each saves its state for comparing.
+Headless, a computer opponent can play the local player, which tries the
+network between two machines:
+
+```sh
+phantom --headless --host 41234 --autopilot standard:normal --ticks 900
+phantom --headless --join 127.0.0.1:41234 --autopilot standard:hard --ticks 900
+```
+
+Both print the same tick and hash. Multiplayer games cannot be saved yet.
+The choices are described in `docs/decisions/seventhMilestoneFirstPart.md`.
+
 ## Computer opponents
 
 A computer opponent is a Lua script in the game's `opponents` folder that
@@ -573,12 +601,13 @@ The decisions below are listed in the order in which they were made.
 21. [Decisions of the first part of the fifth milestone](docs/decisions/fifthMilestoneFirstPart.md)
 22. [Decisions of the second part of the fifth milestone](docs/decisions/fifthMilestoneSecondPart.md)
 23. [Decisions of the first part of the sixth milestone](docs/decisions/sixthMilestoneFirstPart.md)
+24. [Decisions of the first part of the seventh milestone](docs/decisions/seventhMilestoneFirstPart.md)
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode |
+| `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode, with `lobbyScreen.c` for the lobby of a multiplayer game and `headlessMultiplayer.c` for one without a window |
 | `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
 | `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
 | `src/script` | The Lua host and its sandbox, and the runtimes and Lua interfaces of mission scripts and computer opponents; the only code that uses the Lua interface |
@@ -591,13 +620,15 @@ The decisions below are listed in the order in which they were made.
 | `src/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
 | `src/editor` | The map editor's library: the open map, its brushes for materials, classes and resources, placing units and areas, and the history of undo and redo, without windows so its tests drive it directly |
 | `src/editorProgram` | The map editor `phantomEdit`: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
+| `src/net` | Multiplayer's network: the messages, the client's lockstep, the relay that hands out whole turns, and the ENet transport |
+| `src/multiplayer` | A match run in lockstep through the network, and the session of client and relay on one machine |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, the preview of building placement, and the widgets of tool panels |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
-| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d and nestegg, described in `vendor/README.md` |
+| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |

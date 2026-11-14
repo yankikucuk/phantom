@@ -284,9 +284,24 @@ Decals of the terrain set lie on the ground and roads are laid by
 dragging; props rendered from models by phantomArt stand among the units.
 Maps store both in new sections of `terrain.bin`.
 
-## Later milestones
+## The seventh milestone: multiplayer
 
-Multiplayer follows the map editor.
+Games are played in lockstep: every machine runs the whole simulation and
+only the players' commands travel, grouped into turns of three ticks that
+take effect two turns later.
+
+The first part is complete. ENet is vendored for reliable messages over
+UDP. A relay on the host's machine hands out whole turns and compares the
+state hashes of every machine after each turn; a disagreement is reported
+and every machine saves its state. The lobby lets the host fill slots
+with computer opponents, everyone says when they are ready, and the host
+starts the game. Computer opponents run on every machine, and a player
+who leaves is replaced by one. Headless games with an autopilot play over
+the network, and tests play over a network that loses and delays
+messages. The choices are in `docs/decisions/seventhMilestoneFirstPart.md`.
+
+The second part saves multiplayer games and lets a player join a running
+game.
 
 ## Platforms
 
