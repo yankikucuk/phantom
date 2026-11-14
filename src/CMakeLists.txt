@@ -56,6 +56,14 @@ add_library(phantomMission STATIC
 target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)
 
+# The opponent runtime runs a computer opponent's Lua script inside the
+# simulation. It only reads the world and turns its decisions into commands.
+add_library(phantomOpponent STATIC
+    script/opponent.c
+    script/opponentApi.c)
+target_link_libraries(phantomOpponent PUBLIC phantomScript phantomSimulation
+    PRIVATE lua phantomWarnings)
+
 # The data layer loads game definitions and maps through the script host
 # and converts them into the C structures of the simulation.
 add_library(phantomData STATIC
@@ -83,7 +91,8 @@ target_compile_definitions(phantomSave PRIVATE PHANTOM_ENGINE_VERSION="${PROJECT
 # replays together.
 add_library(phantomMatch STATIC
     match/match.c)
-target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission phantomSave
+target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission phantomOpponent
+    phantomSave
     PRIVATE phantomWarnings)
 
 # The translated shaders in shaders/compiled are embedded into a generated
