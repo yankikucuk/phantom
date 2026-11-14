@@ -39,6 +39,8 @@ typedef struct NetClient {
     struct NetTransport* transport;
     NetClientState state;
     char name[NET_NAME_CAPACITY];
+    /* The hash of this machine's game definitions, which the relay compares with the host's. */
+    uint64_t definitionsHash;
     char reason[NET_REASON_CAPACITY];
     /* The slot the relay gave this player. */
     uint8_t slot;
@@ -59,18 +61,23 @@ typedef struct NetClient {
 
 /*
  * Starts connecting to the relay at the host and port under the player's
- * name. It returns false when the name of the host cannot be resolved or
- * memory runs out.
+ * name, with the hash of this machine's game definitions. It returns false
+ * when the name of the host cannot be resolved or memory runs out.
  */
-bool netClientCreate(NetClient* client, const char* host, uint16_t port, const char* name);
+bool netClientCreate(NetClient* client, const char* host, uint16_t port, const char* name,
+                     uint64_t definitionsHash);
 
 void netClientDestroy(NetClient* client);
 
 /* Answers every message that waits. It never blocks. */
 void netClientUpdate(NetClient* client);
 
-/* Tells the relay whether the player is ready to start. */
-void netClientSetReady(NetClient* client, bool ready);
+/*
+ * Tells the relay whether the player is ready to start, with the hash of
+ * this machine's copy of the lobby's map; the relay lets a player be ready
+ * only with the host's map.
+ */
+void netClientSetReady(NetClient* client, bool ready, uint64_t mapHash);
 
 /*
  * Before the match runs the tick, sends the local player's commands for

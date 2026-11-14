@@ -5,7 +5,9 @@
  * whose orders travel through the network like a human's. The network
  * loses a tenth of its datagrams and delays every message.
  *
- * Both machines must reach the same state at the same tick, and the relay
+ * Before the game, a machine with other game definitions must be refused
+ * with the reason, and a player whose map differs from the host's must not
+ * become ready. Both machines must reach the same state at the same tick, and the relay
  * must find no disagreement. A change made to one machine's world must be
  * caught as a disagreement. When the second player leaves, the first must
  * play on, with a computer opponent taking over the empty slot.
@@ -38,6 +40,10 @@ typedef struct Machine {
     Opponent* autopilot;
     bool playing;
 } Machine;
+
+/* The hashes the relay compares; the test makes them up, as only their equality counts. */
+static const uint64_t DEFINITIONS_HASH = 0x1234;
+static const uint64_t MAP_HASH = 0x5678;
 
 static NetServer* server;
 static Machine machines[PLAYERS];
@@ -114,17 +120,47 @@ static void playUntil(uint32_t lastTick) {
     CHECK(!"the game stalled");
 }
 
+/* Lets the network run until the relay's lobby shows the slot as ready or not. */
+static void settle(uint8_t slot, bool ready) {
+    for (uint32_t round = 0; round < 200000; round++) {
+        netServerUpdate(server);
+        for (uint32_t number = 0; number < PLAYERS; number++) {
+            netClientUpdate(&machines[number].client);
+        }
+        if (round > 1000 && netServerLobby(server)->slots[slot].ready == ready) {
+            return;
+        }
+    }
+    CHECK(netServerLobby(server)->slots[slot].ready == ready);
+}
+
+/* A machine with other game definitions is refused, and told why. */
+static void refuseStranger(uint16_t port) {
+    static NetClient stranger;
+    CHECK(netClientCreate(&stranger, "127.0.0.1", port, "Stranger", DEFINITIONS_HASH + 1));
+    for (uint32_t round = 0; round < ROUND_LIMIT && stranger.state != NET_CLIENT_REFUSED; round++) {
+        netServerUpdate(server);
+        netClientUpdate(&stranger);
+    }
+    CHECK(stranger.state == NET_CLIENT_REFUSED && strstr(stranger.reason, "definitions") != NULL);
+    netClientDestroy(&stranger);
+}
+
 /* Connects both players, makes them ready and starts the game. */
 static void startGame(uint16_t port) {
     char error[256];
-    server = netServerCreate(port, "crossing", PLAYERS, error, sizeof error);
+    server =
+        netServerCreate(port, "crossing", MAP_HASH, PLAYERS, DEFINITIONS_HASH, error, sizeof error);
     CHECK(server != NULL);
     const char* names[PLAYERS] = {"Host", "Guest"};
     for (uint32_t number = 0; number < PLAYERS; number++) {
-        CHECK(netClientCreate(&machines[number].client, "127.0.0.1", port, names[number]));
+        CHECK(netClientCreate(&machines[number].client, "127.0.0.1", port, names[number],
+                              DEFINITIONS_HASH));
         netTransportSimulate(machines[number].client.transport, 0.1F, 15, 1000 + number);
     }
+    refuseStranger(port);
     bool everyoneReady = false;
+    bool wrongMapTried = false;
     for (uint32_t round = 0; round < ROUND_LIMIT && !netServerStarted(server); round++) {
         netServerUpdate(server);
         bool inLobby = true;
@@ -132,9 +168,15 @@ static void startGame(uint16_t port) {
             netClientUpdate(&machines[number].client);
             inLobby &= machines[number].client.state == NET_CLIENT_LOBBY;
         }
+        if (inLobby && !wrongMapTried) {
+            /* With another map the first player cannot become ready. */
+            netClientSetReady(&machines[0].client, true, MAP_HASH + 1);
+            wrongMapTried = true;
+            settle(machines[0].client.slot, false);
+        }
         if (inLobby && !everyoneReady) {
             for (uint32_t number = 0; number < PLAYERS; number++) {
-                netClientSetReady(&machines[number].client, true);
+                netClientSetReady(&machines[number].client, true, MAP_HASH);
             }
             everyoneReady = true;
         }

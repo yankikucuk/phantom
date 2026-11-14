@@ -158,8 +158,9 @@ void netTransportFlush(NetTransport* transport) {
 
 void netTransportDrop(NetTransport* transport, uint32_t peer) {
     ENetPeer* target = peerOf(transport, peer);
+    /* The messages already queued for the peer, such as the reason it is refused, go out first. */
     if (target != NULL) {
-        enet_peer_disconnect(target, 0);
+        enet_peer_disconnect_later(target, 0);
     }
 }
 

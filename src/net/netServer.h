@@ -20,11 +20,13 @@ typedef struct NetServer NetServer;
 
 /*
  * Listens on the port for a game on the named map with the number of
- * slots, all open. It returns NULL and writes the reason when the port
- * cannot be opened or memory runs out.
+ * slots, all open. Players are let in only with the host's engine version
+ * and definitions, and may only be ready with the map of the hash. It
+ * returns NULL and writes the reason when the port cannot be opened or
+ * memory runs out.
  */
-NetServer* netServerCreate(uint16_t port, const char* mapName, uint32_t slotCount, char* error,
-                           size_t errorCapacity);
+NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash, uint32_t slotCount,
+                           uint64_t definitionsHash, char* error, size_t errorCapacity);
 
 /* Closes every connection and frees the relay. */
 void netServerDestroy(NetServer* server);
@@ -40,8 +42,11 @@ void netServerUpdate(NetServer* server);
 bool netServerSetSlot(NetServer* server, uint8_t slot, NetSlotKind kind, const char* script,
                       uint8_t difficulty);
 
-/* Chooses another map with its number of slots, opening them all again but the humans'. */
-bool netServerSetMap(NetServer* server, const char* mapName, uint32_t slotCount);
+/*
+ * Chooses another map with its hash and number of slots, opening them all
+ * again but the humans', who must say again that they are ready.
+ */
+bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, uint32_t slotCount);
 
 /*
  * Starts the game with the seed when at least one human holds a slot and

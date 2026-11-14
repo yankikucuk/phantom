@@ -9,37 +9,51 @@
 
 enum {
     HOST_CAPACITY = 256,
+    ERROR_CAPACITY = 512,
 };
 
-/* Reads the number of players of the map, which becomes the number of slots. */
-static uint32_t playersOfMap(const char* gameFolder, const char* mapName, char* error,
-                             size_t errorCapacity) {
-    GameDefinitions* definitions = malloc(sizeof *definitions);
+/* Loads the game's definitions, which every machine must share. */
+static bool loadDefinitions(MultiplayerSession* session, const char* gameFolder, char* error,
+                            size_t errorCapacity) {
+    snprintf(session->gameFolder, sizeof session->gameFolder, "%s", gameFolder);
+    session->definitions = malloc(sizeof *session->definitions);
+    return session->definitions != NULL &&
+           definitionsLoad(gameFolder, session->definitions, error, errorCapacity);
+}
+
+/* Reads this machine's copy of a map: its hash and number of players, or false without one. */
+static bool readMap(const MultiplayerSession* session, const char* mapName, uint64_t* hash,
+                    uint32_t* players, char* error, size_t errorCapacity) {
     GameMap* map = malloc(sizeof *map);
-    uint32_t players = 0;
-    if (definitions != NULL && map != NULL &&
-        definitionsLoad(gameFolder, definitions, error, errorCapacity) &&
-        mapLoad(gameFolder, mapName, definitions, map, error, errorCapacity)) {
-        players = map->playerCount;
+    bool loaded = map != NULL && mapLoad(session->gameFolder, mapName, session->definitions, map,
+                                         error, errorCapacity);
+    if (loaded) {
+        *hash = mapHash(map);
+        *players = map->playerCount;
         mapRelease(map);
     }
-    free(definitions);
     free(map);
-    return players;
+    return loaded;
 }
 
 bool multiplayerHost(MultiplayerSession* session, const char* gameFolder, const char* mapName,
                      uint16_t port, const char* playerName, char* error, size_t errorCapacity) {
     memset(session, 0, sizeof *session);
-    uint32_t players = playersOfMap(gameFolder, mapName, error, errorCapacity);
-    if (players == 0) {
+    uint64_t hash = 0;
+    uint32_t players = 0;
+    if (!loadDefinitions(session, gameFolder, error, errorCapacity) ||
+        !readMap(session, mapName, &hash, &players, error, errorCapacity)) {
+        multiplayerClose(session);
         return false;
     }
-    session->server = netServerCreate(port, mapName, players, error, errorCapacity);
+    uint64_t definitions = definitionsHash(session->definitions);
+    session->server =
+        netServerCreate(port, mapName, hash, players, definitions, error, errorCapacity);
     if (session->server == NULL) {
+        multiplayerClose(session);
         return false;
     }
-    if (!netClientCreate(&session->client, "127.0.0.1", port, playerName)) {
+    if (!netClientCreate(&session->client, "127.0.0.1", port, playerName, definitions)) {
         snprintf(error, errorCapacity, "the host cannot join its own game");
         multiplayerClose(session);
         return false;
@@ -48,8 +62,8 @@ bool multiplayerHost(MultiplayerSession* session, const char* gameFolder, const 
     return true;
 }
 
-bool multiplayerJoin(MultiplayerSession* session, const char* address, const char* playerName,
-                     char* error, size_t errorCapacity) {
+bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder, const char* address,
+                     const char* playerName, char* error, size_t errorCapacity) {
     memset(session, 0, sizeof *session);
     char host[HOST_CAPACITY];
     const char* colon = strrchr(address, ':');
@@ -63,12 +77,33 @@ bool multiplayerJoin(MultiplayerSession* session, const char* address, const cha
     }
     memcpy(host, address, hostLength);
     host[hostLength] = '\0';
-    if (!netClientCreate(&session->client, host, (uint16_t)port, playerName)) {
+    if (!loadDefinitions(session, gameFolder, error, errorCapacity)) {
+        multiplayerClose(session);
+        return false;
+    }
+    if (!netClientCreate(&session->client, host, (uint16_t)port, playerName,
+                         definitionsHash(session->definitions))) {
         snprintf(error, errorCapacity, "the host %s cannot be found", host);
+        multiplayerClose(session);
         return false;
     }
     session->connected = true;
     return true;
+}
+
+/* Checks this machine's copy of the lobby's map once the lobby names another. */
+static void checkLobbyMap(MultiplayerSession* session) {
+    const NetLobby* lobby = &session->client.lobby;
+    if (lobby->mapName[0] == '\0' || strcmp(lobby->mapName, session->checkedMap) == 0) {
+        return;
+    }
+    snprintf(session->checkedMap, sizeof session->checkedMap, "%s", lobby->mapName);
+    uint32_t players = 0;
+    char error[ERROR_CAPACITY];
+    session->checkedMapHash = 0;
+    session->mapMatches =
+        readMap(session, lobby->mapName, &session->checkedMapHash, &players, error, sizeof error) &&
+        session->checkedMapHash == lobby->mapHash;
 }
 
 void multiplayerUpdate(MultiplayerSession* session) {
@@ -77,7 +112,20 @@ void multiplayerUpdate(MultiplayerSession* session) {
     }
     if (session->connected) {
         netClientUpdate(&session->client);
+        checkLobbyMap(session);
+        /* The host may change the map's file without changing its name. */
+        if (session->mapMatches && session->client.lobby.mapHash != session->checkedMapHash) {
+            session->mapMatches = false;
+        }
     }
+}
+
+void multiplayerSetReady(MultiplayerSession* session, bool ready) {
+    netClientSetReady(&session->client, ready && session->mapMatches, session->checkedMapHash);
+}
+
+bool multiplayerMapMatches(const MultiplayerSession* session) {
+    return session->mapMatches;
 }
 
 bool multiplayerHosting(const MultiplayerSession* session) {
@@ -89,5 +137,6 @@ void multiplayerClose(MultiplayerSession* session) {
         netClientDestroy(&session->client);
     }
     netServerDestroy(session->server);
+    free(session->definitions);
     memset(session, 0, sizeof *session);
 }

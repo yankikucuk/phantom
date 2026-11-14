@@ -209,6 +209,17 @@ add_library(phantomNet STATIC
     net/netServer.c
     net/netTransport.c)
 target_link_libraries(phantomNet PUBLIC phantomSimulation PRIVATE enet phantomWarnings)
+# The relay refuses players of another build, so the build's commit is
+# compiled in; it is read when CMake configures the build.
+execute_process(COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    OUTPUT_VARIABLE phantomBuild OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+    RESULT_VARIABLE phantomBuildResult)
+if(NOT phantomBuildResult EQUAL 0 OR phantomBuild STREQUAL "")
+    set(phantomBuild "unknown")
+endif()
+target_compile_definitions(phantomNet PRIVATE
+    PHANTOM_VERSION="${PROJECT_VERSION}" PHANTOM_BUILD="${phantomBuild}")
 
 # Multiplayer games: a match run in lockstep through the network's client.
 add_library(phantomMultiplayer STATIC

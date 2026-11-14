@@ -22,13 +22,14 @@ struct NetServer {
     /* The slot of every connection, or NO_SLOT for one that has none. */
     uint8_t slotOfPeer[NET_MAX_SLOTS + SPARE_CONNECTIONS];
     uint32_t desyncCount;
+    uint64_t definitionsHash;
     /* The message being written or read, kept here because a turn is large. */
     NetMessage* message;
     NetTurn* turn;
 };
 
-NetServer* netServerCreate(uint16_t port, const char* mapName, uint32_t slotCount, char* error,
-                           size_t errorCapacity) {
+NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash, uint32_t slotCount,
+                           uint64_t definitionsHash, char* error, size_t errorCapacity) {
     NetServer* server = calloc(1, sizeof *server);
     if (server == NULL || slotCount == 0 || slotCount > NET_MAX_SLOTS || !netTransportStartup()) {
         snprintf(error, errorCapacity, "the relay cannot start");
@@ -46,7 +47,9 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint32_t slotCoun
     }
     memset(server->slotOfPeer, NO_SLOT, sizeof server->slotOfPeer);
     snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
+    server->lobby.mapHash = mapHash;
     server->lobby.slotCount = slotCount;
+    server->definitionsHash = definitionsHash;
     return server;
 }
 
@@ -96,8 +99,17 @@ static void refuse(NetServer* server, uint32_t peer, const char* reason) {
 }
 
 static void welcome(NetServer* server, uint32_t peer, const NetMessage* hello) {
-    if (hello->version != NET_PROTOCOL_VERSION) {
-        refuse(server, peer, "the game runs another version of the protocol");
+    char reason[NET_REASON_CAPACITY];
+    if (hello->version != NET_PROTOCOL_VERSION ||
+        strcmp(hello->engineVersion, netEngineVersion()) != 0) {
+        snprintf(reason, sizeof reason, "the host runs Phantom %s, and this machine %s",
+                 netEngineVersion(),
+                 hello->version == NET_PROTOCOL_VERSION ? hello->engineVersion : "an older one");
+        refuse(server, peer, reason);
+        return;
+    }
+    if (hello->number != server->definitionsHash) {
+        refuse(server, peer, "the game's definitions differ from the host's");
         return;
     }
     if (server->started || server->slotOfPeer[peer] != NO_SLOT) {
@@ -153,7 +165,9 @@ static void answer(NetServer* server, uint32_t peer, const uint8_t* bytes, size_
         return;
     }
     if (message->kind == NET_READY && !server->started) {
-        server->lobby.slots[slot].ready = message->ready;
+        /* Only a player with the host's map may be ready; the lobby tells them they are not. */
+        server->lobby.slots[slot].ready =
+            message->ready && message->number == server->lobby.mapHash;
         sendLobby(server);
     } else if (message->kind == NET_TURN_COMMANDS && server->started) {
         *server->turn = message->commands;
@@ -213,7 +227,7 @@ bool netServerSetSlot(NetServer* server, uint8_t slot, NetSlotKind kind, const c
     return true;
 }
 
-bool netServerSetMap(NetServer* server, const char* mapName, uint32_t slotCount) {
+bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, uint32_t slotCount) {
     if (server->started || slotCount == 0 || slotCount > NET_MAX_SLOTS) {
         return false;
     }
@@ -226,8 +240,10 @@ bool netServerSetMap(NetServer* server, const char* mapName, uint32_t slotCount)
         if (slot >= slotCount || server->lobby.slots[slot].kind != NET_SLOT_HUMAN) {
             server->lobby.slots[slot] = (NetSlot){.kind = NET_SLOT_OPEN};
         }
+        server->lobby.slots[slot].ready = false;
     }
     snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
+    server->lobby.mapHash = mapHash;
     server->lobby.slotCount = slotCount;
     sendLobby(server);
     return true;

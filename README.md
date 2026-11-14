@@ -445,7 +445,9 @@ phantom --join 192.168.1.20:41234 --name Friend       # another machine joins
 
 The lobby shows every slot of the map. The host turns free slots into
 computer opponents or closes them, everyone presses Ready, and the host
-starts the game. A player who leaves is replaced by a computer opponent,
+starts the game. Only players with the host's engine version, game
+definitions and map can join and be ready; the others are told why. A
+player who leaves is replaced by a computer opponent,
 and when the machines ever disagree each saves its state for comparing.
 Headless, a computer opponent can play the local player, which tries the
 network between two machines:

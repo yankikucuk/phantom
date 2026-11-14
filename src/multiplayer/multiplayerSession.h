@@ -2,6 +2,7 @@
 
 #include "net/netClient.h"
 #include "net/netServer.h"
+#include "simulation/definitions.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -13,30 +14,51 @@
  * machine, which the host's own client reaches over the loopback address.
  * The program updates the session every frame, in the lobby and in the
  * game.
+ *
+ * Every machine must play with the same engine, definitions and map, so
+ * the session sends the hash of its definitions when it connects and
+ * checks its own copy of every map the lobby names; a player whose copy
+ * differs from the host's cannot be ready.
  */
+
+enum {
+    MULTIPLAYER_FOLDER_CAPACITY = 1024,
+};
 
 typedef struct MultiplayerSession {
     /* The relay, on the hosting machine only. */
     NetServer* server;
     NetClient client;
     bool connected;
+    char gameFolder[MULTIPLAYER_FOLDER_CAPACITY];
+    GameDefinitions* definitions;
+    /* The lobby's map as this machine last checked it, and whether its copy is the host's. */
+    char checkedMap[NET_MAP_CAPACITY];
+    uint64_t checkedMapHash;
+    bool mapMatches;
 } MultiplayerSession;
 
 /*
  * Hosts a game of the map on the port, with as many slots as the map has
  * players, and joins it under the player's name. It returns false and
- * writes the reason when the map cannot be read or the port cannot be
- * opened.
+ * writes the reason when the game or the map cannot be read or the port
+ * cannot be opened.
  */
 bool multiplayerHost(MultiplayerSession* session, const char* gameFolder, const char* mapName,
                      uint16_t port, const char* playerName, char* error, size_t errorCapacity);
 
 /* Joins the game at the address, written as host:port, under the player's name. */
-bool multiplayerJoin(MultiplayerSession* session, const char* address, const char* playerName,
-                     char* error, size_t errorCapacity);
+bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder, const char* address,
+                     const char* playerName, char* error, size_t errorCapacity);
 
-/* Answers what waits on the network, the relay's side first. */
+/* Answers what waits on the network, the relay's side first, and checks a newly named map. */
 void multiplayerUpdate(MultiplayerSession* session);
+
+/* Tells the relay whether the player is ready, with this machine's copy of the lobby's map. */
+void multiplayerSetReady(MultiplayerSession* session, bool ready);
+
+/* Tells whether this machine's copy of the lobby's map is the host's. */
+bool multiplayerMapMatches(const MultiplayerSession* session);
 
 /* Tells whether this machine hosts the relay. */
 bool multiplayerHosting(const MultiplayerSession* session);

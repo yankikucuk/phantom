@@ -58,7 +58,10 @@ bool netTransportSend(NetTransport* transport, uint32_t peer, const uint8_t* byt
 /* Sends the network what waits to go out, without waiting for anything. */
 void netTransportFlush(NetTransport* transport);
 
-/* Disconnects a peer, which then receives NET_EVENT_DISCONNECTED. */
+/*
+ * Disconnects a peer once the messages already sent to it have gone out;
+ * both sides then receive NET_EVENT_DISCONNECTED.
+ */
 void netTransportDrop(NetTransport* transport, uint32_t peer);
 
 /* Writes the next event and returns true, or returns false when none waits. It never blocks. */

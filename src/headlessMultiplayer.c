@@ -55,8 +55,13 @@ static bool waitForStart(MultiplayerSession* session, const HeadlessMultiplayerS
                     client->state == NET_CLIENT_REFUSED ? client->reason : "the connection failed");
             return false;
         }
-        if (client->state == NET_CLIENT_LOBBY && !readySent) {
-            netClientSetReady(client, true);
+        if (client->state == NET_CLIENT_LOBBY && client->lobby.mapName[0] != '\0' && !readySent) {
+            if (!multiplayerMapMatches(session)) {
+                fprintf(stderr, "phantom: this machine's copy of %s differs from the host's\n",
+                        client->lobby.mapName);
+                return false;
+            }
+            multiplayerSetReady(session, true);
             readySent = true;
         }
         if (multiplayerHosting(session)) {
@@ -150,8 +155,8 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
         settings->hostPort != 0
             ? multiplayerHost(&session, settings->gameFolder, settings->mapName, settings->hostPort,
                               settings->playerName, error, sizeof error)
-            : multiplayerJoin(&session, settings->joinAddress, settings->playerName, error,
-                              sizeof error);
+            : multiplayerJoin(&session, settings->gameFolder, settings->joinAddress,
+                              settings->playerName, error, sizeof error);
     if (!connected) {
         fprintf(stderr, "phantom: %s\n", error);
         return false;

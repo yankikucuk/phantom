@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+const char* netEngineVersion(void) {
+    return PHANTOM_VERSION " (" PHANTOM_BUILD ")";
+}
+
 uint32_t netFirstTickOf(uint32_t turn) {
     return turn * NET_TURN_TICKS + 1;
 }
@@ -12,6 +16,7 @@ uint32_t netTurnOf(uint32_t tick) {
 
 static void writeLobby(const NetLobby* lobby, ByteWriter* writer) {
     byteWriteText(writer, lobby->mapName);
+    byteWriteNumber(writer, lobby->mapHash, 8);
     byteWriteNumber(writer, lobby->slotCount, 1);
     for (uint32_t number = 0; number < lobby->slotCount; number++) {
         const NetSlot* slot = &lobby->slots[number];
@@ -25,6 +30,7 @@ static void writeLobby(const NetLobby* lobby, ByteWriter* writer) {
 
 static bool readLobby(ByteReader* reader, NetLobby* lobby) {
     byteReadText(reader, lobby->mapName, sizeof lobby->mapName);
+    lobby->mapHash = byteReadNumber(reader, 8);
     uint64_t count = byteReadNumber(reader, 1);
     if (reader->broken || count > NET_MAX_SLOTS) {
         return false;
@@ -79,6 +85,8 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
     case NET_HELLO:
         byteWriteNumber(writer, message->version, 4);
         byteWriteText(writer, message->text);
+        byteWriteText(writer, message->engineVersion);
+        byteWriteNumber(writer, message->number, 8);
         break;
     case NET_WELCOME:
         byteWriteNumber(writer, message->slot, 1);
@@ -91,6 +99,7 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
         break;
     case NET_READY:
         byteWriteNumber(writer, message->ready, 1);
+        byteWriteNumber(writer, message->number, 8);
         break;
     case NET_START:
         writeLobby(&message->lobby, writer);
@@ -123,7 +132,12 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
     switch (message->kind) {
     case NET_HELLO:
         message->version = (uint32_t)byteReadNumber(reader, 4);
+        /* An older client stops after its name; the version check then refuses it plainly. */
         byteReadText(reader, message->text, sizeof message->text);
+        if (message->version == NET_PROTOCOL_VERSION) {
+            byteReadText(reader, message->engineVersion, sizeof message->engineVersion);
+            message->number = byteReadNumber(reader, 8);
+        }
         return true;
     case NET_WELCOME:
         message->slot = (uint8_t)byteReadNumber(reader, 1);
@@ -135,6 +149,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         return readLobby(reader, &message->lobby);
     case NET_READY:
         message->ready = byteReadNumber(reader, 1) != 0;
+        message->number = byteReadNumber(reader, 8);
         return true;
     case NET_START:
         if (!readLobby(reader, &message->lobby)) {

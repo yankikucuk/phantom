@@ -49,6 +49,20 @@ readiness, the start with the seed, each player's commands for a turn,
 the whole turns, the state hashes, the disagreement and the replacement
 of a player who left.
 
+### Versions
+
+Every machine must run the same engine with the same definitions on the
+same map, or the worlds drift apart. The owner therefore asked for a check
+when a player connects. The greeting carries the protocol's version, the
+engine's version with the commit it was built from, such as
+`0.1.0 (6fc1378)`, and the hash of the game's definitions; the relay
+refuses a player whose version or definitions differ from the host's and
+says why. The commit is read when CMake configures the build. The lobby
+carries the hash of the host's map, every machine checks its own copy of
+the map the lobby names, and a player whose copy differs cannot be ready;
+the lobby says so. The relay accepts readiness only with the host's map,
+so a changed client cannot slip past.
+
 ### Hashes
 
 After the last tick of every turn each machine sends its state hash, and
@@ -83,7 +97,9 @@ standard script at normal difficulty, take over the slot from that turn,
 so all of them add it before the same tick. The owner left open whether
 the game pauses first; it does not, because a player who left cannot come
 back until joining a running game exists, so there would be nothing to
-wait for. The pause belongs with that later part.
+wait for. The pause belongs with that later part. The owner added a rule for it: a
+machine whose state disagreed with the others may never join that game
+again.
 
 ### Headless games and tests
 

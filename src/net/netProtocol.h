@@ -21,7 +21,8 @@
  */
 
 enum {
-    NET_PROTOCOL_VERSION = 1,
+    NET_PROTOCOL_VERSION = 2,
+    NET_VERSION_CAPACITY = 64,
     NET_MAX_SLOTS = 8,
     NET_NAME_CAPACITY = 32,
     NET_MAP_CAPACITY = 64,
@@ -37,7 +38,11 @@ enum {
 };
 
 typedef enum NetMessageKind {
-    /* A client greets the relay: the protocol version and the player's name. */
+    /*
+     * A client greets the relay: the protocol version, the player's name,
+     * the engine's version and the hash of the game's definitions, which
+     * must all match the host's.
+     */
     NET_HELLO = 1,
     /* The relay accepts a client into a slot. */
     NET_WELCOME,
@@ -45,7 +50,7 @@ typedef enum NetMessageKind {
     NET_REFUSE,
     /* The relay tells everyone the lobby: the map and the slots. */
     NET_LOBBY,
-    /* A client says whether it is ready to start. */
+    /* A client says whether it is ready, and the hash of its copy of the lobby's map. */
     NET_READY,
     /* The relay starts the game: the lobby as it stood and the seed. */
     NET_START,
@@ -79,6 +84,8 @@ typedef struct NetSlot {
 
 typedef struct NetLobby {
     char mapName[NET_MAP_CAPACITY];
+    /* The hash of the host's map, which every player's copy must match to be ready. */
+    uint64_t mapHash;
     uint32_t slotCount;
     NetSlot slots[NET_MAX_SLOTS];
 } NetLobby;
@@ -100,6 +107,7 @@ typedef struct NetMessage {
     uint32_t turn;
     uint64_t number;
     char text[NET_REASON_CAPACITY];
+    char engineVersion[NET_VERSION_CAPACITY];
     NetLobby lobby;
     NetTurn commands;
 } NetMessage;
@@ -112,6 +120,13 @@ bool netEncode(const NetMessage* message, ByteWriter* writer);
  * message, such as one cut short or with more commands than a turn holds.
  */
 bool netDecode(const uint8_t* bytes, size_t size, NetMessage* message);
+
+/*
+ * Returns the engine's version with the build it was made from, such as
+ * "0.1.0 (6fc1378)". Machines of other builds may simulate differently, so
+ * a host refuses players whose version differs.
+ */
+const char* netEngineVersion(void);
 
 /* Returns the first tick of a turn; turn zero holds the ticks 1 to NET_TURN_TICKS. */
 uint32_t netFirstTickOf(uint32_t turn);

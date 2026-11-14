@@ -9,9 +9,11 @@
 /* The relay is the client's only peer. */
 static const uint32_t RELAY = 0;
 
-bool netClientCreate(NetClient* client, const char* host, uint16_t port, const char* name) {
+bool netClientCreate(NetClient* client, const char* host, uint16_t port, const char* name,
+                     uint64_t definitionsHash) {
     memset(client, 0, sizeof *client);
     snprintf(client->name, sizeof client->name, "%s", name);
+    client->definitionsHash = definitionsHash;
     client->message = calloc(1, sizeof *client->message);
     if (client->message == NULL || !netLockstepCreate(&client->lockstep)) {
         free(client->message);
@@ -57,6 +59,8 @@ static void sayHello(NetClient* client) {
     message->kind = NET_HELLO;
     message->version = NET_PROTOCOL_VERSION;
     snprintf(message->text, sizeof message->text, "%s", client->name);
+    snprintf(message->engineVersion, sizeof message->engineVersion, "%s", netEngineVersion());
+    message->number = client->definitionsHash;
     sendMessage(client, message);
 }
 
@@ -120,10 +124,11 @@ void netClientUpdate(NetClient* client) {
     }
 }
 
-void netClientSetReady(NetClient* client, bool ready) {
+void netClientSetReady(NetClient* client, bool ready, uint64_t mapHash) {
     memset(client->message, 0, sizeof *client->message);
     client->message->kind = NET_READY;
     client->message->ready = ready;
+    client->message->number = mapHash;
     sendMessage(client, client->message);
 }
 

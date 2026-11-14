@@ -77,8 +77,8 @@ static bool carryOut(MultiplayerSession* session, const LobbySettings* settings,
     const NetLobby* lobby = &client->lobby;
     switch (choice.action) {
     case LOBBY_TOGGLE_READY:
-        netClientSetReady(client,
-                          !(client->slot < lobby->slotCount && lobby->slots[client->slot].ready));
+        multiplayerSetReady(session,
+                            !(client->slot < lobby->slotCount && lobby->slots[client->slot].ready));
         break;
     case LOBBY_CYCLE_SLOT: {
         const NetSlot* slot = &netServerLobby(session->server)->slots[choice.slot];
@@ -98,7 +98,14 @@ static bool carryOut(MultiplayerSession* session, const LobbySettings* settings,
     return true;
 }
 
-static void describeConnection(LobbyStage* stage, const NetClient* client) {
+static void describeConnection(LobbyStage* stage, const MultiplayerSession* session) {
+    const NetClient* client = &session->client;
+    if (client->state == NET_CLIENT_LOBBY && client->lobby.mapName[0] != '\0' &&
+        !multiplayerMapMatches(session)) {
+        snprintf(stage->status, sizeof stage->status,
+                 "This machine's copy of %s differs from the host's", client->lobby.mapName);
+        return;
+    }
     switch (client->state) {
     case NET_CLIENT_CONNECTING:
         snprintf(stage->status, sizeof stage->status, "Connecting...");
@@ -163,7 +170,7 @@ bool lobbyScreenRun(Platform* platform, MultiplayerSession* session,
         if (client->lobby.mapName[0] != '\0') {
             showMap(&stage, platform, settings->gameFolder, client->lobby.mapName);
         }
-        describeConnection(&stage, client);
+        describeConnection(&stage, session);
         LobbyChoice choice;
         drawLobby(&stage, platform, &choice, session);
         /* A refused or lost connection stays on the screen with its reason until the player leaves.
