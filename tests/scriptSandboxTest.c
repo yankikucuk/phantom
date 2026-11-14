@@ -64,6 +64,15 @@ static void testSimulationStatesAreDeterministic(void) {
     checkFails(SCRIPT_FOR_SIMULATION, LIMITS, "local half = 1 / 2", "deterministic mode");
     checkFails(SCRIPT_FOR_SIMULATION, LIMITS, "local half = 0.5", "deterministic mode");
     CHECK(runs(SCRIPT_FOR_LOADING, "assert(1 / 2 == 0.5 and math.pi > 3)"));
+    /* Finalisers and weak tables depend on when the collector runs, so they are refused. */
+    checkFails(SCRIPT_FOR_SIMULATION, LIMITS, "setmetatable({}, { __gc = print })",
+               "not deterministic");
+    checkFails(SCRIPT_FOR_SIMULATION, LIMITS, "setmetatable({}, { __mode = 'k' })",
+               "not deterministic");
+    CHECK(runs(SCRIPT_FOR_SIMULATION,
+               "local t = setmetatable({}, { __index = function() return 7 end })\n"
+               "assert(t.anything == 7 and getmetatable(t) ~= nil)"));
+    CHECK(runs(SCRIPT_FOR_LOADING, "setmetatable({}, { __mode = 'k' })"));
 }
 
 static void testMemoryIsCapped(void) {

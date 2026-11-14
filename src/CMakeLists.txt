@@ -41,6 +41,16 @@ add_library(phantomScript STATIC
     script/script.c)
 target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnings)
 
+# The mission runtime runs a mission's Lua script inside the simulation and
+# gives it the mission interface. It belongs to the script layer, because it
+# uses the Lua interface, and it reaches into the world it runs in.
+add_library(phantomMission STATIC
+    script/mission.c
+    script/missionApi.c
+    script/missionState.c)
+target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
+    PRIVATE lua phantomWarnings)
+
 # The data layer loads game definitions and maps through the script host
 # and converts them into the C structures of the simulation.
 add_library(phantomData STATIC

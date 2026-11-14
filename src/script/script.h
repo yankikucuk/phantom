@@ -30,6 +30,8 @@ typedef enum ScriptPurpose {
      * The state runs inside the simulation. It uses the deterministic mode
      * of Lua, so creating a floating-point number raises an error, and
      * math.pi, math.huge, math.random and math.randomseed are removed.
+     * setmetatable refuses metatables with __gc or __mode, whose effects
+     * would depend on when the collector runs.
      */
     SCRIPT_FOR_SIMULATION,
 } ScriptPurpose;

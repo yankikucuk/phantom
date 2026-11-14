@@ -1,5 +1,7 @@
 #include "script/script.h"
 
+#include "script/scriptState.h"
+
 #include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
@@ -97,6 +99,30 @@ static int loadTextOnly(lua_State* state) {
     return lua_gettop(state);
 }
 
+/*
+ * Replaces the standard setmetatable, which is kept as an upvalue, in the
+ * states of the simulation. A metatable with __gc runs code whenever the
+ * collector happens to free a table, and one with __mode lets the collector
+ * empty a table at such a moment. The collector's timing depends on the
+ * memory layout of each machine, so both would break determinism.
+ */
+static int setDeterministicMetatable(lua_State* state) {
+    if (lua_type(state, 2) == LUA_TTABLE) {
+        lua_pushliteral(state, "__gc");
+        bool collects = lua_rawget(state, 2) != LUA_TNIL;
+        lua_pushliteral(state, "__mode");
+        bool weak = lua_rawget(state, 2) != LUA_TNIL;
+        lua_pop(state, 2);
+        if (collects || weak) {
+            return luaL_error(state, "metatables with __gc or __mode are not deterministic");
+        }
+    }
+    lua_pushvalue(state, lua_upvalueindex(1));
+    lua_insert(state, 1);
+    lua_call(state, lua_gettop(state) - 1, LUA_MULTRET);
+    return lua_gettop(state);
+}
+
 static void removeField(lua_State* state, const char* table, const char* field) {
     if (lua_getglobal(state, table) == LUA_TTABLE) {
         lua_pushnil(state);
@@ -128,6 +154,9 @@ static void openLibraries(lua_State* state, ScriptPurpose purpose) {
     if (purpose == SCRIPT_FOR_SIMULATION) {
         removeField(state, "math", "pi");
         removeField(state, "math", "huge");
+        lua_getglobal(state, "setmetatable");
+        lua_pushcclosure(state, setDeterministicMetatable, 1);
+        lua_setglobal(state, "setmetatable");
     }
     lua_getglobal(state, "load");
     lua_pushcclosure(state, loadTextOnly, 1);
@@ -231,6 +260,24 @@ bool scriptRunFile(Script* script, const char* path) {
 
 const char* scriptError(const Script* script) {
     return script->error;
+}
+
+lua_State* scriptLuaState(Script* script) {
+    return script->state;
+}
+
+bool scriptCallProtected(Script* script, int argumentCount, int resultCount) {
+    script->running = true;
+    int status = lua_pcall(script->state, argumentCount, resultCount, 0);
+    script->running = false;
+    if (status != LUA_OK) {
+        const char* message = lua_tostring(script->state, -1);
+        fail(script, message != NULL ? message : "the script failed without a message");
+        lua_pop(script->state, 1);
+        return false;
+    }
+    script->error[0] = '\0';
+    return true;
 }
 
 void scriptRefillBudget(Script* script) {
