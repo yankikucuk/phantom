@@ -89,9 +89,12 @@ typedef struct EntityView {
     Handle entity;
     WorldPosition position;
     Angle facing;
+    /* The turret's facing, which equals the facing when the entity has no turret. */
+    Angle turretFacing;
     uint8_t owner;
     uint16_t entityType;
     Fixed health;
+    /* This is true while the entity travels along a route or a ready flow field. */
     bool moving;
     uint32_t lastShotTick;
     WorldPosition shotAt;
@@ -134,6 +137,8 @@ typedef struct World {
     Pool entities;
     WorldPosition* positions;
     Angle* facings;
+    /* Turrets face the world in these angles, not relative to the hull. */
+    Angle* turretFacings;
     uint8_t* owners;
     uint16_t* entityTypes;
     Fixed* healths;

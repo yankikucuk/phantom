@@ -28,6 +28,7 @@ typedef enum ComponentFlag {
     COMPONENT_HEALTH = 1 << 2,
     COMPONENT_SIGHT = 1 << 3,
     COMPONENT_BUILDING = 1 << 4,
+    COMPONENT_TURRET = 1 << 5,
 } ComponentFlag;
 
 /*
@@ -73,6 +74,14 @@ typedef struct SightDefinition {
     Fixed range;
 } SightDefinition;
 
+/*
+ * A turret aims the weapon on its own, so the hull keeps its facing while
+ * the turret turns toward the target. Its rate is already per tick.
+ */
+typedef struct TurretDefinition {
+    Angle turnRate;
+} TurretDefinition;
+
 /* A building occupies a rectangle of cells that nothing can move through. */
 typedef struct BuildingDefinition {
     uint8_t width;
@@ -80,8 +89,8 @@ typedef struct BuildingDefinition {
 } BuildingDefinition;
 
 /*
- * The simple shape that stands in for an entity's sprite until the sprite
- * pipeline exists. Only the renderer reads it.
+ * The simple shape that the renderer draws for an entity whose definition
+ * names no sprite, or whose sprite is missing. Only the renderer reads it.
  */
 typedef enum PlaceholderShape {
     /* Vehicles are drawn as a long body with a wedge at the front. */
@@ -101,12 +110,18 @@ typedef struct EntityDefinition {
     uint32_t components;
     /* The radius of the entity's round outline is measured in world units. */
     Fixed radius;
+    /*
+     * The sprite names the render recipe in the game's models folder and the
+     * frames packed from it, or is empty. Only the renderer reads it.
+     */
+    char sprite[DEFINITIONS_NAME_CAPACITY];
     PlaceholderShape placeholder;
     MovementDefinition movement;
     WeaponDefinition weapon;
     HealthDefinition health;
     SightDefinition sight;
     BuildingDefinition building;
+    TurretDefinition turret;
 } EntityDefinition;
 
 /*

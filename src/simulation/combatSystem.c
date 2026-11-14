@@ -3,7 +3,8 @@
 /*
  * Combat works in two systems. The weapon system lets every armed entity
  * keep or pick a target, follow a target it was ordered to attack, and
- * fire when its weapon is ready. Shots hit at once and only add to the
+ * fire when its weapon is ready. An entity with a turret aims the turret
+ * and leaves its hull as it is. Shots hit at once and only add to the
  * damage that waits for the damage system, so every shot of a tick lands,
  * whatever the order of the shooters. The damage system then lowers the
  * health and marks the entities that die, and the clean-up at the end of
@@ -15,7 +16,7 @@ enum {
     TARGET_SEARCH_INTERVAL = 8,
 };
 
-/* An entity with movement fires only while it faces its target this closely. */
+/* A mobile hull or a turret fires only while it points at its target this closely. */
 static const int32_t AIM_TOLERANCE = ANGLE_QUARTER_TURN / 4;
 
 /* A followed target that has moved this far from the goal causes a new route. */
@@ -122,6 +123,48 @@ static void fireAt(World* world, uint32_t index, uint32_t target) {
     weapon->shotAt = world->positions[target];
 }
 
+static Angle angleToTarget(const World* world, uint32_t index, uint32_t target) {
+    WorldPosition from = world->positions[index];
+    WorldPosition to = world->positions[target];
+    return angleOfVector(to.x - from.x, to.y - from.y);
+}
+
+/* Turns an angle toward the wanted one and tells whether it then points there closely enough. */
+static bool turnAndAim(Angle* facing, Angle wanted, Angle turnRate) {
+    *facing = turnToward(*facing, wanted, turnRate);
+    int32_t aimError = angleDifference(*facing, wanted);
+    return aimError <= AIM_TOLERANCE && aimError >= -AIM_TOLERANCE;
+}
+
+/*
+ * Turns a turret toward its target, or back over the hull when there is
+ * none in range, and tells whether it aims at the target.
+ */
+static bool aimTurret(World* world, uint32_t index, int32_t target) {
+    Angle wanted =
+        target >= 0 ? angleToTarget(world, index, (uint32_t)target) : world->facings[index];
+    bool aimed =
+        turnAndAim(&world->turretFacings[index], wanted, typeOf(world, index)->turret.turnRate);
+    return target >= 0 && aimed;
+}
+
+/*
+ * Decides whether the weapon may fire at a target in range. A turret aims
+ * on its own. Without one, a mobile entity turns its whole hull, and a
+ * building fires in every direction.
+ */
+static bool aimWeapon(World* world, uint32_t index, uint32_t components, uint32_t target,
+                      bool turretAimed) {
+    if (components & COMPONENT_TURRET) {
+        return turretAimed;
+    }
+    if ((components & COMPONENT_MOVEMENT) == 0) {
+        return true;
+    }
+    Angle wanted = angleToTarget(world, index, target);
+    return turnAndAim(&world->facings[index], wanted, typeOf(world, index)->movement.turnRate);
+}
+
 static void useWeapon(World* world, uint32_t index, uint32_t components) {
     Weapon* weapon = &world->weapons[index];
     if (weapon->cooldown > 0) {
@@ -133,32 +176,24 @@ static void useWeapon(World* world, uint32_t index, uint32_t components) {
     if (target < 0) {
         target = pickTarget(world, index, moving);
     }
-    if (target < 0) {
-        return;
-    }
-    if (!isInRange(world, index, (uint32_t)target)) {
+    if (target >= 0 && !isInRange(world, index, (uint32_t)target)) {
         if (mobile) {
             followTarget(world, index, (uint32_t)target);
         } else {
             dropTarget(weapon);
         }
+        target = -1;
+    }
+    /* A turret turns every tick, toward a target in range or back over the hull. */
+    bool turretAimed = (components & COMPONENT_TURRET) && aimTurret(world, index, target);
+    if (target < 0) {
         return;
     }
     if (moving) {
         stopMoving(world, index);
     }
-    if (mobile) {
-        WorldPosition from = world->positions[index];
-        WorldPosition to = world->positions[target];
-        Angle wanted = angleOfVector(to.x - from.x, to.y - from.y);
-        Angle turnRate = typeOf(world, index)->movement.turnRate;
-        world->facings[index] = turnToward(world->facings[index], wanted, turnRate);
-        int32_t aimError = angleDifference(world->facings[index], wanted);
-        if (aimError > AIM_TOLERANCE || aimError < -AIM_TOLERANCE) {
-            return;
-        }
-    }
-    if (weapon->cooldown == 0) {
+    bool aimed = aimWeapon(world, index, components, (uint32_t)target, turretAimed);
+    if (aimed && weapon->cooldown == 0) {
         fireAt(world, index, (uint32_t)target);
     }
 }

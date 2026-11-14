@@ -1,8 +1,8 @@
 /*
  * Tests combat on an open field: picking a target in range, the weapon
  * cooldown, damage, deferred removal of the dead, shots of one tick that
- * all land, an ordered attack that follows its target, and a building
- * that fires.
+ * all land, an ordered attack that follows its target, a building that
+ * fires, and a turret that aims while the hull keeps its facing.
  */
 
 #include "check.h"
@@ -123,10 +123,43 @@ static void testBuildingFires(void) {
     worldDestroy(&world);
 }
 
+/*
+ * A tank that faces north turns only its turret toward a target to the
+ * east, fires once the turret points at it, and turns the turret back over
+ * the hull when the target is gone.
+ */
+static void testTurretAimsOnItsOwn(void) {
+    World world;
+    createField(&world);
+    Handle tank = worldSpawn(&world, TEST_TANK, 0, testPosition(2, 2), ANGLE_QUARTER_TURN);
+    Handle dummy = worldSpawn(&world, TEST_DUMMY, 1, testPosition(4, 2), 0);
+    uint32_t index = handleIndex(tank);
+    CHECK(world.turretFacings[index] == ANGLE_QUARTER_TURN);
+    /* The tank finds the target on tick 8 and points within the tolerance on tick 15. */
+    tickUntil(&world, 14);
+    CHECK(healthOf(&world, dummy) == 40 * FIXED_ONE);
+    tickUntil(&world, 20);
+    CHECK(world.turretFacings[index] == 0);
+    CHECK(world.facings[index] == ANGLE_QUARTER_TURN);
+    CHECK(healthOf(&world, dummy) < 40 * FIXED_ONE);
+
+    static WorldSnapshot snapshot;
+    worldPublish(&world, &snapshot);
+    CHECK(snapshot.entities[0].turretFacing == 0 &&
+          snapshot.entities[0].facing == ANGLE_QUARTER_TURN);
+    CHECK(snapshot.entities[1].turretFacing == snapshot.entities[1].facing);
+
+    tickUntil(&world, 60);
+    CHECK(worldEntity(&world, dummy) == NULL);
+    CHECK(world.turretFacings[index] == ANGLE_QUARTER_TURN);
+    worldDestroy(&world);
+}
+
 int main(void) {
     testIdleUnitsFight();
     testShotsOfOneTickAllLand();
     testOrderedAttackFollowsTarget();
     testBuildingFires();
+    testTurretAimsOnItsOwn();
     return EXIT_SUCCESS;
 }

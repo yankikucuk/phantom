@@ -32,7 +32,7 @@ static const System SYSTEMS[] = {
 /* Returns the bytes of every array that is sized by the number of entities. */
 static size_t bytesPerEntity(void) {
     return sizeof(EntityRecord) + sizeof(uint16_t) + sizeof(bool) + sizeof(uint32_t) +
-           sizeof(WorldPosition) + sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
+           sizeof(WorldPosition) + 2 * sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
            sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Fixed) +
            sizeof(WorldPosition) + sizeof(Handle) + sizeof(int32_t);
 }
@@ -56,6 +56,7 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
 static bool createEntityArrays(World* world) {
     world->positions = ENTITY_ARRAY(world, WorldPosition);
     world->facings = ENTITY_ARRAY(world, Angle);
+    world->turretFacings = ENTITY_ARRAY(world, Angle);
     world->owners = ENTITY_ARRAY(world, uint8_t);
     world->entityTypes = ENTITY_ARRAY(world, uint16_t);
     world->healths = ENTITY_ARRAY(world, Fixed);
@@ -65,10 +66,10 @@ static bool createEntityArrays(World* world) {
     world->pushes = ENTITY_ARRAY(world, WorldPosition);
     world->routeRequests = ENTITY_ARRAY(world, Handle);
     world->neighbours.next = ENTITY_ARRAY(world, int32_t);
-    return world->positions != NULL && world->facings != NULL && world->owners != NULL &&
-           world->entityTypes != NULL && world->healths != NULL && world->movements != NULL &&
-           world->weapons != NULL && world->pendingDamage != NULL && world->pushes != NULL &&
-           world->routeRequests != NULL && world->neighbours.next != NULL;
+    return world->positions != NULL && world->facings != NULL && world->turretFacings != NULL &&
+           world->owners != NULL && world->entityTypes != NULL && world->healths != NULL &&
+           world->movements != NULL && world->weapons != NULL && world->pendingDamage != NULL &&
+           world->pushes != NULL && world->routeRequests != NULL && world->neighbours.next != NULL;
 }
 
 static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
@@ -138,6 +139,7 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     record->components = type->components;
     world->positions[index] = position;
     world->facings[index] = facing;
+    world->turretFacings[index] = facing;
     world->owners[index] = owner;
     world->entityTypes[index] = entityType;
     world->healths[index] = type->health.maximum;
@@ -300,6 +302,7 @@ static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     stateHashUint32(hash, world->owners[index]);
     hashPosition(hash, world->positions[index]);
     stateHashUint32(hash, world->facings[index]);
+    stateHashUint32(hash, world->turretFacings[index]);
     stateHashUint32(hash, (uint32_t)world->healths[index]);
     hashMovement(hash, &world->movements[index]);
     hashWeapon(hash, &world->weapons[index]);
@@ -338,6 +341,16 @@ uint64_t worldHash(const World* world) {
     return hash.value;
 }
 
+/* Tells whether an entity is on its way: along its own route, or along its group's ready field. */
+static bool isMoving(const World* world, uint32_t index) {
+    const Movement* movement = &world->movements[index];
+    if (movement->state == MOVEMENT_FOLLOWING) {
+        return true;
+    }
+    return movement->state == MOVEMENT_FLOWING && movement->flowField > 0 &&
+           world->flowFields.fields[movement->flowField - 1].state == FLOW_FIELD_READY;
+}
+
 void worldPublish(const World* world, WorldSnapshot* snapshot) {
     snapshot->tick = world->tick;
     snapshot->entityCount = 0;
@@ -345,14 +358,16 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
         if (entityAtIndex(world, index) == NULL) {
             continue;
         }
+        bool hasTurret = (entityAtIndex(world, index)->components & COMPONENT_TURRET) != 0;
         snapshot->entities[snapshot->entityCount++] = (EntityView){
             .entity = poolHandleAt(&world->entities, index),
             .position = world->positions[index],
             .facing = world->facings[index],
+            .turretFacing = hasTurret ? world->turretFacings[index] : world->facings[index],
             .owner = world->owners[index],
             .entityType = world->entityTypes[index],
             .health = world->healths[index],
-            .moving = world->movements[index].state == MOVEMENT_FOLLOWING,
+            .moving = isMoving(world, index),
             .lastShotTick = world->weapons[index].lastShotTick,
             .shotAt = world->weapons[index].shotAt,
         };

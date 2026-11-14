@@ -72,6 +72,16 @@ bool loaderText(Loader* loader, const char* place, const char* key, char* buffer
     return true;
 }
 
+bool loaderOptionalBoolean(Loader* loader, const char* place, const char* key, bool fallback,
+                           bool* value) {
+    *value = fallback;
+    ScriptRead read = scriptReadBoolean(loader->script, key, value);
+    if (read == SCRIPT_READ_WRONG_TYPE) {
+        return loaderFail(loader, "%s: %s must be true or false", place, key);
+    }
+    return true;
+}
+
 bool loaderInteger(Loader* loader, const char* place, const char* key, int64_t minimum,
                    int64_t maximum, int64_t* value) {
     if (scriptReadInteger(loader->script, key, value) != SCRIPT_READ_FOUND || *value < minimum ||

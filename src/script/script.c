@@ -343,6 +343,21 @@ static ScriptRead convertText(lua_State* state, char* buffer, size_t capacity) {
     return SCRIPT_READ_FOUND;
 }
 
+static ScriptRead convertBoolean(lua_State* state, bool* value) {
+    if (lua_type(state, -1) != LUA_TBOOLEAN) {
+        return lua_isnil(state, -1) ? SCRIPT_READ_MISSING : SCRIPT_READ_WRONG_TYPE;
+    }
+    *value = lua_toboolean(state, -1) != 0;
+    return SCRIPT_READ_FOUND;
+}
+
+ScriptRead scriptReadBoolean(Script* script, const char* key, bool* value) {
+    pushField(script->state, key);
+    ScriptRead result = convertBoolean(script->state, value);
+    lua_pop(script->state, 1);
+    return result;
+}
+
 ScriptRead scriptReadFixed(Script* script, const char* key, Fixed* value) {
     pushField(script->state, key);
     ScriptRead result = convertFixed(script->state, value);

@@ -105,6 +105,9 @@ bool scriptHasField(Script* script, const char* key);
  */
 ScriptRead scriptReadFixed(Script* script, const char* key, Fixed* value);
 
+/* Reads true or false under a key. Any other value is the wrong type. */
+ScriptRead scriptReadBoolean(Script* script, const char* key, bool* value);
+
 /* Reads a whole number under a key. Decimals count as the wrong type. */
 ScriptRead scriptReadInteger(Script* script, const char* key, int64_t* value);
 

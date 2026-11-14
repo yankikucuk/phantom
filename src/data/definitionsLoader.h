@@ -33,3 +33,10 @@ int32_t definitionsFindTerrainClass(const GameDefinitions* definitions, const ch
  * the command line write it. It returns false for any other name.
  */
 bool definitionsParseProjection(const char* name, ViewProjection* projection);
+
+/*
+ * Tells whether a name starts with a small letter and holds only letters
+ * and digits. Names of sprites and of their parts and animations become
+ * parts of file names, so they must be plain names.
+ */
+bool definitionsIsPlainName(const char* name);

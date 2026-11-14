@@ -50,6 +50,10 @@ bool loaderText(Loader* loader, const char* place, const char* key, char* buffer
 bool loaderInteger(Loader* loader, const char* place, const char* key, int64_t minimum,
                    int64_t maximum, int64_t* value);
 
+/* Reads true or false under the key, which leaves the fallback when the key is absent. */
+bool loaderOptionalBoolean(Loader* loader, const char* place, const char* key, bool fallback,
+                           bool* value);
+
 /* Reads a number that must exist and be greater than zero. */
 bool loaderPositive(Loader* loader, const char* place, const char* key, Fixed* value);
 

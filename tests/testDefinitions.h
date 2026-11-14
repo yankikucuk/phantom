@@ -17,6 +17,8 @@ enum {
     TEST_TOWER = 1,
     /* The dummy moves and can be hit, but it has no weapon. */
     TEST_DUMMY = 2,
+    /* The tank is a shooter whose turret turns a tenth of a quarter turn per tick. */
+    TEST_TANK = 3,
 };
 
 static inline GameDefinitions testDefinitions(void) {
@@ -30,7 +32,7 @@ static inline GameDefinitions testDefinitions(void) {
     WeaponDefinition weapon = {
         .range = 3 * FIXED_ONE, .damage = 10 * FIXED_ONE, .cooldownTicks = 5};
     MovementDefinition movement = {.speed = FIXED_ONE / 10, .turnRate = ANGLE_QUARTER_TURN};
-    definitions.entityTypeCount = 3;
+    definitions.entityTypeCount = 4;
     definitions.entityTypes[TEST_SHOOTER] = (EntityDefinition){
         .name = "shooter",
         .components = COMPONENT_MOVEMENT | COMPONENT_WEAPON | COMPONENT_HEALTH,
@@ -54,6 +56,10 @@ static inline GameDefinitions testDefinitions(void) {
         .movement = movement,
         .health = {40 * FIXED_ONE},
     };
+    definitions.entityTypes[TEST_TANK] = definitions.entityTypes[TEST_SHOOTER];
+    strcpy(definitions.entityTypes[TEST_TANK].name, "tank");
+    definitions.entityTypes[TEST_TANK].components |= COMPONENT_TURRET;
+    definitions.entityTypes[TEST_TANK].turret.turnRate = ANGLE_QUARTER_TURN / 10;
     return definitions;
 }
 

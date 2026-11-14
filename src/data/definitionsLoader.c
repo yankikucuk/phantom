@@ -190,6 +190,12 @@ static bool readComponents(Loader* loader, const GameDefinitions* definitions, c
         type->components |= COMPONENT_WEAPON;
         valid = readWeapon(loader, definitions->ticksPerSecond, place, &type->weapon);
     }
+    if (valid && scriptHasField(script, "turret")) {
+        type->components |= COMPONENT_TURRET;
+        Fixed turnRate = 0;
+        valid = readSingleValue(loader, place, "turret", "turnRate", &turnRate);
+        type->turret.turnRate = turnRatePerTick(turnRate, definitions->ticksPerSecond);
+    }
     if (valid && scriptHasField(script, "health")) {
         type->components |= COMPONENT_HEALTH;
         valid = readSingleValue(loader, place, "health", "maximum", &type->health.maximum);
@@ -206,7 +212,42 @@ static bool readComponents(Loader* loader, const GameDefinitions* definitions, c
         (type->components & COMPONENT_BUILDING)) {
         return loaderFail(loader, "%s: a building cannot have a movement component", place);
     }
+    if (valid && (type->components & COMPONENT_TURRET) && !(type->components & COMPONENT_WEAPON)) {
+        return loaderFail(loader, "%s: a turret needs a weapon component", place);
+    }
     return valid;
+}
+
+bool definitionsIsPlainName(const char* name) {
+    if (name[0] < 'a' || name[0] > 'z') {
+        return false;
+    }
+    for (const char* letter = name; *letter != '\0'; letter++) {
+        bool lower = *letter >= 'a' && *letter <= 'z';
+        bool upper = *letter >= 'A' && *letter <= 'Z';
+        bool digit = *letter >= '0' && *letter <= '9';
+        if (!lower && !upper && !digit) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Reads the optional sprite name, which becomes part of file names. */
+static bool readSprite(Loader* loader, const char* place, EntityDefinition* type) {
+    if (!scriptHasField(loader->script, "sprite")) {
+        return true;
+    }
+    if (!loaderText(loader, place, "sprite", type->sprite, sizeof type->sprite)) {
+        return false;
+    }
+    if (!definitionsIsPlainName(type->sprite)) {
+        return loaderFail(loader,
+                          "%s: sprite must start with a small letter and hold only "
+                          "letters and digits",
+                          place);
+    }
+    return true;
 }
 
 /* These are the Lua names of the placeholder shapes, in the order of PlaceholderShape. */
@@ -249,7 +290,8 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
         return loaderFail(loader, "%s: the name is used twice", place);
     }
     return loaderPositive(loader, place, "radius", &type->radius) &&
-           readComponents(loader, definitions, place, type) && readPlaceholder(loader, place, type);
+           readComponents(loader, definitions, place, type) && readSprite(loader, place, type) &&
+           readPlaceholder(loader, place, type);
 }
 
 bool definitionsParseProjection(const char* name, ViewProjection* projection) {
@@ -379,11 +421,13 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, (uint32_t)type->sight.range);
     stateHashUint32(hash, type->building.width);
     stateHashUint32(hash, type->building.height);
+    stateHashUint32(hash, type->turret.turnRate);
 }
 
 /*
- * The hash covers everything that the simulation reads. The title and
- * the view settings only change how the game looks, so they are left out.
+ * The hash covers everything that the simulation reads. The title, the
+ * view settings, the sprites and the placeholders only change how the game
+ * looks, so they are left out.
  */
 uint64_t definitionsHash(const GameDefinitions* definitions) {
     StateHash hash = stateHashBegin();
