@@ -194,6 +194,17 @@ add_executable(phantom main.c)
 target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomAudio phantomVideo
     phantomWarnings)
 
+# The map editor's library: brushes, placing and the history of a map open
+# in the editor, without windows or drawing, so the tests drive it directly.
+add_library(phantomEditor STATIC
+    editor/editorBrush.c
+    editor/editorDocument.c
+    editor/editorHistory.c)
+target_link_libraries(phantomEditor PUBLIC phantomData PRIVATE phantomWarnings)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomEditor PUBLIC m)
+endif()
+
 # The art pipeline turns the models of a game into sprites: it reads the
 # render recipes, keeps the render cache, packs atlases and writes the
 # frame index. The program phantomArt drives Blender and the packer; the

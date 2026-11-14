@@ -547,13 +547,14 @@ The decisions below are listed in the order in which they were made.
 | `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
 | `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
 | `src/script` | The Lua host and its sandbox, and the runtimes and Lua interfaces of mission scripts and computer opponents; the only code that uses the Lua interface |
-| `src/data` | The loaders of game definitions, maps, terrain sets and sprite frame indexes, and the generated material weights |
+| `src/data` | The loaders of game definitions, maps and their `.phx` packages, terrain sets and sprite frame indexes, and the generated material weights |
 | `src/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, saved state and the questions that opponents ask, which uses no floating point |
 | `src/replay` | Writing and reading replay files |
 | `src/save` | Writing and reading saved game files and their checked sections |
 | `src/audio` | Decoding sounds, streaming music, the mixer and the sound of a game's events |
 | `src/pack` | The packaging tool `phantomPack`, which encodes sound masters into Opus for release |
 | `src/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
+| `src/editor` | The map editor's library: the open map, its brushes for materials, classes and resources, placing units and areas, and the history of undo and redo, without windows so its tests drive it directly |
 | `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
