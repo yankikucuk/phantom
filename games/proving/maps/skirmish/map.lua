@@ -34,6 +34,28 @@ map = {
         },
     },
 
+    -- Two fields of ore lie at the northern and southern edges.
+    resources = {
+        legend = {
+            ["o"] = { type = "ore", amount = 300 },
+            ["O"] = { type = "ore", amount = 600 },
+        },
+        rows = {
+            "........oooo........",
+            "........oooo........",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+            "........oooo........",
+            "........oooo........",
+        },
+    },
+
     -- Positions are in cells from the south-western corner, and facings in
     -- degrees from east toward north.
     units = {

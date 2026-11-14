@@ -119,6 +119,99 @@ static bool readRow(Loader* loader, const GameDefinitions* definitions, GameMap*
     return valid;
 }
 
+/*
+ * Resolves a character of the resource layer through its legend, which is
+ * open on the script stack. Each entry is a table with the resource's
+ * type and the amount that every cell of that character holds.
+ */
+static bool readResourceEntry(Loader* loader, const GameDefinitions* definitions,
+                              unsigned char character, uint8_t* type, uint16_t* amount) {
+    char key[2] = {(char)character, '\0'};
+    char place[PLACE_CAPACITY];
+    snprintf(place, sizeof place, "map resources: legend '%c'", character);
+    char typeName[DEFINITIONS_NAME_CAPACITY];
+    int64_t units = 0;
+    if (!loaderOpenTable(loader, place, key)) {
+        return false;
+    }
+    bool valid = loaderText(loader, place, "type", typeName, sizeof typeName) &&
+                 loaderInteger(loader, place, "amount", 1, MAP_MAX_CELL_RESOURCES, &units);
+    scriptClose(loader->script);
+    int32_t found = -1;
+    for (uint32_t index = 0; valid && index < definitions->resourceCount; index++) {
+        found = strcmp(definitions->resources[index].name, typeName) == 0 ? (int32_t)index : found;
+    }
+    if (valid && found < 0) {
+        return loaderFail(loader, "%s: the resource %s does not exist", place, typeName);
+    }
+    *type = (uint8_t)found;
+    *amount = (uint16_t)units;
+    return valid;
+}
+
+/*
+ * Reads one row of the resource layer, which describes the cells at
+ * height y. A dot is a cell without resources, and every other character
+ * must be in the legend.
+ */
+static bool readResourceRow(Loader* loader, const GameDefinitions* definitions, GameMap* map,
+                            uint32_t position, uint32_t* cellCount) {
+    char row[ROW_CAPACITY];
+    scriptOpenField(loader->script, "rows");
+    ScriptRead read = scriptReadElementText(loader->script, position, row, sizeof row);
+    scriptClose(loader->script);
+    if (read != SCRIPT_READ_FOUND || strlen(row) != map->width) {
+        return loaderFail(loader, "map resources: row %u must be a string of %u cells", position,
+                          map->width);
+    }
+    uint32_t y = map->height - position;
+    scriptOpenField(loader->script, "legend");
+    bool valid = true;
+    for (uint32_t x = 0; x < map->width && valid; x++) {
+        if (row[x] == '.') {
+            continue;
+        }
+        uint32_t cell = y * map->width + x;
+        valid = readResourceEntry(loader, definitions, (unsigned char)row[x],
+                                  &map->resourceTypes[cell], &map->resourceAmounts[cell]);
+        (*cellCount)++;
+    }
+    scriptClose(loader->script);
+    if (valid && *cellCount > MAP_MAX_RESOURCE_CELLS) {
+        return loaderFail(loader, "map resources: at most %d cells may hold resources",
+                          MAP_MAX_RESOURCE_CELLS);
+    }
+    return valid;
+}
+
+/* Reads the optional resource layer, which has the same rows as the cell layer. */
+static bool readResources(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
+    if (!scriptHasField(loader->script, "resources")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "map", "resources")) {
+        return false;
+    }
+    bool valid = loaderOpenTable(loader, "map resources", "legend");
+    if (valid) {
+        scriptClose(loader->script);
+        valid = loaderOpenTable(loader, "map resources", "rows");
+    }
+    if (valid) {
+        uint32_t rowCount = scriptLength(loader->script);
+        scriptClose(loader->script);
+        if (rowCount != map->height) {
+            valid = loaderFail(loader, "map resources: rows must list %u rows", map->height);
+        }
+    }
+    uint32_t cellCount = 0;
+    for (uint32_t position = 1; position <= map->height && valid; position++) {
+        valid = readResourceRow(loader, definitions, map, position, &cellCount);
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
 static bool readTerrain(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
     if (!loaderOpenTable(loader, "map", "terrain")) {
         return false;
@@ -243,11 +336,14 @@ static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap*
         map->height = (uint32_t)height;
         map->terrain = calloc((size_t)width * (size_t)height, 1);
         map->cornerHeights = calloc(((size_t)width + 1) * ((size_t)height + 1), sizeof(Fixed));
-        valid = (map->terrain != NULL && map->cornerHeights != NULL) ||
+        map->resourceTypes = calloc((size_t)width * (size_t)height, 1);
+        map->resourceAmounts = calloc((size_t)width * (size_t)height, sizeof(uint16_t));
+        valid = (map->terrain != NULL && map->cornerHeights != NULL && map->resourceTypes != NULL &&
+                 map->resourceAmounts != NULL) ||
                 loaderFail(loader, "map: the cells do not fit in memory");
     }
     valid = valid && readPlayers(loader, map) && readTerrain(loader, definitions, map) &&
-            readUnits(loader, definitions, map);
+            readResources(loader, definitions, map) && readUnits(loader, definitions, map);
     scriptClose(loader->script);
     return valid;
 }
@@ -270,8 +366,12 @@ bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions*
 void mapRelease(GameMap* map) {
     free(map->terrain);
     free(map->cornerHeights);
+    free(map->resourceTypes);
+    free(map->resourceAmounts);
     map->terrain = NULL;
     map->cornerHeights = NULL;
+    map->resourceTypes = NULL;
+    map->resourceAmounts = NULL;
 }
 
 uint64_t mapHash(const GameMap* map) {
@@ -283,6 +383,10 @@ uint64_t mapHash(const GameMap* map) {
     size_t cornerCount = ((size_t)map->width + 1) * ((size_t)map->height + 1);
     for (size_t corner = 0; corner < cornerCount; corner++) {
         stateHashUint32(&hash, (uint32_t)map->cornerHeights[corner]);
+    }
+    stateHashBytes(&hash, map->resourceTypes, (size_t)map->width * map->height);
+    for (size_t cell = 0; cell < (size_t)map->width * map->height; cell++) {
+        stateHashUint32(&hash, map->resourceAmounts[cell]);
     }
     stateHashUint32(&hash, map->unitCount);
     for (uint32_t index = 0; index < map->unitCount; index++) {

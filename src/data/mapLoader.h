@@ -11,8 +11,8 @@
 /*
  * A map as it is loaded from maps/<name>/map.lua inside a game folder. The
  * file gives the title, the players, the terrain set and the resolution of
- * its material weights, the cell layer and the units on the map at the
- * start. The cell layer and the heights will move into terrain.bin, as the
+ * its material weights, the cell layer, the resources in the cells and the
+ * units on the map at the start. The cell layer and the heights will move into terrain.bin, as the
  * terrain decision describes, once the map editor exists.
  */
 
@@ -21,6 +21,9 @@ enum {
     MAP_MAX_PLAYERS = 8,
     MAP_MAX_START_UNITS = 512,
     MAP_NAME_CAPACITY = 64,
+    /* A map holds resources in at most this many cells, and a cell at most this many units. */
+    MAP_MAX_RESOURCE_CELLS = 16384,
+    MAP_MAX_CELL_RESOURCES = 65535,
 };
 
 /* A player slot describes one player of the map, and only the renderer uses its colour. */
@@ -46,7 +49,10 @@ typedef struct MapUnit {
  * y * width + x. The corner heights hold the height of every corner of
  * every cell in world units, (width + 1) * (height + 1) of them in the
  * same order, and they are all zero until maps can describe heights. The
- * map owns both arrays and mapRelease frees them.
+ * resource arrays hold, in the order of the cells, the resource type of
+ * every cell and how many units of it the cell holds at the start, where
+ * zero means that the cell holds none. The map owns all of its arrays and
+ * mapRelease frees them.
  */
 typedef struct GameMap {
     char title[MAP_NAME_CAPACITY];
@@ -54,6 +60,8 @@ typedef struct GameMap {
     uint32_t height;
     uint8_t* terrain;
     Fixed* cornerHeights;
+    uint8_t* resourceTypes;
+    uint16_t* resourceAmounts;
     /* The terrain set gives the materials that the renderer paints the cells with. */
     char terrainSet[DEFINITIONS_NAME_CAPACITY];
     /* Each cell has this many material weights along each edge, either two or four. */

@@ -1,6 +1,6 @@
 /*
  * Loads the test map of the proving ground and checks its size, players,
- * cell layer and starting units. A missing map must be reported.
+ * cell layer, resource layer and starting units. A missing map must be reported.
  */
 
 #include "check.h"
@@ -37,7 +37,19 @@ static void testCrossing(void) {
     CHECK(cellAt(&map, 22, 26) == cliff);
     CHECK(cellAt(&map, 23, 15) == 0);
 
-    CHECK(map.unitCount == 28);
+    CHECK(map.unitCount == 34);
+    CHECK(map.units[28].entityType == definitionsFindEntityType(&definitions, "constructionYard"));
+
+    /* The rich field in the pass holds 600 ore per cell, and the corner fields 300. */
+    uint32_t pass = 15 * map.width + 22;
+    CHECK(map.resourceTypes[pass] == 0 && map.resourceAmounts[pass] == 600);
+    CHECK(map.resourceAmounts[31 * map.width + 6] == 300);
+    CHECK(map.resourceAmounts[0] == 0 && map.resourceAmounts[16 * map.width + 4] == 0);
+    uint32_t fieldCells = 0;
+    for (uint32_t cell = 0; cell < map.width * map.height; cell++) {
+        fieldCells += map.resourceAmounts[cell] > 0;
+    }
+    CHECK(fieldCells == 2 * (7 * 3 + 5 * 5) + 8);
     const MapUnit* outpost = &map.units[0];
     CHECK(outpost->player == 0);
     CHECK(outpost->entityType == definitionsFindEntityType(&definitions, "outpost"));
@@ -48,6 +60,9 @@ static void testCrossing(void) {
 
     uint64_t hash = mapHash(&map);
     map.terrain[0] = rock;
+    CHECK(mapHash(&map) != hash);
+    hash = mapHash(&map);
+    map.resourceAmounts[pass]--;
     CHECK(mapHash(&map) != hash);
     mapRelease(&map);
 }

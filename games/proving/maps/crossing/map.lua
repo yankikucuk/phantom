@@ -3,7 +3,9 @@
 -- inside it. Infantry can climb over the rock, while vehicles have to use
 -- the open pass in the middle, while tanks may crawl over the rock. Each
 -- player starts with an outpost, eight riflemen, three scouts and two
--- tanks.
+-- tanks, and with a construction yard, a refinery and a harvester in the
+-- corner behind its army. Every side has two fields of ore of its own,
+-- and a rich field lies in the middle of the pass.
 map = {
     title = "The Crossing",
     width = 48,
@@ -62,10 +64,56 @@ map = {
         },
     },
 
+    -- The resource layer has the same rows as the cell layer. A dot is a
+    -- cell without resources, and the legend tells which resource every
+    -- other character holds and how many units of it each such cell holds
+    -- at the start. Harvesters can drive over the fields.
+    resources = {
+        legend = {
+            ["o"] = { type = "ore", amount = 300 },
+            ["O"] = { type = "ore", amount = 600 },
+        },
+        rows = {
+            "......ooooooo...................................",
+            "......ooooooo...................................",
+            "......ooooooo.............................ooooo.",
+            "..........................................ooooo.",
+            "..........................................ooooo.",
+            "..........................................ooooo.",
+            "..........................................ooooo.",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "......................OOOO......................",
+            "......................OOOO......................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            "................................................",
+            ".ooooo..........................................",
+            ".ooooo..........................................",
+            ".ooooo..........................................",
+            ".ooooo..........................................",
+            ".ooooo.............................ooooooo......",
+            "...................................ooooooo......",
+            "...................................ooooooo......",
+        },
+    },
+
     -- The units on the map when the game starts. Positions are in cells,
     -- measured from the south-western corner, and the facing is in degrees,
     -- counted from east toward north. A building's position is the centre
-    -- of its footprint.
+    -- of its footprint. The buildings of the economy come last, so the
+    -- tests can keep counting the other units from the start of the list.
     units = {
         { player = 1, type = "outpost", x = 4, y = 16, facing = 0 },
         { player = 1, type = "rifleman", x = 9.5, y = 14.5, facing = 0 },
@@ -95,5 +143,11 @@ map = {
         { player = 2, type = "scout", x = 35, y = 18, facing = 180 },
         { player = 2, type = "tank", x = 41, y = 12.5, facing = 180 },
         { player = 2, type = "tank", x = 41, y = 19.5, facing = 180 },
+        { player = 1, type = "constructionYard", x = 5.5, y = 26.5, facing = 0 },
+        { player = 1, type = "refinery", x = 12.5, y = 26, facing = 0 },
+        { player = 1, type = "harvester", x = 10.5, y = 23.5, facing = 90 },
+        { player = 2, type = "constructionYard", x = 42.5, y = 5.5, facing = 180 },
+        { player = 2, type = "refinery", x = 35.5, y = 6, facing = 180 },
+        { player = 2, type = "harvester", x = 37.5, y = 8.5, facing = 270 },
     },
 }
