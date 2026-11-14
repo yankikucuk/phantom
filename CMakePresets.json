@@ -35,6 +35,19 @@
             }
         },
         {
+            "name": "fuzz",
+            "displayName": "Debug with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer, by LLVM's clang",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_C_COMPILER": "/opt/homebrew/opt/llvm/bin/clang",
+                "CMAKE_C_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_OBJC_FLAGS": "-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+                "PHANTOM_FUZZ": "ON"
+            }
+        },
+        {
             "name": "windowsCross",
             "displayName": "Windows x64, cross-compiled with Clang and MinGW-w64",
             "inherits": "base",
@@ -46,6 +59,7 @@
         {"name": "default", "configurePreset": "default"},
         {"name": "debug", "configurePreset": "debug"},
         {"name": "sanitize", "configurePreset": "sanitize"},
+        {"name": "fuzz", "configurePreset": "fuzz"},
         {"name": "windowsCross", "configurePreset": "windowsCross"}
     ],
     "testPresets": [

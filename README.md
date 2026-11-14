@@ -81,6 +81,7 @@ builds into its own folder under `build/`.
 | `default` | An optimised build with debug information |
 | `debug` | An unoptimised build for the debugger |
 | `sanitize` | A debug build with AddressSanitizer and UndefinedBehaviorSanitizer |
+| `fuzz` | A debug build with libFuzzer and both sanitizers by LLVM's clang, with the fuzzing programs of `fuzz/README.md` |
 | `windowsCross` | A Windows x64 build, cross-compiled on a Mac with Clang and MinGW-w64 |
 
 ```sh
@@ -628,6 +629,7 @@ The decisions below are listed in the order in which they were made.
 | `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
 | `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
 | `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, the preview of building placement, and the widgets of tool panels |
+| `fuzz` | The fuzz targets of the readers of outside data, with their libFuzzer driver, described in `fuzz/README.md` |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |

@@ -66,7 +66,9 @@ These parts were postponed and are not yet scheduled in a milestone:
 - The sight system and the fog of war. The sight component is already
   loaded.
 - Projectiles. Weapons hit their target at once.
-- Fuzz tests for the readers of definitions, maps and replays.
+- Fuzz tests for the readers of definitions, maps and replays. (Done
+  after the first part of the seventh milestone, for the binary readers;
+  see `fuzz/README.md`.)
 
 Hierarchical route finding and flow fields already belong to the third
 milestone.

@@ -19,7 +19,10 @@ else()
     target_compile_options(phantomWarnings INTERFACE -Wall -Wextra -Werror)
 endif()
 
+option(PHANTOM_FUZZ "Build the libFuzzer programs of the fuzz targets (needs LLVM's clang)" OFF)
+
 add_subdirectory(src)
+add_subdirectory(fuzz)
 
 enable_testing()
 add_subdirectory(tests)

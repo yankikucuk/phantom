@@ -19,5 +19,10 @@ if [ ! -f "$buildFolder/compile_commands.json" ]; then
 fi
 
 cd "$root"
-find src tests -name '*.c' -not -path 'tests/fixtures/*' |
+# The libFuzzer driver is compiled only by the fuzz preset, so it is checked only there.
+skipDriver="fuzz/libFuzzerMain.c"
+if grep -q "libFuzzerMain.c" "$buildFolder/compile_commands.json"; then
+    skipDriver="none"
+fi
+find src tests fuzz -name '*.c' -not -path 'tests/fixtures/*' -not -path "$skipDriver" |
     xargs "$clangTidy" --quiet -p "$buildFolder"

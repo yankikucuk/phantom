@@ -115,6 +115,8 @@ static void expectRefusal(const char* reason) {
 static void testRefusals(void) {
     size_t size = 0;
     uint8_t* original = readBytes(PATH, &size);
+    /* The saved game is small and longer than its own start, which the changes below skip. */
+    CHECK(original != NULL && size > 16 && size < (size_t)1024 * 1024);
     uint8_t* copy = malloc(size);
     CHECK(copy != NULL);
     /* A changed byte anywhere after the file's own start breaks a checksum or a size. */
