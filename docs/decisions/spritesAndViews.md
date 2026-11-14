@@ -13,8 +13,16 @@ game uses the front view.
 Supporting a view means that it works everywhere it matters. This covers
 the terrain renderer, picking a point with the mouse, the footprint
 shown while a building is being placed, the map editor, the sprite
-render recipes and the tests. Sprites and terrain are always drawn from
-the same angle.
+render recipes and the tests.
+
+The front view keeps the classic look of the genre. The ground is shown
+without foreshortening, so every cell is a square on the screen, while
+the sprites are rendered from the angle at which the camera looks down.
+A true orthographic camera would show the cells as flat rectangles, which
+would match the sprites exactly. We accept the small inconsistency of
+the classic look because it is familiar and keeps the grid easy to read.
+The isometric view uses the same principle, so its cells appear as
+regular diamonds.
 
 ## From Blender to the game
 

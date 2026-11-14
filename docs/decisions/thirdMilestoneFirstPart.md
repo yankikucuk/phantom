@@ -175,9 +175,11 @@ planned route reaches a goal exactly when plain A* does and costs at most
 1.3 times the best cost plus two straight steps; the worst case seen was a
 short route at 1.39 times its cost, within the two steps.
 
-Every tick still has a budget of 4096 nodes taken from open lists, the
-same number as in the first slice, now counting both cells and cluster
-nodes. The flow fields may spend half of it first, whatever they leave
+Every tick has a budget of 16384 nodes taken from open lists, counting
+both cells and cluster nodes. The first slice used 4096. With 16384, a
+thousand routes ordered at the same moment are all planned after 329
+ticks instead of 1307, and the longest tick takes about 1.3 ms, far below
+the 33 ms that a tick may take at 30 ticks per second. The flow fields may spend half of it first, whatever they leave
 passes on to the single routes, and whatever those leave passes back.
 Searches inside one cluster always finish once begun, so the budget can be
 overdrawn by one cluster's worth of cells. A route still keeps 32

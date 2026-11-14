@@ -12,7 +12,7 @@
 
 enum {
     /* The searches of one tick may take this many nodes from their open lists. */
-    ROUTE_BUDGET_PER_TICK = 4096,
+    ROUTE_BUDGET_PER_TICK = 16384,
 };
 
 uint8_t movementClassOf(const World* world, uint32_t index) {
