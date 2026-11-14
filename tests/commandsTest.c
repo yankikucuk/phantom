@@ -27,6 +27,7 @@ static Command moveCommand(uint8_t player, uint32_t sequence, int32_t x, int32_t
 static void testBinaryForm(void) {
     Command command = moveCommand(3, 77, 5, -6);
     command.tick = 123456;
+    command.parameter = 0x1234;
     command.targetEntity = handleMake(9, 2);
     command.targetPosition.z = -1;
     command.entityCount = 3;
@@ -36,13 +37,14 @@ static void testBinaryForm(void) {
     uint8_t bytes[COMMAND_MAX_ENCODED_SIZE];
     size_t size = commandEncode(&command, bytes);
     CHECK(size == COMMAND_HEADER_SIZE + 3 * 4);
-    /* The tick is stored little-endian, right after the type, player and flags. */
-    CHECK(bytes[4] == 0x40 && bytes[5] == 0xe2 && bytes[6] == 0x01 && bytes[7] == 0x00);
+    /* The tick is stored little-endian, right after the type, player, flags and parameter. */
+    CHECK(bytes[6] == 0x40 && bytes[7] == 0xe2 && bytes[8] == 0x01 && bytes[9] == 0x00);
+    CHECK(bytes[4] == 0x34 && bytes[5] == 0x12);
 
     Command decoded;
     CHECK(commandDecode(bytes, size, &decoded) == size);
     CHECK(decoded.tick == command.tick && decoded.sequence == 77 && decoded.player == 3);
-    CHECK(decoded.type == COMMAND_MOVE && decoded.flags == 0);
+    CHECK(decoded.type == COMMAND_MOVE && decoded.flags == 0 && decoded.parameter == 0x1234);
     CHECK(handleEquals(decoded.targetEntity, command.targetEntity));
     CHECK(decoded.targetPosition.x == command.targetPosition.x);
     CHECK(decoded.targetPosition.y == command.targetPosition.y);
@@ -51,7 +53,7 @@ static void testBinaryForm(void) {
 
     CHECK(commandDecode(bytes, size - 1, &decoded) == 0);
     CHECK(commandDecode(bytes, 10, &decoded) == 0);
-    bytes[28] = COMMAND_MAX_ENTITIES + 1;
+    bytes[30] = COMMAND_MAX_ENTITIES + 1;
     CHECK(commandDecode(bytes, sizeof bytes, &decoded) == 0);
 }
 

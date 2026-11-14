@@ -26,7 +26,8 @@
  */
 
 enum {
-    REPLAY_FORMAT_VERSION = 1,
+    /* The second version gave every command its parameter. */
+    REPLAY_FORMAT_VERSION = 2,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 

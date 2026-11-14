@@ -27,6 +27,7 @@ size_t commandEncode(const Command* command, uint8_t* buffer) {
     *end++ = command->type;
     *end++ = command->player;
     end = writeUint16(end, command->flags);
+    end = writeUint16(end, command->parameter);
     end = writeUint32(end, command->tick);
     end = writeUint32(end, command->sequence);
     end = writeUint32(end, command->targetEntity.value);
@@ -48,7 +49,7 @@ size_t commandDecode(const uint8_t* bytes, size_t size, Command* command) {
     if (size < COMMAND_HEADER_SIZE) {
         return 0;
     }
-    uint16_t count = readUint16(bytes + 28);
+    uint16_t count = readUint16(bytes + 30);
     size_t total = COMMAND_HEADER_SIZE + (size_t)count * 4;
     if (count > COMMAND_MAX_ENTITIES || size < total) {
         return 0;
@@ -57,11 +58,12 @@ size_t commandDecode(const uint8_t* bytes, size_t size, Command* command) {
         .type = bytes[0],
         .player = bytes[1],
         .flags = readUint16(bytes + 2),
-        .tick = readUint32(bytes + 4),
-        .sequence = readUint32(bytes + 8),
-        .targetEntity = {readUint32(bytes + 12)},
-        .targetPosition = {(Fixed)readUint32(bytes + 16), (Fixed)readUint32(bytes + 20),
-                           (Fixed)readUint32(bytes + 24)},
+        .parameter = readUint16(bytes + 4),
+        .tick = readUint32(bytes + 6),
+        .sequence = readUint32(bytes + 10),
+        .targetEntity = {readUint32(bytes + 14)},
+        .targetPosition = {(Fixed)readUint32(bytes + 18), (Fixed)readUint32(bytes + 22),
+                           (Fixed)readUint32(bytes + 26)},
         .entityCount = count,
     };
     for (uint16_t index = 0; index < count; index++) {

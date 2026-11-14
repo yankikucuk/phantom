@@ -20,13 +20,47 @@ typedef enum CommandType {
     COMMAND_MOVE = 1,
     /* The attack command makes the entities attack the target and follow it if they can. */
     COMMAND_ATTACK = 2,
+    /* The produce command adds the entity type in the parameter to the queue of one factory. */
+    COMMAND_PRODUCE = 3,
+    /*
+     * The cancel command takes the last order for the entity type in the
+     * parameter out of the queue of one factory and refunds what it paid.
+     */
+    COMMAND_CANCEL = 4,
+    /*
+     * The place command puts the finished building of the type in the
+     * parameter, which waits in the queue of one factory, onto the map with
+     * the centre of its footprint at the target position.
+     */
+    COMMAND_PLACE = 5,
+    /* The sell command removes the entities, which must be buildings, and refunds a share. */
+    COMMAND_SELL = 6,
+    /* The repair command starts repairing the damaged buildings, or stops a running repair. */
+    COMMAND_REPAIR = 7,
+    /* The rally command sends the units that the factories finish to the target position. */
+    COMMAND_RALLY = 8,
+    /*
+     * The ability command makes the entities use the ability whose number is
+     * the parameter, as inputAndCommands.md describes, at the target.
+     */
+    COMMAND_USE_ABILITY = 9,
 } CommandType;
+
+/*
+ * The abilities of the command COMMAND_USE_ABILITY. Each names a behaviour
+ * of the engine, and the components that a game's definitions give an
+ * entity decide whether it has the ability.
+ */
+typedef enum Ability {
+    /* A harvester gathers from the field nearest to the target position. */
+    ABILITY_HARVEST = 1,
+} Ability;
 
 enum {
     /* A larger selection is split into several commands. */
     COMMAND_MAX_ENTITIES = 64,
     /* The fixed part of the binary form has this many bytes. */
-    COMMAND_HEADER_SIZE = 30,
+    COMMAND_HEADER_SIZE = 32,
     COMMAND_MAX_ENCODED_SIZE = COMMAND_HEADER_SIZE + 4 * COMMAND_MAX_ENTITIES,
     /* The queue holds the commands of the coming ticks. */
     COMMAND_QUEUE_CAPACITY = 256,
@@ -37,7 +71,9 @@ enum {
  * like World.tick after that tick has run. Commands of the same tick are
  * applied in the order of the player number and then of the sequence
  * number, which each player counts up on its own. The flags are reserved
- * for queued orders and attack moves and must be zero for now.
+ * for queued orders and attack moves and must be zero for now. The
+ * parameter is a number whose meaning depends on the type, such as the
+ * entity type to produce or the ability to use, and zero for the others.
  */
 typedef struct Command {
     uint32_t tick;
@@ -45,6 +81,7 @@ typedef struct Command {
     uint8_t type;
     uint8_t player;
     uint16_t flags;
+    uint16_t parameter;
     Handle targetEntity;
     WorldPosition targetPosition;
     uint16_t entityCount;
