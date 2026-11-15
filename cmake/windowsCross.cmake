@@ -9,7 +9,7 @@
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 
-set(llvmFolder "/opt/homebrew/opt/llvm/bin" CACHE PATH "Folder with clang and llvm-rc")
+set(llvmFolder "/opt/homebrew/opt/llvm/bin" CACHE PATH "Folder with clang and llvm-windres")
 set(mingwFolder "/opt/homebrew/opt/mingw-w64/toolchain-x86_64"
     CACHE PATH "The mingw-w64 toolchain that serves as the sysroot")
 
