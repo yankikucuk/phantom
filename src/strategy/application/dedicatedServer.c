@@ -69,7 +69,7 @@ static void serve(NetServer* server, const DedicatedServerSettings* settings) {
         netServerUpdate(server);
         if (!netServerStarted(server) && !hasOpenSlot(server) &&
             netServerStart(server, settings->seed)) {
-            printf("server: the game started with %u players\n", netServerPlayerCount(server));
+            printf("server: the game started; players: %u\n", netServerPlayerCount(server));
             fflush(stdout);
         }
         platformSleep(WAIT_MILLISECONDS);
@@ -96,7 +96,7 @@ bool dedicatedServerRun(const DedicatedServerSettings* settings) {
         printf("server: waiting on port %u for players of %s\n", settings->port, settings->mapName);
         fflush(stdout);
         serve(server, settings);
-        printf("server: every player left; %u disagreements\n", netServerDesyncCount(server));
+        printf("server: every player left; disagreements: %u\n", netServerDesyncCount(server));
     }
     netServerDestroy(server);
     return seated;

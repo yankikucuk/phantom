@@ -34,8 +34,8 @@ if [ "$serverStatus" -ne 0 ] || [ "$firstStatus" -ne 0 ] || [ "$secondStatus" -n
     echo "a process did not finish"
     exit 1
 fi
-grep -q "server: the game started with 2 players" "$serverOutput" || { echo "no start"; exit 1; }
-grep -q "server: every player left; 0 disagreements" "$serverOutput" || { echo "no clean end"; exit 1; }
+grep -q "server: the game started; players: 2" "$serverOutput" || { echo "no start"; exit 1; }
+grep -q "server: every player left; disagreements: 0" "$serverOutput" || { echo "no clean end"; exit 1; }
 firstHash=$(grep "^tick 900 hash" "$firstOutput")
 secondHash=$(grep "^tick 900 hash" "$secondOutput")
 if [ -z "$firstHash" ] || [ "$firstHash" != "$secondHash" ]; then
