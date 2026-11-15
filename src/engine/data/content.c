@@ -6,10 +6,6 @@ ContentFolders contentOfGame(const char* gameFolder) {
     return (ContentFolders){.count = 1, .folders = {gameFolder}};
 }
 
-const char* contentGameFolder(const ContentFolders* content) {
-    return content->folders[0];
-}
-
 /* Tells whether a file can be opened for reading. */
 static bool fileExists(const char* path) {
     FILE* file = fopen(path, "rb");

@@ -29,10 +29,6 @@ static bool endsWith(const char* text, const char* ending) {
     return length >= endingLength && strcmp(text + length - endingLength, ending) == 0;
 }
 
-bool soundIsSupportedFile(const char* path) {
-    return endsWith(path, ".flac") || endsWith(path, ".wav") || endsWith(path, ".opus");
-}
-
 /* Copies samples that a dr_libs decoder allocated into memory of Phantom's own. */
 static bool takeSamples(Decoded* decoded, float* samples, uint64_t frameCount, uint32_t channels,
                         uint32_t rate) {

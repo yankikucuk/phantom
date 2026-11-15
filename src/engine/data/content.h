@@ -29,9 +29,6 @@ typedef struct ContentFolders {
 /* Returns the list that holds only the game's folder. */
 ContentFolders contentOfGame(const char* gameFolder);
 
-/* Returns the game's own folder, where what no mod may replace is found. */
-const char* contentGameFolder(const ContentFolders* content);
-
 /*
  * Returns the folder that holds the relative path: the last folder that
  * has the file, or the game's folder when none has it, so a missing file

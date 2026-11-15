@@ -41,6 +41,3 @@ bool soundLoad(const char* path, Sound* sound, char* error, size_t errorCapacity
 
 /* Frees the samples of a sound. */
 void soundRelease(Sound* sound);
-
-/* Tells whether the path ends in an extension that soundLoad reads. */
-bool soundIsSupportedFile(const char* path);
