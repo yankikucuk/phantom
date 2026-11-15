@@ -222,7 +222,23 @@ static void releaseQuadBuffers(Platform* platform) {
     platform->quadCapacity = 0;
 }
 
+/*
+ * Waits until the last offscreen frame is drawn and lets its fence go, so
+ * at most one offscreen frame is ever in flight.
+ */
+static void awaitOffscreenFrame(Platform* platform) {
+    if (platform->offscreenFrameFence == NULL) {
+        return;
+    }
+    if (!SDL_WaitForGPUFences(platform->device, true, &platform->offscreenFrameFence, 1)) {
+        platformPrintError("waiting for the last offscreen frame");
+    }
+    SDL_ReleaseGPUFence(platform->device, platform->offscreenFrameFence);
+    platform->offscreenFrameFence = NULL;
+}
+
 void graphicsStop(Platform* platform) {
+    awaitOffscreenFrame(platform);
     releaseQuadBuffers(platform);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->spritePipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->terrainPipeline);
@@ -1075,6 +1091,7 @@ static SDL_GPUTexture* acquireTarget(Platform* platform, SDL_GPUCommandBuffer* c
 }
 
 void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
+    awaitOffscreenFrame(platform);
     SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
     if (commands == NULL) {
         platformPrintError("SDL_AcquireGPUCommandBuffer");
@@ -1101,7 +1118,11 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
         }
         SDL_EndGPURenderPass(pass);
     }
-    SDL_SubmitGPUCommandBuffer(commands);
+    if (platform->window == NULL) {
+        platform->offscreenFrameFence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+    } else {
+        SDL_SubmitGPUCommandBuffer(commands);
+    }
 }
 
 bool graphicsReadFrame(Platform* platform, GraphicsImage* image) {

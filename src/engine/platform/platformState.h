@@ -35,6 +35,14 @@ struct Platform {
     SDL_GPUTransferBuffer* offscreenDownload;
     uint32_t offscreenWidth;
     uint32_t offscreenHeight;
+    /*
+     * The fence of the last offscreen frame, or NULL. No swapchain holds
+     * offscreen frames back, so the next frame waits for this one; without
+     * the wait a slow device, such as a driver that draws on the
+     * processor, falls ever further behind and its queued frames use up
+     * the memory (docs/decisions/tenthMilestoneLinuxGpu.md).
+     */
+    SDL_GPUFence* offscreenFrameFence;
     SDL_GPUGraphicsPipeline* spritePipeline;
     SDL_GPUGraphicsPipeline* terrainPipeline;
     SDL_GPUGraphicsPipeline* videoPipeline;
