@@ -308,18 +308,26 @@ static WorldPosition overlapPush(const World* world, uint32_t index, Fixed reach
     NeighbourWalk walk = beginNeighbourWalk(world, position, reach);
     uint32_t other = 0;
     while (nextNeighbour(world, &walk, &other)) {
+        /* The neighbour lists hold only living entities, so the record is there. */
         if (other == index || !(entityAtIndex(world, other)->components & COMPONENT_MOVEMENT) ||
-            entityFlies(world, other) != flies) {
+            world->grid.flying[movementClassOf(world, other)] != flies) {
             continue;
         }
         Fixed deltaX = position.x - world->positions[other].x;
         Fixed deltaY = position.y - world->positions[other].y;
-        Fixed distance = fixedLength(deltaX, deltaY);
         Fixed reachTogether =
             radius + world->definitions.entityTypes[world->entityTypes[other]].radius;
-        if (distance >= reachTogether) {
+        /*
+         * The length is the square root of the squares rounded down, so it
+         * reaches the sum of the radii exactly when the squares reach its
+         * square; most neighbours are told apart without the root.
+         */
+        uint64_t squares =
+            (uint64_t)((int64_t)deltaX * deltaX) + (uint64_t)((int64_t)deltaY * deltaY);
+        if (reachTogether <= 0 || squares >= (uint64_t)((int64_t)reachTogether * reachTogether)) {
             continue;
         }
+        Fixed distance = fixedLength(deltaX, deltaY);
         Fixed halfOverlap = (reachTogether - distance) / 2;
         if (distance == 0) {
             push.x += index < other ? -halfOverlap : halfOverlap;
