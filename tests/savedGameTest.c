@@ -209,8 +209,9 @@ static void testRefusals(void) {
     expectRefusal(&settings, "other game definitions");
 
     settings.loadPath = original;
-    settings.recordPath = PHANTOM_TEST_OUTPUT "/loaded.phr";
-    expectRefusal(&settings, "neither recorded nor replayed");
+    settings.replayPath = PHANTOM_TEST_OUTPUT "/short.phr";
+    expectRefusal(&settings, "brings its own start");
+    settings.replayPath = NULL;
 
     FILE* damaged = fopen(foreign, "r+b");
     CHECK(damaged != NULL);
@@ -233,6 +234,48 @@ static void testRefusals(void) {
     char error[MATCH_ERROR_CAPACITY];
     CHECK(!matchSave(replay, PHANTOM_TEST_OUTPUT "/replay.phs", NULL, error, sizeof error));
     CHECK(strstr(error, "replay cannot be saved") != NULL);
+    endMatch(replay);
+}
+
+/*
+ * A loaded game is recorded as a replay that starts from the saved game.
+ * Played back, the replay restores that game, reproduces every stored hash
+ * and ends where the recorded game ended, as the same game played on
+ * without recording does.
+ */
+static void testRecordingLoadedGame(void) {
+    enum { MORE_TICKS = 300 };
+    char original[1024];
+    savePath(original, sizeof original, "scripted", SCRIPTED_SAVE_TICKS[1]);
+    MatchSettings recording = {.gameFolder = PHANTOM_GAME_FOLDER,
+                               .loadPath = original,
+                               .recordPath = PHANTOM_TEST_OUTPUT "/loaded.phr"};
+    Match* recorded = startMatch(&recording);
+    uint32_t startTick = recorded->world.tick;
+    for (int tick = 0; tick < MORE_TICKS; tick++) {
+        matchStep(recorded);
+    }
+    uint64_t recordedHash = worldHash(&recorded->world);
+    endMatch(recorded);
+
+    MatchSettings playing = {.gameFolder = PHANTOM_GAME_FOLDER, .loadPath = original};
+    Match* straight = startMatch(&playing);
+    for (int tick = 0; tick < MORE_TICKS; tick++) {
+        matchStep(straight);
+    }
+    CHECK(worldHash(&straight->world) == recordedHash);
+    endMatch(straight);
+
+    MatchSettings replaying = {.gameFolder = PHANTOM_GAME_FOLDER,
+                               .replayPath = PHANTOM_TEST_OUTPUT "/loaded.phr"};
+    Match* replay = startMatch(&replaying);
+    CHECK(replay->loaded && replay->world.tick == startTick);
+    for (int tick = 0; tick < MORE_TICKS + 10 && !replay->replayFinished; tick++) {
+        matchStep(replay);
+    }
+    CHECK(replay->replayFinished && replay->hashesChecked > 1 && replay->firstMismatchTick == 0);
+    CHECK(replay->world.tick == startTick + MORE_TICKS);
+    CHECK(worldHash(&replay->world) == recordedHash);
     endMatch(replay);
 }
 
@@ -269,5 +312,6 @@ int main(void) {
     testScriptedGame();
     testMission();
     testRefusals();
+    testRecordingLoadedGame();
     return EXIT_SUCCESS;
 }

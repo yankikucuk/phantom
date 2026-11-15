@@ -101,6 +101,14 @@ bool saveFileWrite(const char* path, const SaveHeader* header, const SaveSection
 bool saveFileRead(const char* path, SaveFile* file, char* error, size_t errorCapacity);
 
 /*
+ * Reads a saved game from bytes in memory, as a replay that starts from a
+ * saved game holds it; the file keeps a copy of the bytes, so the caller's
+ * may go. It returns false and writes the reason as saveFileRead does.
+ */
+bool saveFileReadBytes(const uint8_t* bytes, size_t size, SaveFile* file, char* error,
+                       size_t errorCapacity);
+
+/*
  * Reads only the header of a saved game, which is what a list of saved
  * games needs, without its thumbnail. It returns false and writes the
  * reason when the header cannot be read.

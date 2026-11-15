@@ -314,12 +314,31 @@ static bool readHeaderSection(const SaveSection* section, SaveHeader* header, ch
     return true;
 }
 
+/* Reads the sections of a file whose bytes are already in memory, which the file owns. */
+static bool readLoadedFile(SaveFile* file, char* error, size_t errorCapacity, const char* path);
+
 bool saveFileRead(const char* path, SaveFile* file, char* error, size_t errorCapacity) {
     *file = (SaveFile){0};
     file->bytes = readWholeFile(path, &file->size);
     if (file->bytes == NULL) {
         return fail(error, errorCapacity, "the saved game cannot be read", path);
     }
+    return readLoadedFile(file, error, errorCapacity, path);
+}
+
+bool saveFileReadBytes(const uint8_t* bytes, size_t size, SaveFile* file, char* error,
+                       size_t errorCapacity) {
+    *file = (SaveFile){0};
+    file->bytes = size > 0 ? malloc(size) : NULL;
+    if (file->bytes == NULL) {
+        return fail(error, errorCapacity, "the saved game cannot be read", "the replay's start");
+    }
+    memcpy(file->bytes, bytes, size);
+    file->size = size;
+    return readLoadedFile(file, error, errorCapacity, "the replay's start");
+}
+
+static bool readLoadedFile(SaveFile* file, char* error, size_t errorCapacity, const char* path) {
     ByteReader reader = byteReaderOf(file->bytes, file->size);
     uint32_t format = 0;
     uint32_t count = readFileHeader(&reader, &format, error, errorCapacity, path);

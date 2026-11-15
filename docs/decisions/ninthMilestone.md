@@ -477,3 +477,16 @@ colour for every entity in sight, at most 192 pixels along its longer
 edge. Every game saved from the window carries one. The engine's panels
 gained an image item (`PANEL_IMAGE`), and the Load screen shows the chosen
 game's thumbnail beside the list.
+
+### F2. Replays of loaded games
+
+The toolkit's replays (`strategy/replay`, `strategy/match`). The sixth
+version of the replay format may carry the saved game it starts from, the
+whole `.phs` file, after the map's name. Recording a loaded game writes the
+loaded file's bytes there, so the replay needs nothing else; playing such a
+replay reads the saved game from memory (`saveFileReadBytes`, core),
+restores the world, the mission and the behaviours from it, leaves the
+opponents out, since the replay holds their commands, and goes on with the
+recorded commands, checking every stored hash. A replay and a saved game
+both bring a start, so loading one into the other is refused. Replays of
+the earlier versions play as before.

@@ -55,6 +55,10 @@ bool replayWriterOpen(ReplayWriter* writer, const char* path, const ReplayHeader
     writeNumber(writer, header->fogOfWar, 1);
     writeNumber(writer, nameLength, 2);
     writeBytes(writer, header->mapName, nameLength);
+    writeNumber(writer, header->startState != NULL ? header->startStateSize : 0, 4);
+    if (header->startState != NULL) {
+        writeBytes(writer, header->startState, header->startStateSize);
+    }
     return !writer->failed;
 }
 
@@ -157,6 +161,20 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     memcpy(header->mapName, bytes + headerSize, nameLength);
     header->mapName[nameLength] = '\0';
     reader->offset = headerSize + nameLength;
+    /* From the sixth version a replay may start from a saved game, whose bytes follow. */
+    if (version >= 6) {
+        if (reader->size - reader->offset < 4) {
+            return failOpen(reader, error, errorCapacity, "the replay header is damaged");
+        }
+        uint64_t stateSize = readNumber(bytes + reader->offset, 4);
+        reader->offset += 4;
+        if (stateSize > reader->size - reader->offset) {
+            return failOpen(reader, error, errorCapacity, "the replay header is damaged");
+        }
+        header->startState = stateSize > 0 ? bytes + reader->offset : NULL;
+        header->startStateSize = (uint32_t)stateSize;
+        reader->offset += (size_t)stateSize;
+    }
     return true;
 }
 

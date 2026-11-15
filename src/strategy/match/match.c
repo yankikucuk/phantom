@@ -467,8 +467,9 @@ static bool restoreSavedGame(Match* match, const char* gameFolder) {
             return fail(match, "the saved game is damaged");
         }
     }
+    /* A replay holds the opponents' commands, so a replay of a loaded game runs no opponent. */
     const SaveSection* opponents = saveFileSection(file, OPPONENTS_TAG);
-    return opponents == NULL || readOpponents(match, gameFolder, opponents);
+    return opponents == NULL || match->replaying || readOpponents(match, gameFolder, opponents);
 }
 
 static void fillHeader(const Match* match, const MatchSaveExtras* extras, SaveHeader* header) {
@@ -578,6 +579,11 @@ static bool startRecording(Match* match, const char* path, const char* mapName, 
         .missionHash = match->missionHash,
         .fogOfWar = match->world.fogOfWar,
     };
+    /* A loaded game is recorded from the saved game it went on from. */
+    if (match->loaded) {
+        header.startState = match->loadedFile.bytes;
+        header.startStateSize = (uint32_t)match->loadedFile.size;
+    }
     snprintf(header.mapName, sizeof header.mapName, "%s", mapName);
     if (!replayWriterOpen(&match->writer, path, &header)) {
         return fail(match, "the replay file cannot be created");
@@ -602,12 +608,23 @@ static bool abandon(Match* match) {
     return false;
 }
 
-/* Opens the replay to play back, which names its own map, seed and mission. */
+/*
+ * Opens the replay to play back, which names its own map, seed and mission;
+ * a replay of a loaded game goes on from the saved game it holds.
+ */
 static bool openReplay(Match* match, const char* path, StartPlan* plan) {
     if (!replayReaderOpen(&match->reader, path, match->error, sizeof match->error)) {
         return false;
     }
     match->replaying = true;
+    const ReplayHeader* header = &match->reader.header;
+    if (header->startState != NULL) {
+        if (!saveFileReadBytes(header->startState, header->startStateSize, &match->loadedFile,
+                               match->error, sizeof match->error)) {
+            return false;
+        }
+        match->loaded = true;
+    }
     plan->mapName = match->reader.header.mapName;
     plan->seed = match->reader.header.seed;
     plan->isMission = match->reader.header.mission;
@@ -616,12 +633,12 @@ static bool openReplay(Match* match, const char* path, StartPlan* plan) {
 
 /*
  * Opens the saved game to continue, which names its own map, seed and
- * mission. Recording a loaded game would need a replay that starts from a
- * saved state, which does not exist yet.
+ * mission. A loaded game may be recorded, as a replay that starts from the
+ * saved game, but a replay brings its own start, so it cannot be loaded too.
  */
 static bool openSavedGame(Match* match, const MatchSettings* settings, StartPlan* plan) {
-    if (settings->recordPath != NULL || settings->replayPath != NULL) {
-        return fail(match, "a loaded game can be neither recorded nor replayed yet");
+    if (settings->replayPath != NULL) {
+        return fail(match, "a replay brings its own start, so no saved game is loaded with it");
     }
     if (!saveFileRead(settings->loadPath, &match->loadedFile, match->error, sizeof match->error)) {
         return false;

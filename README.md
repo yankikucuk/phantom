@@ -422,8 +422,9 @@ or by a newer engine is refused with a message, and so is a damaged file.
 The sections of a saved game are compressed, which makes it about a fifth
 of its size, and a game saved in the window carries a small picture of
 the map as the player saw it, which the Load screen shows beside the list.
-A loaded game cannot be recorded as a replay yet, and a replay cannot be
-saved.
+A loaded game can be recorded as well, `--load half.phs --record rest.phr`:
+the replay starts from the saved game, which it carries, and plays back
+like any other. A replay cannot be saved.
 
 ## Sound
 

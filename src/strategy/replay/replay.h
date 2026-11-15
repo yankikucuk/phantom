@@ -19,8 +19,11 @@
  *   header    "PHANTOMR", format version (u32), ticks per second (u32),
  *             seed (u64), definitions hash (u64), map hash (u64),
  *             hash interval (u32), whether the map's mission runs (u8),
- *             hash of the mission script (u64), map name length (u16),
- *             map name bytes
+ *             hash of the mission script (u64), whether the fog of war is
+ *             on (u8), map name length (u16), map name bytes, and from
+ *             the sixth version the size of the saved game the replay
+ *             starts from (u32), zero for a game recorded from its start,
+ *             and that saved game's bytes, a whole .phs file
  *   commands  kind 1 (u8), tick (u32), count (u16), the commands in their
  *             binary form
  *   hash      kind 2 (u8), tick (u32), state hash after the tick (u64)
@@ -31,10 +34,11 @@ enum {
     /*
      * The second version gave every command its parameter, the third
      * records whether the map's mission script runs, and which script, the
-     * fourth whether the fog of war was on, and the fifth, with the same
-     * layout, is played with hills hiding what lies behind them.
+     * fourth whether the fog of war was on, the fifth, with the same
+     * layout, is played with hills hiding what lies behind them, and the
+     * sixth may start from a saved game.
      */
-    REPLAY_FORMAT_VERSION = 5,
+    REPLAY_FORMAT_VERSION = 6,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 
@@ -57,6 +61,13 @@ typedef struct ReplayHeader {
     /* Whether hills hid what lay behind them, which the versions before the fifth did not. */
     bool heightsBlockSight;
     char mapName[REPLAY_MAP_NAME_CAPACITY];
+    /*
+     * The saved game, a whole .phs file, that a replay of a loaded game
+     * starts from, or NULL for one recorded from the game's start. A read
+     * header's bytes belong to the reader.
+     */
+    const uint8_t* startState;
+    uint32_t startStateSize;
 } ReplayHeader;
 
 /* The writer writes a replay while a game is played. */
