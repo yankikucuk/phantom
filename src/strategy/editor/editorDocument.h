@@ -32,7 +32,6 @@
 enum {
     EDITOR_TILE_EDGE = 16,
     EDITOR_HISTORY_BYTES = 256 * 1024 * 1024,
-    EDITOR_ERROR_CAPACITY = 512,
     /* Heights stay this many world units from zero, above and below. */
     EDITOR_HEIGHT_LIMIT = 32,
 };
