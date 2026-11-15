@@ -74,13 +74,15 @@ target_include_directories(phantomKeyNames PUBLIC "${phantomSourceRoot}")
 target_link_libraries(phantomKeyNames PRIVATE phantomWarnings)
 
 # The platform layer is the only part of the engine that sees SDL. It owns
-# the window, input and the GPU device, and it draws through the shaders.
+# the window, input and the GPU device, it draws through the shaders, and it
+# runs the jobs that loading spreads over the cores.
 add_library(phantomPlatform STATIC
     platform/audioOutput.c
     platform/childProcess.c
     platform/graphics.c
     platform/platform.c
     platform/fileDialog.c
+    platform/parallel.c
     "${shaderCode}")
 target_include_directories(phantomPlatform PUBLIC "${phantomSourceRoot}")
 target_link_libraries(phantomPlatform PUBLIC phantomKeyNames PRIVATE SDL3::SDL3-static phantomWarnings)

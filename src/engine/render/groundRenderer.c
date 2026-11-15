@@ -1,8 +1,8 @@
 #include "engine/render/groundRenderer.h"
 
-#include "engine/terrain/terrainShadows.h"
-
+#include "engine/platform/parallel.h"
 #include "engine/terrain/terrainHeight.h"
+#include "engine/terrain/terrainShadows.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -95,44 +95,72 @@ static bool loadDecals(GroundRenderer* ground, const TerrainSet* set,
 }
 
 /*
- * Loads the normal map of every material that names one; the others keep
- * an image without pixels. A normal map must be as large as the material
- * images, since they share one texture of layers.
+ * The images of the terrain set's materials while they are read: each
+ * material's texture and normal map are read by a job of their own on one
+ * of the cores (platformRunInParallel), since decoding the PNG files takes
+ * most of the time of creating the ground. A material without a normal map
+ * keeps an image without pixels there. The paths are found beforehand, so
+ * the jobs only read files.
  */
-static bool loadNormalImages(const TerrainSet* set, const ContentFolders* content,
-                             const GraphicsImage* materials, GraphicsImage* normals) {
-    for (uint32_t material = 0; material < set->materialCount; material++) {
-        if (set->materials[material].normalMap[0] == '\0') {
-            continue;
-        }
-        char path[PATH_CAPACITY];
-        contentPath(content, set->materials[material].normalMap, path, sizeof path);
-        if (!graphicsLoadImage(path, &normals[material])) {
-            fprintf(stderr, "phantom: the normal map %s cannot be read\n", path);
-            return false;
-        }
-        if (normals[material].width != materials[0].width ||
-            normals[material].height != materials[0].height) {
-            fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
-            return false;
-        }
-    }
-    return true;
+typedef struct MaterialImages {
+    uint32_t count;
+    char paths[TERRAIN_SET_MAX_MATERIALS][PATH_CAPACITY];
+    char normalPaths[TERRAIN_SET_MAX_MATERIALS][PATH_CAPACITY];
+    bool read[TERRAIN_SET_MAX_MATERIALS];
+    bool normalRead[TERRAIN_SET_MAX_MATERIALS];
+    GraphicsImage* images;
+    GraphicsImage* normals;
+} MaterialImages;
+
+/* Reads the texture and the normal map of one material; a job of platformRunInParallel. */
+static void readMaterial(void* context, uint32_t material) {
+    MaterialImages* reading = context;
+    reading->read[material] =
+        graphicsLoadImage(reading->paths[material], &reading->images[material]);
+    reading->normalRead[material] =
+        reading->normalPaths[material][0] == '\0' ||
+        graphicsLoadImage(reading->normalPaths[material], &reading->normals[material]);
 }
 
-/* Loads the image of every material. All of them must have the same size. */
+/* Tells whether an image is as large as the first material's, as the texture of layers needs. */
+static bool sizeFits(const GraphicsImage* image, const GraphicsImage* first, const char* path) {
+    if (image->pixels == NULL || (image->width == first->width && image->height == first->height)) {
+        return true;
+    }
+    fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
+    return false;
+}
+
+/*
+ * Loads the image and the normal map of every material that names one.
+ * All of them must have the size of the first material's image, since they
+ * share one texture of layers each. The caller frees the images, also when
+ * this fails.
+ */
 static bool loadMaterialImages(const TerrainSet* set, const ContentFolders* content,
-                               GraphicsImage* images) {
+                               GraphicsImage* images, GraphicsImage* normals) {
+    MaterialImages reading = {.count = set->materialCount, .images = images, .normals = normals};
     for (uint32_t material = 0; material < set->materialCount; material++) {
-        char path[PATH_CAPACITY];
-        contentPath(content, set->materials[material].texture, path, sizeof path);
-        if (!graphicsLoadImage(path, &images[material])) {
-            fprintf(stderr, "phantom: the material %s cannot be read\n", path);
+        const TerrainMaterial* definition = &set->materials[material];
+        contentPath(content, definition->texture, reading.paths[material], PATH_CAPACITY);
+        if (definition->normalMap[0] != '\0') {
+            contentPath(content, definition->normalMap, reading.normalPaths[material],
+                        PATH_CAPACITY);
+        }
+    }
+    platformRunInParallel(readMaterial, &reading, set->materialCount);
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        if (!reading.read[material]) {
+            fprintf(stderr, "phantom: the material %s cannot be read\n", reading.paths[material]);
             return false;
         }
-        if (images[material].width != images[0].width ||
-            images[material].height != images[0].height) {
-            fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
+        if (!reading.normalRead[material]) {
+            fprintf(stderr, "phantom: the normal map %s cannot be read\n",
+                    reading.normalPaths[material]);
+            return false;
+        }
+        if (!sizeFits(&images[material], &images[0], reading.paths[material]) ||
+            !sizeFits(&normals[material], &images[0], reading.normalPaths[material])) {
             return false;
         }
     }
@@ -281,8 +309,7 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
     float* normals = cornerNormals(cornerHeights, cells->width, cells->height, whole);
     uint8_t* light = castShadows(cornerHeights, cells->width, cells->height);
     bool ready = heights != NULL && normals != NULL && light != NULL &&
-                 loadMaterialImages(set, content, images) &&
-                 loadNormalImages(set, content, images, normalImages) &&
+                 loadMaterialImages(set, content, images, normalImages) &&
                  terrainWeightsOfCells(cells, set, &weights) &&
                  mixCellColours(ground, set, images, &weights);
     if (ready) {
