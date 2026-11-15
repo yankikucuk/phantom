@@ -326,6 +326,18 @@ const char* opponentMove(Opponent* opponent, const uint32_t* ids, uint32_t count
     return NULL;
 }
 
+const char* opponentAttackMove(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t x,
+                               int64_t y) {
+    if (!isCell(opponent->world, x, y)) {
+        return NOT_A_CELL;
+    }
+    Command order = {.type = COMMAND_MOVE,
+                     .flags = COMMAND_FLAG_ATTACK_MOVE,
+                     .targetPosition = cellMiddle(x, y)};
+    orderUnits(opponent, ids, count, order);
+    return NULL;
+}
+
 void opponentAttack(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t target) {
     int32_t index = visibleEntity(opponent, target);
     if (index >= 0) {

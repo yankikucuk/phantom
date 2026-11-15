@@ -352,6 +352,13 @@ bool phantomOpponentMove(PhantomOpponent* opponent, const uint32_t* ids, size_t 
                 opponentMove(runtimeOf(opponent), ids, (uint32_t)count, x, y));
 }
 
+bool phantomOpponentAttackMove(PhantomOpponent* opponent, const uint32_t* ids, size_t count, int x,
+                               int y) {
+    return readableIds(opponent, "phantomOpponentAttackMove", ids, count) &&
+           done(opponent, "phantomOpponentAttackMove",
+                opponentAttackMove(runtimeOf(opponent), ids, (uint32_t)count, x, y));
+}
+
 void phantomOpponentAttack(PhantomOpponent* opponent, const uint32_t* ids, size_t count,
                            uint32_t target) {
     if (readableIds(opponent, "phantomOpponentAttack", ids, count)) {

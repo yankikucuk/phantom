@@ -68,9 +68,10 @@ static const System SYSTEMS[] = {
 static size_t bytesPerEntity(void) {
     return sizeof(EntityRecord) + sizeof(uint16_t) + sizeof(bool) + sizeof(uint32_t) +
            sizeof(WorldPosition) + 2 * sizeof(Angle) + sizeof(uint8_t) + sizeof(uint16_t) +
-           sizeof(Fixed) + sizeof(Movement) + sizeof(Weapon) + sizeof(Harvester) + sizeof(Factory) +
-           sizeof(Repair) + sizeof(Fixed) + sizeof(WorldPosition) + sizeof(Handle) +
-           sizeof(int32_t) + sizeof(WorldEvent) + sizeof(Projectile);
+           sizeof(Fixed) + sizeof(Movement) + sizeof(UnitOrder) + sizeof(Weapon) +
+           sizeof(Harvester) + sizeof(Factory) + sizeof(Repair) + sizeof(Fixed) +
+           sizeof(WorldPosition) + sizeof(Handle) + sizeof(int32_t) + sizeof(WorldEvent) +
+           sizeof(Projectile);
 }
 
 /* Returns the bytes of the list of resource fields, which has a fixed capacity. */
@@ -105,6 +106,7 @@ static bool createEntityArrays(World* world) {
     world->entityTypes = ENTITY_ARRAY(world, uint16_t);
     world->healths = ENTITY_ARRAY(world, Fixed);
     world->movements = ENTITY_ARRAY(world, Movement);
+    world->orders = ENTITY_ARRAY(world, UnitOrder);
     world->weapons = ENTITY_ARRAY(world, Weapon);
     world->harvesters = ENTITY_ARRAY(world, Harvester);
     world->factories = ENTITY_ARRAY(world, Factory);
@@ -118,10 +120,11 @@ static bool createEntityArrays(World* world) {
     world->projectiles = ENTITY_ARRAY(world, Projectile);
     return world->events != NULL && world->positions != NULL && world->facings != NULL &&
            world->turretFacings != NULL && world->owners != NULL && world->entityTypes != NULL &&
-           world->healths != NULL && world->movements != NULL && world->weapons != NULL &&
-           world->harvesters != NULL && world->factories != NULL && world->repairs != NULL &&
-           world->pendingDamage != NULL && world->pushes != NULL && world->routeRequests != NULL &&
-           world->neighbours.next != NULL && world->projectiles != NULL;
+           world->healths != NULL && world->movements != NULL && world->orders != NULL &&
+           world->weapons != NULL && world->harvesters != NULL && world->factories != NULL &&
+           world->repairs != NULL && world->pendingDamage != NULL && world->pushes != NULL &&
+           world->routeRequests != NULL && world->neighbours.next != NULL &&
+           world->projectiles != NULL;
 }
 
 /* Takes the zeroed states of the game's components, when it has any. */
@@ -298,6 +301,11 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     uint32_t index = handleIndex(handle);
     record->components = type->components;
     position.z = gridHeightAt(&world->grid, position.x, position.y);
+    const MovementClass* movementClass =
+        &world->definitions.movementClasses[type->movement.movementClass];
+    if ((type->components & COMPONENT_MOVEMENT) && movementClass->flying) {
+        position.z += movementClass->altitude;
+    }
     world->positions[index] = position;
     world->facings[index] = facing;
     world->turretFacings[index] = facing;
@@ -305,6 +313,7 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     world->entityTypes[index] = entityType;
     world->healths[index] = type->health.maximum;
     world->movements[index] = (Movement){.goal = position};
+    world->orders[index] = (UnitOrder){0};
     world->weapons[index] = (Weapon){0};
     /* A new harvester sets out for the field nearest to where it appears. */
     bool harvests = (type->components & COMPONENT_HARVESTER) != 0;
@@ -562,6 +571,13 @@ static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     stateHashUint32(hash, world->turretFacings[index]);
     stateHashUint32(hash, (uint32_t)world->healths[index]);
     hashMovement(hash, &world->movements[index]);
+    /* A unit without a standing order hashes as before orders existed. */
+    const UnitOrder* order = &world->orders[index];
+    if (order->attackMove || order->speedLimit != 0) {
+        stateHashUint32(hash, order->attackMove);
+        hashPosition(hash, order->attackGoal);
+        stateHashUint32(hash, (uint32_t)order->speedLimit);
+    }
     hashWeapon(hash, &world->weapons[index]);
     hashHarvester(hash, &world->harvesters[index]);
     hashFactory(hash, &world->factories[index]);

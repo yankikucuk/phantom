@@ -46,6 +46,8 @@
  *   world.produce(type)                   queues the type in a fitting factory
  *   world.place(type, x, y)               places a finished building with its footprint at (x, y)
  *   world.move(units, x, y)               sends the units to the middle of the cell
+ *   world.attackMove(units, x, y)         sends the units to the cell, fighting on the way
+ *                                         (interface version 2)
  *   world.attack(units, target)           makes the units attack the target
  *   world.harvest(units, x, y)            sends harvesters to the field nearest to the cell
  *   world.sell(building)                  sells a building
@@ -406,6 +408,15 @@ static int worldMove(lua_State* state) {
     return 0;
 }
 
+static int worldAttackMove(lua_State* state) {
+    lua_Integer x = luaL_checkinteger(state, 2);
+    lua_Integer y = luaL_checkinteger(state, 3);
+    uint32_t count = 0;
+    uint32_t* ids = readIds(state, 1, &count);
+    refuseUnless(state, opponentAttackMove(opponentOf(state), ids, count, x, y));
+    return 0;
+}
+
 static int worldAttack(lua_State* state) {
     lua_Integer target = luaL_checkinteger(state, 2);
     uint32_t count = 0;
@@ -468,6 +479,7 @@ static const luaL_Reg WORLD_FUNCTIONS[] = {
     {"produce", worldProduce},
     {"place", worldPlace},
     {"move", worldMove},
+    {"attackMove", worldAttackMove},
     {"attack", worldAttack},
     {"harvest", worldHarvest},
     {"sell", worldSell},

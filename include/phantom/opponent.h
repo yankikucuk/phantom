@@ -175,6 +175,9 @@ PHANTOM_API bool phantomOpponentPlace(PhantomOpponent* opponent, const char* typ
 /* Orders the player's own units among the ids; others and the gone are left out. */
 PHANTOM_API bool phantomOpponentMove(PhantomOpponent* opponent, const uint32_t* ids, size_t count,
                                      int x, int y);
+/* Orders the units to the cell, fighting every enemy that they meet on the way. */
+PHANTOM_API bool phantomOpponentAttackMove(PhantomOpponent* opponent, const uint32_t* ids,
+                                           size_t count, int x, int y);
 PHANTOM_API void phantomOpponentAttack(PhantomOpponent* opponent, const uint32_t* ids, size_t count,
                                        uint32_t target);
 PHANTOM_API bool phantomOpponentHarvest(PhantomOpponent* opponent, const uint32_t* ids,

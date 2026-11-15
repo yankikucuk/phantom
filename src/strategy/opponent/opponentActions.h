@@ -115,6 +115,9 @@ const char* opponentPlace(Opponent* opponent, uint16_t type, int64_t x, int64_t 
 /* Orders the player's own units among the ids; ids of others or of the gone are left out. */
 const char* opponentMove(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t x,
                          int64_t y);
+/* Sends the units to the cell fighting every enemy they meet on the way, as a player's A does. */
+const char* opponentAttackMove(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t x,
+                               int64_t y);
 void opponentAttack(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t target);
 const char* opponentHarvest(Opponent* opponent, const uint32_t* ids, uint32_t count, int64_t x,
                             int64_t y);

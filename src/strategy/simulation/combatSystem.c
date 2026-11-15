@@ -11,7 +11,9 @@
  * health and marks the entities that die, and the clean-up at the end of
  * the tick removes them. A defence that needs power holds its fire while
  * its owner is short of power, and takes up its targets again once the
- * power is back.
+ * power is back. A unit on an attack move searches for enemies while it
+ * moves, stops to fight the first in range, and heads on to its goal once
+ * none is left.
  */
 
 enum {
@@ -24,6 +26,12 @@ static const int32_t AIM_TOLERANCE = ANGLE_QUARTER_TURN / 4;
 
 /* A followed target that has moved this far from the goal causes a new route. */
 static const Fixed FOLLOW_DISTANCE = FIXED_ONE;
+
+/*
+ * A unit on an attack move that stands this close to its goal has arrived,
+ * which is as close as a stalled unit counts as arrived.
+ */
+static const Fixed ATTACK_MOVE_ARRIVAL = 2 * FIXED_ONE;
 
 static const EntityDefinition* typeOf(const World* world, uint32_t index) {
     return &world->definitions.entityTypes[world->entityTypes[index]];
@@ -105,9 +113,10 @@ static int32_t currentTarget(World* world, uint32_t index) {
     return target;
 }
 
-/* Picks the closest enemy in range for an entity that stands still. */
+/* Picks the closest enemy in range for an entity that stands still or moves to attack. */
 static int32_t pickTarget(World* world, uint32_t index, bool moving) {
-    if (moving || (world->tick + index) % TARGET_SEARCH_INTERVAL != 0) {
+    bool searching = !moving || world->orders[index].attackMove;
+    if (!searching || (world->tick + index) % TARGET_SEARCH_INTERVAL != 0) {
         return -1;
     }
     int32_t target = closestEnemyInRange(world, index);
@@ -183,6 +192,22 @@ static bool aimWeapon(World* world, uint32_t index, uint32_t components, uint32_
     return turnAndAim(&world->facings[index], wanted, typeOf(world, index)->movement.turnRate);
 }
 
+/*
+ * Sends a unit on an attack move on toward its goal once it stands with no
+ * enemy left to fight, and ends the attack move once it has arrived.
+ */
+static void resumeAttackMove(World* world, uint32_t index) {
+    UnitOrder* order = &world->orders[index];
+    if (!order->attackMove || world->movements[index].state != MOVEMENT_IDLE) {
+        return;
+    }
+    if (distanceBetween(world->positions[index], order->attackGoal) <= ATTACK_MOVE_ARRIVAL) {
+        order->attackMove = false;
+        return;
+    }
+    requestRoute(world, index, order->attackGoal);
+}
+
 static void useWeapon(World* world, uint32_t index, uint32_t components) {
     Weapon* weapon = &world->weapons[index];
     if (weapon->cooldown > 0) {
@@ -205,6 +230,9 @@ static void useWeapon(World* world, uint32_t index, uint32_t components) {
     /* A turret turns every tick, toward a target in range or back over the hull. */
     bool turretAimed = (components & COMPONENT_TURRET) && aimTurret(world, index, target);
     if (target < 0) {
+        if (mobile && handleIsNone(weapon->target)) {
+            resumeAttackMove(world, index);
+        }
         return;
     }
     if (moving) {

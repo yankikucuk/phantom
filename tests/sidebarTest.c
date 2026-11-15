@@ -252,6 +252,29 @@ static void checkMinimap(Match* match, Stage* stage) {
     match->queue.count = queued;
 
     /*
+     * The A key arms an attack move, which the next left press on the
+     * minimap gives instead of moving the camera; with Alt held, a right
+     * press moves in formation.
+     */
+    PlatformInput armKey = {0};
+    armKey.keysPressed[PLATFORM_KEY_A] = true;
+    pressMouse(&interface, stage, (ScreenPoint){40.0F, 40.0F}, armKey);
+    CHECK(interface.attackMoveArmed);
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 10.0F, 6.0F), press);
+    CHECK(!interface.attackMoveArmed && !interface.minimapDragging);
+    CHECK(match->queue.count == queued + 1);
+    CHECK(match->queue.commands[queued].type == COMMAND_MOVE);
+    CHECK(match->queue.commands[queued].flags == COMMAND_FLAG_ATTACK_MOVE);
+    CHECK(stage->camera.centreX == centreX);
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 10.0F, 6.0F), (PlatformInput){0});
+    PlatformInput formation = {.rightPressed = true, .rightDown = true};
+    formation.keys[PLATFORM_KEY_ALT] = true;
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 10.0F, 6.0F), formation);
+    CHECK(match->queue.count == queued + 2);
+    CHECK(match->queue.commands[queued + 1].flags == COMMAND_FLAG_FORMATION);
+    match->queue.count = queued;
+
+    /*
      * A player without the building that provides the minimap sees it dark:
      * the panel holds no minimap, and presses on it neither move the camera
      * nor give orders.

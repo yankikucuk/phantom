@@ -112,6 +112,7 @@ static const char* const ORDERS =
     "  riflemen[#riflemen + 1] = enemies[2].id\n"
     "  world.move(riflemen, 30, 16)\n"
     "  world.attack(riflemen, enemies[1].id)\n"
+    "  world.attackMove(riflemen, 32, 18)\n"
     "  world.move({ enemies[2].id }, 1, 1)\n"
     "  world.sell(enemies[1].id)\n"
     "end\n";
@@ -121,10 +122,13 @@ static void testOrders(Match* match) {
     Command commands[OPPONENT_MAX_COMMANDS];
     uint32_t count = thinkOnce(match, opponent, commands);
     CHECK(opponentErrorCount(opponent) == 0);
-    CHECK(count == 3);
+    CHECK(count == 4);
     CHECK(commands[0].type == COMMAND_PRODUCE && commands[0].entityCount == 1);
     CHECK(commands[1].type == COMMAND_MOVE && commands[1].entityCount == 8);
+    CHECK(commands[1].flags == 0);
     CHECK(commands[2].type == COMMAND_ATTACK && commands[2].entityCount == 8);
+    CHECK(commands[3].type == COMMAND_MOVE && commands[3].flags == COMMAND_FLAG_ATTACK_MOVE);
+    CHECK(commands[3].targetPosition.y == fixedFromInt(18) + FIXED_ONE / 2);
     for (uint32_t number = 0; number < count; number++) {
         CHECK(commands[number].player == RED && commands[number].tick == match->world.tick + 1);
         CHECK(commands[number].sequence == number);

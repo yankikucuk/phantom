@@ -49,7 +49,7 @@ enum {
     /* The sight system brings every player's view up to date once in this many ticks. */
     WORLD_SIGHT_INTERVAL = 5,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 5,
+    WORLD_STATE_VERSION = 6,
 };
 
 /* These are the states of a moving entity. */
@@ -81,6 +81,20 @@ typedef struct Movement {
     uint16_t stalledTicks;
     Fixed closestDistance;
 } Movement;
+
+/*
+ * The standing order of a unit beyond its route. On an attack move the
+ * unit heads for the goal, fights every enemy that comes within its
+ * weapon's range on the way, and heads on once the enemy is gone. A unit
+ * that moves in formation goes no faster than the group's slowest member,
+ * so the group arrives in its shape.
+ */
+typedef struct UnitOrder {
+    bool attackMove;
+    WorldPosition attackGoal;
+    /* The largest step of the unit per tick, or zero for its own speed. */
+    Fixed speedLimit;
+} UnitOrder;
 
 /* This is the weapon component of an entity. */
 typedef struct Weapon {
@@ -357,6 +371,7 @@ typedef struct World {
     uint16_t* entityTypes;
     Fixed* healths;
     Movement* movements;
+    UnitOrder* orders;
     Weapon* weapons;
     Harvester* harvesters;
     Factory* factories;

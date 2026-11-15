@@ -47,6 +47,10 @@ static const ScrollBinding SCROLL_BINDINGS[] = {
     {PLATFORM_KEY_DOWN, 0.0F, 1.0F},
 };
 
+/* A arms an attack move for the next left click, and Alt held moves a group in formation. */
+static const PlatformKey ATTACK_MOVE_KEY = PLATFORM_KEY_A;
+static const PlatformKey FORMATION_KEY = PLATFORM_KEY_ALT;
+
 void interfaceCreate(Interface* interface, uint8_t localPlayer) {
     *interface = (Interface){.localPlayer = localPlayer};
 }
@@ -304,29 +308,40 @@ static bool holdsResources(const InterfaceView* view, float x, float y) {
 
 /*
  * Orders the selection to the ground point: harvesters harvest when it
- * holds resources, every other unit moves there, and factories take it as
- * their rally point.
+ * holds resources, every other unit moves there with the flags, and
+ * factories take it as their rally point. Holding Alt moves the units in
+ * formation.
  */
-static void orderToGround(Interface* interface, const InterfaceView* view, float x, float y) {
+static void orderToGround(Interface* interface, const PlatformInput* input,
+                          const InterfaceView* view, float x, float y, uint16_t flags) {
     Fixed fixedX = (Fixed)lroundf(x * (float)FIXED_ONE);
     Fixed fixedY = (Fixed)lroundf(y * (float)FIXED_ONE);
     WorldPosition target = {fixedX, fixedY, 0};
     uint32_t notMoving = 0;
-    if (holdsResources(view, x, y)) {
+    if (flags == 0 && holdsResources(view, x, y)) {
         Command harvest = {
             .type = COMMAND_USE_ABILITY, .parameter = ABILITY_HARVEST, .targetPosition = target};
         queueOrderFor(interface, view, harvest, COMPONENT_HARVESTER, 0);
         notMoving = COMPONENT_HARVESTER;
     }
-    Command move = {.type = COMMAND_MOVE, .targetPosition = target};
+    if (input->keys[FORMATION_KEY]) {
+        flags |= COMMAND_FLAG_FORMATION;
+    }
+    Command move = {.type = COMMAND_MOVE, .flags = flags, .targetPosition = target};
     queueOrderFor(interface, view, move, COMPONENT_MOVEMENT, notMoving);
     Command rally = {.type = COMMAND_RALLY, .targetPosition = target};
     queueOrderFor(interface, view, rally, COMPONENT_FACTORY, 0);
-    showMarker(interface, x, y, false);
+    showMarker(interface, x, y, (flags & COMMAND_FLAG_ATTACK_MOVE) != 0);
 }
 
-static void giveOrder(Interface* interface, const Camera* camera, const InterfaceView* view,
-                      ScreenPoint point) {
+/*
+ * Orders the selection to the point: to attack the enemy under it, or to
+ * the ground there, moving or, on an armed attack move, fighting the way.
+ */
+static void giveOrder(Interface* interface, const PlatformInput* input, const Camera* camera,
+                      const InterfaceView* view, ScreenPoint point) {
+    uint16_t flags = interface->attackMoveArmed ? COMMAND_FLAG_ATTACK_MOVE : 0;
+    interface->attackMoveArmed = false;
     if (interface->selectionCount == 0 || view->queue == NULL) {
         return;
     }
@@ -342,8 +357,8 @@ static void giveOrder(Interface* interface, const Camera* camera, const Interfac
     float x = 0.0F;
     float y = 0.0F;
     if (pickGround(camera, view, point, &x, &y)) {
-        orderToGround(interface, view, x, y);
-        answerWith(interface, view, INTERFACE_CUE_MOVE);
+        orderToGround(interface, input, view, x, y, flags);
+        answerWith(interface, view, flags ? INTERFACE_CUE_ATTACK : INTERFACE_CUE_MOVE);
     }
 }
 
@@ -465,6 +480,10 @@ static void handleMap(Interface* interface, const PlatformInput* input, const Ca
                       const InterfaceView* view, bool overMap) {
     ScreenPoint mouse = {input->mouseX, input->mouseY};
     bool adding = input->keys[PLATFORM_KEY_SHIFT];
+    if (interface->attackMoveArmed && overMap && input->leftPressed) {
+        giveOrder(interface, input, camera, view, mouse);
+        return;
+    }
     if (input->leftPressed && overMap) {
         interface->dragging = true;
         interface->dragStart = mouse;
@@ -482,7 +501,8 @@ static void handleMap(Interface* interface, const PlatformInput* input, const Ca
         answerWith(interface, view, INTERFACE_CUE_SELECT);
     }
     if (input->rightPressed && overMap) {
-        giveOrder(interface, camera, view, mouse);
+        interface->attackMoveArmed = false;
+        giveOrder(interface, input, camera, view, mouse);
     }
 }
 
@@ -500,10 +520,12 @@ static bool useMinimap(Interface* interface, const PlatformInput* input, Camera*
     }
     bool onMinimap =
         hit.target == SIDEBAR_MINIMAP && view->snapshot->minimapAvailable[interface->localPlayer];
-    if (onMinimap && input->leftPressed) {
+    bool armedClick = onMinimap && input->leftPressed && interface->attackMoveArmed;
+    if (onMinimap && input->leftPressed && !armedClick) {
         interface->minimapDragging = true;
     }
-    if (!interface->minimapDragging && !(onMinimap && input->rightPressed)) {
+    bool ordering = onMinimap && (input->rightPressed || armedClick);
+    if (!interface->minimapDragging && !ordering) {
         return false;
     }
     float x = 0.0F;
@@ -515,9 +537,13 @@ static bool useMinimap(Interface* interface, const PlatformInput* input, Camera*
     if (interface->minimapDragging) {
         cameraCentreOn(camera, x, y);
     }
-    if (onMinimap && input->rightPressed && interface->selectionCount > 0 && view->queue != NULL) {
-        orderToGround(interface, view, x, y);
-        answerWith(interface, view, INTERFACE_CUE_MOVE);
+    uint16_t flags = armedClick ? COMMAND_FLAG_ATTACK_MOVE : 0;
+    if (ordering) {
+        interface->attackMoveArmed = false;
+    }
+    if (ordering && interface->selectionCount > 0 && view->queue != NULL) {
+        orderToGround(interface, input, view, x, y, flags);
+        answerWith(interface, view, flags ? INTERFACE_CUE_ATTACK : INTERFACE_CUE_MOVE);
     }
     return true;
 }
@@ -538,6 +564,24 @@ static void handleMouse(Interface* interface, const PlatformInput* input, Camera
         return;
     }
     handleMap(interface, input, camera, view, overMap);
+}
+
+/*
+ * The attack move key arms an attack move while units of the selection can
+ * move; Escape, or a selection without them, disarms it.
+ */
+static void armAttackMove(Interface* interface, const PlatformInput* input,
+                          const InterfaceView* view) {
+    bool canMove = false;
+    for (uint32_t number = 0; number < interface->selectionCount && !canMove; number++) {
+        canMove = hasComponents(view, interface->selection[number], COMPONENT_MOVEMENT, 0);
+    }
+    if (input->keysPressed[ATTACK_MOVE_KEY] && canMove && !interface->placing) {
+        interface->attackMoveArmed = true;
+    }
+    if (input->keysPressed[PLATFORM_KEY_ESCAPE] || !canMove) {
+        interface->attackMoveArmed = false;
+    }
 }
 
 void interfaceShowNotice(Interface* interface, const char* text) {
@@ -603,6 +647,7 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
     }
     scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
+    armAttackMove(interface, input, view);
     handleMouse(interface, input, camera, view);
     interface->markerAge += seconds;
     if (interface->markerAge >= MARKER_SECONDS) {

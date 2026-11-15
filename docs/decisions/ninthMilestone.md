@@ -136,3 +136,27 @@ as. A weapon that does not reach a target's layer never picks it, an
 attack order on it is ignored by that unit, and a splash spares the layer
 its weapon does not reach. The renderer draws flying units after
 everything on the ground, at their height.
+
+### B2. Attack moves and formations
+
+Both are flags of the move command, which the command format reserved for
+them: `COMMAND_FLAG_ATTACK_MOVE` and `COMMAND_FLAG_FORMATION`; any other
+command with a flag is ignored. A move gives every unit a standing order
+(`UnitOrder` in `world.h`), which the saved game writes from the sixth
+version of the simulation section and older saves read as none.
+
+On an attack move an armed unit searches for enemies while it drives, as
+a standing unit does, stops to fight the first within its weapon's range,
+and once none is left heads on to its goal; the order ends within two
+cells of the goal. A unit without a weapon simply moves.
+
+In formation every member goes to the target plus its offset from the
+group's middle, instead of the square rings around the target, and no
+member steps further per tick than the slowest member's speed, so the
+group arrives in its shape. The limit ends when the unit arrives.
+
+The player arms an attack move with A and gives it with the next left
+click on the map or the minimap; Alt held with any move order moves in
+formation. Computer opponents give attack moves with
+`world.attackMove(units, x, y)` in Lua and `phantomOpponentAttackMove` in
+C, which raised the Lua interface to version 2. Key bindings come in C2.

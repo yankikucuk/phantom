@@ -8,7 +8,9 @@
  * mod that needs a newer one. Scripts read it as mission.interfaceVersion,
  * opponent.interfaceVersion and behaviour.interfaceVersion. The reference
  * of the interfaces, docs/reference/lua.md, is generated from the code.
+ *
+ * Version 2 added world.attackMove for computer opponents.
  */
 enum {
-    LUA_INTERFACE_VERSION = 1,
+    LUA_INTERFACE_VERSION = 2,
 };

@@ -60,6 +60,15 @@ void stopMoving(World* world, uint32_t index) {
     movement->goal = world->positions[index];
 }
 
+/*
+ * Stops an entity that has arrived. A formation ends with the move, while
+ * an attack move ends only when the weapon system finds no enemy left.
+ */
+static void arrive(World* world, uint32_t index) {
+    stopMoving(world, index);
+    world->orders[index].speedLimit = 0;
+}
+
 /* Returns the point that the entity walks toward now. */
 static WorldPosition currentTarget(const World* world, const Movement* movement, Fixed z) {
     bool last = movement->nextWaypoint + 1 == movement->waypointCount;
@@ -83,7 +92,7 @@ static void trackProgress(World* world, uint32_t index) {
         return;
     }
     if (distance < ARRIVAL_DISTANCE) {
-        stopMoving(world, index);
+        arrive(world, index);
     } else {
         requestRoute(world, index, movement->goal);
     }
@@ -96,7 +105,7 @@ static void reachWaypoint(World* world, uint32_t index) {
         return;
     }
     if (movement->routeComplete) {
-        stopMoving(world, index);
+        arrive(world, index);
     } else {
         requestRoute(world, index, movement->goal);
     }
@@ -135,8 +144,10 @@ static bool approach(World* world, uint32_t index, WorldPosition target) {
             return false;
         }
     }
-    Fixed step =
-        fixedDivide(definition->speed, costHere(world, definition->movementClass, *position));
+    Fixed speed = definition->speed;
+    Fixed limit = world->orders[index].speedLimit;
+    speed = limit > 0 && limit < speed ? limit : speed;
+    Fixed step = fixedDivide(speed, costHere(world, definition->movementClass, *position));
     if (distance <= step) {
         *position = target;
         return true;

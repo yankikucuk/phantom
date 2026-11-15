@@ -13,9 +13,16 @@
 /* This gap of an eighth of a cell is kept between the goals of a group. */
 static const Fixed GROUP_GAP = FIXED_ONE / 8;
 
+/* Only a move command takes flags, and only those that CommandFlag knows. */
+static bool hasKnownFlags(const Command* command) {
+    uint16_t moveFlags = COMMAND_FLAG_ATTACK_MOVE | COMMAND_FLAG_FORMATION;
+    uint16_t allowed = command->type == COMMAND_MOVE ? moveFlags : 0;
+    return (command->flags & ~allowed) == 0;
+}
+
 static bool isWellFormed(const World* world, const Command* command) {
     bool knownType = command->type >= COMMAND_MOVE && command->type <= COMMAND_PRIMARY;
-    return knownType && command->player < world->playerCount && command->flags == 0 &&
+    return knownType && command->player < world->playerCount && hasKnownFlags(command) &&
            command->entityCount > 0 && command->entityCount <= COMMAND_MAX_ENTITIES;
 }
 
@@ -144,25 +151,97 @@ static void requestGroupFields(World* world, const Command* command, int32_t* fi
     }
 }
 
+/* Returns the slot of the command's entity if it lives and moves, and otherwise minus one. */
+static int32_t movingMember(const World* world, const Command* command, uint16_t number) {
+    int32_t index = livingIndex(world, command->entities[number]);
+    if (index < 0 || !(entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT)) {
+        return -1;
+    }
+    return index;
+}
+
+/*
+ * The shape of a formation: the middle of the moving members, and the
+ * speed of the slowest of them, which every member keeps to.
+ */
+typedef struct Formation {
+    WorldPosition middle;
+    Fixed slowestSpeed;
+} Formation;
+
+static Formation formationOf(const World* world, const Command* command) {
+    int64_t sumX = 0;
+    int64_t sumY = 0;
+    int64_t count = 0;
+    Fixed slowest = FIXED_MAX;
+    for (uint16_t number = 0; number < command->entityCount; number++) {
+        int32_t index = movingMember(world, command, number);
+        if (index < 0) {
+            continue;
+        }
+        sumX += world->positions[index].x;
+        sumY += world->positions[index].y;
+        count++;
+        Fixed speed = world->definitions.entityTypes[world->entityTypes[index]].movement.speed;
+        slowest = speed < slowest ? speed : slowest;
+    }
+    if (count == 0) {
+        return (Formation){0};
+    }
+    return (Formation){{(Fixed)(sumX / count), (Fixed)(sumY / count), 0}, slowest};
+}
+
+/*
+ * Returns the goal of a member: in formation, the target moved by the
+ * member's offset from the group's middle; otherwise the next place of the
+ * square rings around the target.
+ */
+static WorldPosition memberGoal(const World* world, const Command* command, uint32_t index,
+                                uint32_t member, Fixed spacing, const Formation* formation) {
+    WorldPosition goal = command->targetPosition;
+    if (command->flags & COMMAND_FLAG_FORMATION) {
+        goal.x += world->positions[index].x - formation->middle.x;
+        goal.y += world->positions[index].y - formation->middle.y;
+    } else {
+        int32_t stepsX = 0;
+        int32_t stepsY = 0;
+        groupOffset(member, &stepsX, &stepsY);
+        goal.x += fixedMultiply(fixedFromInt(stepsX), spacing);
+        goal.y += fixedMultiply(fixedFromInt(stepsY), spacing);
+    }
+    goal.x = clampInside(goal.x, world->grid.width);
+    goal.y = clampInside(goal.y, world->grid.height);
+    return goal;
+}
+
+/*
+ * Gives a member its standing order: an attack move for an armed member
+ * when the command asks for one, and the formation's speed limit.
+ */
+static void setOrder(World* world, const Command* command, uint32_t index, WorldPosition goal,
+                     const Formation* formation) {
+    bool armed = (entityAtIndex(world, index)->components & COMPONENT_WEAPON) != 0;
+    world->orders[index] = (UnitOrder){
+        .attackMove = armed && (command->flags & COMMAND_FLAG_ATTACK_MOVE) != 0,
+        .attackGoal = goal,
+        .speedLimit = (command->flags & COMMAND_FLAG_FORMATION) ? formation->slowestSpeed : 0,
+    };
+}
+
 static void applyMove(World* world, const Command* command) {
     Fixed spacing = groupSpacing(world, command);
+    Formation formation = formationOf(world, command);
     int32_t fields[DEFINITIONS_MAX_MOVEMENT_CLASSES];
     requestGroupFields(world, command, fields);
     uint32_t member = 0;
     for (uint16_t number = 0; number < command->entityCount; number++) {
-        int32_t index = livingIndex(world, command->entities[number]);
-        if (index < 0 ||
-            !(entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT)) {
+        int32_t index = movingMember(world, command, number);
+        if (index < 0) {
             continue;
         }
-        int32_t stepsX = 0;
-        int32_t stepsY = 0;
-        groupOffset(member++, &stepsX, &stepsY);
-        WorldPosition goal = command->targetPosition;
-        goal.x =
-            clampInside(goal.x + fixedMultiply(fixedFromInt(stepsX), spacing), world->grid.width);
-        goal.y =
-            clampInside(goal.y + fixedMultiply(fixedFromInt(stepsY), spacing), world->grid.height);
+        WorldPosition goal =
+            memberGoal(world, command, (uint32_t)index, member++, spacing, &formation);
+        setOrder(world, command, (uint32_t)index, goal, &formation);
         /* A move order ends any attack, so the units do not turn back to fight. */
         world->weapons[index].target = HANDLE_NONE;
         world->weapons[index].ordered = false;
@@ -192,6 +271,7 @@ static void applyAttack(World* world, const Command* command) {
         }
         world->weapons[index].target = command->targetEntity;
         world->weapons[index].ordered = true;
+        world->orders[index] = (UnitOrder){0};
         if (components & COMPONENT_MOVEMENT) {
             requestRoute(world, (uint32_t)index, world->positions[target]);
         }
@@ -210,6 +290,7 @@ static void applyHarvest(World* world, const Command* command) {
             !(entityAtIndex(world, (uint32_t)index)->components & COMPONENT_HARVESTER)) {
             continue;
         }
+        world->orders[index] = (UnitOrder){0};
         world->harvesters[index] = (Harvester){
             .state = HARVESTER_SEEKING,
             .cargo = world->harvesters[index].cargo,

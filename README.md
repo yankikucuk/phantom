@@ -305,6 +305,8 @@ drawn at the refresh rate of the display, between the last two ticks.
 | Right click on ore with harvesters selected | Sends the harvesters to harvest there |
 | Right click on the ground with a factory selected | Sets the factory's rally point |
 | Right click on a red unit | Attacks it, shown by a red marker |
+| A, then left click on the ground or the minimap | Attack move: the selection heads there and fights every enemy on the way, shown by a red marker; Escape or a right click gives it up |
+| Alt with a move order | Moves the selection in formation, keeping its shape at the pace of its slowest unit |
 | Arrow keys, or the mouse at the window's edge | Scroll the view |
 | F5 | Saves the game into the quick save |
 | F9 | Loads the quick save |

@@ -29,6 +29,9 @@
  *   components  from the fifth version, the stride of the states of the
  *               game's own components (u32) and, when it is not zero, every
  *               live entity's block of states, in the order of the slots
+ *   orders      from the sixth version, every live entity's standing order
+ *               in the order of the slots: attack move (u8), its goal and
+ *               the formation's speed limit (i32)
  *
  * The cluster map's graphs are not written. They follow from the grid, so a
  * restore rebuilds them, which saves tens of megabytes on the largest maps.
@@ -587,6 +590,42 @@ static bool readGameStates(World* world, uint32_t version, ByteReader* reader) {
     return true;
 }
 
+/* The standing orders of the units, written since the sixth version of the section. */
+static void writeOrders(const World* world, ByteWriter* writer) {
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) == NULL) {
+            continue;
+        }
+        const UnitOrder* order = &world->orders[index];
+        byteWriteNumber(writer, order->attackMove, 1);
+        writePosition(writer, order->attackGoal);
+        byteWriteNumber(writer, (uint32_t)order->speedLimit, 4);
+    }
+}
+
+/* Reads the standing orders; a section of an older version holds none, so no unit has one. */
+static bool readOrders(World* world, uint32_t version, ByteReader* reader) {
+    memset(world->orders, 0, sizeof(UnitOrder) * WORLD_MAX_ENTITIES);
+    if (version < 6) {
+        return true;
+    }
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) == NULL) {
+            continue;
+        }
+        UnitOrder* order = &world->orders[index];
+        uint64_t attackMove = byteReadNumber(reader, 1);
+        order->attackMove = attackMove == 1;
+        order->attackGoal = readPosition(reader);
+        order->speedLimit = (Fixed)byteReadNumber(reader, 4);
+        if (reader->broken || attackMove > 1 || order->speedLimit < 0 ||
+            (order->attackMove && !isOnMap(world, order->attackGoal))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -601,6 +640,7 @@ void worldSave(const World* world, ByteWriter* writer) {
     writeVisibility(world, writer);
     writeSightRules(world, writer);
     writeGameStates(world, writer);
+    writeOrders(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
@@ -635,5 +675,6 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
     return readRoutes(world, reader) && (version < 2 || readProjectiles(world, reader)) &&
            (version < 3 || readVisibility(world, reader)) &&
            (version < 4 || readSightRules(world, reader)) &&
-           readGameStates(world, version, reader) && byteReaderRemaining(reader) == 0;
+           readGameStates(world, version, reader) && readOrders(world, version, reader) &&
+           byteReaderRemaining(reader) == 0;
 }

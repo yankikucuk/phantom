@@ -53,6 +53,17 @@ typedef enum CommandType {
 } CommandType;
 
 /*
+ * The flags of a move command. An attack move fights every enemy met on
+ * the way; a formation move keeps the group's shape, every member going to
+ * the target plus its offset from the group's middle at the speed of the
+ * slowest member. Other commands take no flags.
+ */
+typedef enum CommandFlag {
+    COMMAND_FLAG_ATTACK_MOVE = 1 << 0,
+    COMMAND_FLAG_FORMATION = 1 << 1,
+} CommandFlag;
+
+/*
  * The abilities of the command COMMAND_USE_ABILITY. Each names a behaviour
  * of the engine, and the components that a game's definitions give an
  * entity decide whether it has the ability.
@@ -76,8 +87,8 @@ enum {
  * One command. The tick is the tick on which it takes effect, numbered
  * like World.tick after that tick has run. Commands of the same tick are
  * applied in the order of the player number and then of the sequence
- * number, which each player counts up on its own. The flags are reserved
- * for queued orders and attack moves and must be zero for now. The
+ * number, which each player counts up on its own. The flags are those of
+ * CommandFlag for a move command and zero for every other command. The
  * parameter is a number whose meaning depends on the type, such as the
  * entity type to produce or the ability to use, and zero for the others.
  */

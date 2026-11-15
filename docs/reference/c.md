@@ -1040,6 +1040,15 @@ PHANTOM_API bool phantomOpponentMove(PhantomOpponent* opponent, const uint32_t* 
                                      int x, int y);
 ```
 
+### `phantomOpponentAttackMove`
+
+Orders the units to the cell, fighting every enemy that they meet on the way.
+
+```c
+PHANTOM_API bool phantomOpponentAttackMove(PhantomOpponent* opponent, const uint32_t* ids,
+                                           size_t count, int x, int y);
+```
+
 ### `phantomOpponentAttack`
 
 ```c

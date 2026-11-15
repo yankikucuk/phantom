@@ -82,6 +82,11 @@ typedef struct Interface {
     ScreenPoint dragNow;
     /* The left button went down on the minimap, so moving the mouse moves the camera. */
     bool minimapDragging;
+    /*
+     * The A key armed an attack move, so the next left click on the map or
+     * the minimap sends the selection there fighting, instead of selecting.
+     */
+    bool attackMoveArmed;
     /* The marker of the last order shows at once, while the order waits for its tick. */
     bool markerVisible;
     bool markerIsAttack;

@@ -137,9 +137,16 @@ static void testValidation(void) {
     unknownType.type = 99;
     CHECK(isIgnored(&unknownType));
 
+    /* A move takes the flags of attack moves and formations, and no others. */
     Command withFlags = valid;
-    withFlags.flags = 1;
+    withFlags.flags = COMMAND_FLAG_ATTACK_MOVE | COMMAND_FLAG_FORMATION;
+    CHECK(!isIgnored(&withFlags));
+    withFlags.flags = 1 << 2;
     CHECK(isIgnored(&withFlags));
+    Command flaggedRally = valid;
+    flaggedRally.type = COMMAND_RALLY;
+    flaggedRally.flags = COMMAND_FLAG_ATTACK_MOVE;
+    CHECK(isIgnored(&flaggedRally));
 
     Command outsideMap = valid;
     outsideMap.targetPosition = testPosition(FIELD_EDGE, 3);
