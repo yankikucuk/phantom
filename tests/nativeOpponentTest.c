@@ -72,12 +72,15 @@ static void chargerThink(PhantomOpponent* opponent, void* state) {
     charger->orders++;
 }
 
-static const PhantomOpponentDefinition CHARGER = {
-    .name = "charger",
-    .stateSize = sizeof(ChargerState),
-    .onStart = chargerStart,
-    .onThink = chargerThink,
-};
+/*
+ * The charger is spelled out as a macro, because C17 does not count a
+ * const object as a constant in another static initializer.
+ */
+#define CHARGER                                                                                    \
+    {.name = "charger",                                                                            \
+     .stateSize = sizeof(ChargerState),                                                            \
+     .onStart = chargerStart,                                                                      \
+     .onThink = chargerThink}
 
 /* An opponent of the name of the proving ground's script, which the C one must replace. */
 static void standInThink(PhantomOpponent* opponent, void* state) {

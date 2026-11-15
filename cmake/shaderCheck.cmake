@@ -8,6 +8,9 @@
 # that was edited by hand, and a source or an output that the manifest does
 # not list. It needs no shader tools.
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED folder)
     message(FATAL_ERROR "shaderCheck: pass the shaders folder with -D folder=<path>")
 endif()

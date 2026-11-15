@@ -209,6 +209,10 @@ set_tests_properties(headlessReplay PROPERTIES
     FIXTURES_REQUIRED headlessReplayFile
     PASS_REGULAR_EXPRESSION "replay verified: 300 ticks, 11 hashes match")
 
+# A run that draws reports one of these when the machine has no graphics
+# card or no display, as a container has none, and its test is skipped.
+set(noGraphics "creating the offscreen GPU device failed|SDL_Init failed: No available video device")
+
 # A headless run draws its last tick into a PNG file in each view, once on
 # the crossing and once on the skirmish, where the turrets have turned away
 # from their hulls. Without a graphics card the run cannot draw, and the
@@ -225,7 +229,7 @@ foreach(viewName IN ITEMS Front Isometric)
         WORKING_DIRECTORY "${testGameFolder}")
     set_tests_properties(headlessDump${viewName} headlessDumpSkirmish${viewName} PROPERTIES
         PASS_REGULAR_EXPRESSION "frame saved to"
-        SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+        SKIP_REGULAR_EXPRESSION "${noGraphics}")
 endforeach()
 
 # A headless run plays the test video before the game, decoding every picture.
@@ -271,7 +275,7 @@ add_test(NAME headlessModAssets
 set_tests_properties(headlessModAssets PROPERTIES
     PASS_REGULAR_EXPRESSION "frame saved to"
     FAIL_REGULAR_EXPRESSION "sprite sandRover is missing|could not be created|left out"
-    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+    SKIP_REGULAR_EXPRESSION "${noGraphics}")
 
 # A headless run plays the mission that the test game wrote in C, which the
 # map outpost names, until the blue player has held out and won.
@@ -289,7 +293,7 @@ add_test(NAME headlessDumpMission
     WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessDumpMission PROPERTIES
     PASS_REGULAR_EXPRESSION "frame saved to"
-    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+    SKIP_REGULAR_EXPRESSION "${noGraphics}")
 
 # A headless run saves the game halfway, a second run loads it and plays on,
 # and the two halves must end with the same state hash as one whole run,

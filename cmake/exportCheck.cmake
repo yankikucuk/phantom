@@ -3,6 +3,9 @@
 # function must carry the prefix phantom. It is run by CTest as
 # "cmake -D library=<file> -D nm=<program> -P exportCheck.cmake".
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED library OR NOT DEFINED nm)
     message(FATAL_ERROR "exportCheck: pass -D library=<file> and -D nm=<program>")
 endif()

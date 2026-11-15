@@ -4,6 +4,9 @@
 # angle brackets stay free. It is run by CTest as
 # "cmake -D folder=<game sources> -P publicCheck.cmake".
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED folder)
     message(FATAL_ERROR "publicCheck: pass the folder with -D folder=<path>")
 endif()

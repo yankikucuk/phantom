@@ -115,8 +115,8 @@ These parts were postponed and are not yet scheduled in a milestone:
 - Drawing only the visible pieces of the terrain mesh on large maps.
 - Formations for groups that follow a flow field.
 - Tuning the memory of the route finding for the largest maps.
-- Running the GPU tests in the Linux container and the shaders on
-  Windows.
+- Running the GPU tests on Linux, which the container cannot (it has no
+  graphics card), and the shaders on Windows.
 
 The second part of the third milestone is complete as well. Three test
 models, a tank with a turret, a rifleman with a walk cycle and an outpost
@@ -331,4 +331,5 @@ games start from `docs/makingGames.md`.
 
 Windows builds are produced by cross-compiling on a Mac with Clang and
 MinGW, and they are tested on a real Windows machine. Linux builds are
-tested in a Docker container on the Mac.
+tested in a Debian container on the Mac with `tools/linux/testInDocker.sh`,
+which runs every test but those that draw.

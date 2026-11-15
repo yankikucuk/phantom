@@ -123,6 +123,19 @@ the library `libphantom.dll`, the map editor is
 are in `build/windowsCross/tests/`. Each test is a program that exits
 with status 0 when it passes.
 
+On Linux the same presets build natively with Clang or GCC and the
+development packages of X11, Wayland, ALSA, PulseAudio, PipeWire and udev
+that SDL needs. From a Mac with Docker, one command builds a Debian
+container with all of them, builds Phantom in it and runs every test:
+
+```sh
+tools/linux/testInDocker.sh
+```
+
+The container has no graphics card and no display, so the tests that
+draw report themselves skipped; every other test runs, and the state
+hashes of the headless runs match those on the Mac.
+
 The tests cover every module of the core library, the deterministic
 mode of Lua and the sandbox of the script host, the loading of the test
 game's definitions, map and terrain set, the generated material weights,

@@ -74,3 +74,30 @@ read as `mission.interfaceVersion`, `opponent.interfaceVersion` and
 `interface` in `mod.lua`, and the loader refuses a mod that needs a newer
 one. It grows by one whenever a Lua function is added or changes. The C
 interface keeps its semantic version (`phantom/version.h`).
+
+### A4. Linux
+
+Linux is a platform of the engine from its second decision, so its
+check is tooling, not code (`tools/linux`). `testInDocker.sh` builds a
+Debian stable container with Clang, CMake, Ninja and the development
+packages that SDL's Linux back ends need (X11 with XTest and XFixes,
+Wayland with libdecor, ALSA, PulseAudio, PipeWire, udev, D-Bus, DRM and
+GBM, OpenGL, EGL and Vulkan headers), mounts the repository read-only,
+keeps the build in a Docker volume and runs CTest. The first runs found
+three faults that macOS hid, now fixed:
+
+- A test initialised a static array with a `const` object, which C17
+  does not count as a constant; Apple's Clang accepts it, Clang 14 does
+  not. The object is a macro now.
+- The CMake scripts that tests run with `-P` set no policies, so an
+  older CMake read `IN_LIST` the old way. Every script now states
+  `cmake_minimum_required(VERSION 3.25)`, as the project does.
+- Without a display, SDL fails before the GPU device is asked for, so
+  the drawing runs failed instead of reporting themselves skipped. Their
+  skip pattern now covers both messages.
+
+All 104 tests pass in the container, twelve that draw are skipped, and
+the headless runs end with the same state hashes as on the Mac, which
+confirms that the simulation is the same on both. Running the GPU tests
+on Linux needs a machine with a graphics card and stays open.
+

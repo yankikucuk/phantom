@@ -4,6 +4,9 @@
 # folder. A file outside every layer fails the check as well. It is run by
 # CTest as "cmake -D folder=<src> -P layerCheck.cmake".
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED folder)
     message(FATAL_ERROR "layerCheck: pass the source folder with -D folder=<path>")
 endif()

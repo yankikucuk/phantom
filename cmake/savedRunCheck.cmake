@@ -4,6 +4,9 @@
 #  -D half=<tick> -D whole=<tick> -P savedRunCheck.cmake" from the root of
 # the repository, where the program finds the test game.
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 foreach(name IN ITEMS phantom saveFile half whole)
     if(NOT DEFINED ${name})
         message(FATAL_ERROR "savedRunCheck: pass -D ${name}=<value>")

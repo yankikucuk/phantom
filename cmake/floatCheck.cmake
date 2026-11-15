@@ -6,6 +6,9 @@
 # number written with a decimal point, an exponent or a float suffix,
 # such as 1.5, .5, 2e3, 1f or 0x1p4.
 
+# A script run with -P sets its own policies, as the project does.
+cmake_minimum_required(VERSION 3.25)
+
 if(NOT DEFINED folder)
     message(FATAL_ERROR "floatCheck: pass the folder to check with -D folder=<path>")
 endif()
