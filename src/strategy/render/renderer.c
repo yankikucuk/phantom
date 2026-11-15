@@ -1772,27 +1772,50 @@ static void addGroundDiamond(Renderer* renderer, const Camera* camera, float x, 
     spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, color, WHITE);
 }
 
+/* Returns the number of the first field whose cell is the given one or lies after it. */
+static uint32_t firstFieldFrom(const Renderer* renderer, uint32_t cell, uint32_t count) {
+    uint32_t low = 0;
+    uint32_t high = count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (renderer->fieldCells[middle] < cell) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
 /*
- * Draws the resource fields from the amounts of the current snapshot. Each
- * field is four crystals with a dark rim and a light core, which shrink
- * with the square root of what is left, so a field fades out as it is
- * harvested and an empty one is gone.
+ * Draws the resource fields in the cells that the view may show, from the
+ * amounts of the current snapshot. Each field is four crystals with a dark
+ * rim and a light core, which shrink with the square root of what is
+ * left, so a field fades out as it is harvested and an empty one is gone.
+ * A field is twelve quads, so the fields of a large map out of view would
+ * fill the frame's quads and leave no room for what is drawn after them;
+ * the fields lie in the order of their cells, so the rows in view are a
+ * run of them.
  */
-static void drawFields(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+static void drawFields(Renderer* renderer, const Camera* camera, const RenderScene* scene,
+                       GraphicsCellRegion inView) {
     const WorldSnapshot* snapshot = scene->current;
     uint32_t count = snapshot->resourceCount < renderer->fieldCount ? snapshot->resourceCount
                                                                     : renderer->fieldCount;
-    for (uint32_t slot = 0; slot < count; slot++) {
+    uint32_t firstCell = inView.bottom * renderer->mapWidth;
+    uint32_t endCell = (inView.bottom + inView.height) * renderer->mapWidth;
+    for (uint32_t slot = firstFieldFrom(renderer, firstCell, count);
+         slot < count && renderer->fieldCells[slot] < endCell; slot++) {
         uint16_t amount = snapshot->resourceAmounts[slot];
-        if (amount == 0) {
+        uint32_t cell = renderer->fieldCells[slot];
+        uint32_t column = cell % renderer->mapWidth;
+        uint32_t row = cell / renderer->mapWidth;
+        if (amount == 0 || column < inView.left || column >= inView.left + inView.width) {
             continue;
         }
         const ResourceType* resource = &scene->definitions->resources[renderer->fieldTypes[slot]];
         Color color = {resource->red, resource->green, resource->blue, 255};
         float share = sqrtf((float)amount / (float)renderer->fieldStarts[slot]);
-        uint32_t cell = renderer->fieldCells[slot];
-        uint32_t column = cell % renderer->mapWidth;
-        uint32_t row = cell / renderer->mapWidth;
         float cellX = (float)column;
         float cellY = (float)row;
         for (uint32_t crystal = 0; crystal < 4; crystal++) {
@@ -2186,6 +2209,9 @@ static float highestGround(const GameMap* map) {
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     renderer->ground = scene->map;
     spriteBatchClear(&renderer->batch);
+    /* The cells that the terrain is culled to, which the fields are culled to as well. */
+    GraphicsCellRegion inView = groundRendererVisibleCells(
+        camera, scene->map->width, scene->map->height, highestGround(scene->map));
     chooseSpriteLevel(renderer, camera);
     prepareFonts(renderer, scene);
     noteBuildingEvents(renderer, scene);
@@ -2195,7 +2221,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     drawDecals(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
     drawClasses(renderer, camera, scene);
-    drawFields(renderer, camera, scene);
+    drawFields(renderer, camera, scene, inView);
     int windowWidth = 0;
     int windowHeight = 0;
     platformWindowSize(renderer->platform, &windowWidth, &windowHeight);
@@ -2248,8 +2274,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         .drawCount = renderer->batch.drawCount,
     };
     lightFrame(renderer, camera, scene, &frame.lighting);
-    frame.terrainView = groundRendererVisibleCells(camera, scene->map->width, scene->map->height,
-                                                   highestGround(scene->map));
+    frame.terrainView = inView;
     cameraWorldToClip(camera, frame.worldToClip);
     graphicsDrawFrame(renderer->platform, &frame);
 }

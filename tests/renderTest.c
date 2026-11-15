@@ -298,6 +298,64 @@ static void checkMinimapViewer(const Match* match) {
 }
 
 /*
+ * Draws the middle of a map of the largest size whose cells hold ore in
+ * every other block of sixteen, about 131 000 fields, as the largest map
+ * test plays, with a box of the panel in a corner. The fields out of view
+ * must not fill the frame's quads, so the box, drawn after them, shows.
+ */
+static void checkManyFields(const Match* match) {
+    enum { EDGE = 512, BLOCK = 16 };
+    static GameMap map;
+    map = (GameMap){0};
+    CHECK(mapCreateEmpty(&map, EDGE, EDGE));
+    snprintf(map.terrainSet, sizeof map.terrainSet, "%s", match->map.terrainSet);
+    map.playerCount = 1;
+    map.weightsPerCell = 2;
+    for (uint32_t y = 0; y < EDGE; y++) {
+        for (uint32_t x = 0; x < EDGE; x++) {
+            map.resourceAmounts[y * EDGE + x] = (x / BLOCK + y / BLOCK) % 2 == 0 ? 400 : 0;
+        }
+    }
+    CHECK(mapListFields(&map));
+    static WorldSnapshot snapshot;
+    snapshot = (WorldSnapshot){.tick = 1, .resourceCount = map.fieldCount};
+    for (uint32_t field = 0; field < map.fieldCount; field++) {
+        snapshot.resourceAmounts[field] = 400;
+    }
+    Platform* platform = platformCreateOffscreen(640, 360);
+    CHECK(platform != NULL);
+    TerrainSet set;
+    char error[256];
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
+    Renderer* renderer = rendererCreate(platform, &match->definitions, &match->definitions.view,
+                                        &map, &set, testContent(PHANTOM_GAME_FOLDER));
+    CHECK(renderer != NULL);
+    Camera camera;
+    cameraCreate(&camera, &match->definitions.view, (float)EDGE, (float)EDGE);
+    cameraSetViewSize(&camera, 640.0F, 360.0F);
+    cameraCentreOn(&camera, (float)EDGE / 2.0F, (float)EDGE / 2.0F);
+    PanelItem box = {.kind = PANEL_BOX,
+                     .left = 600.0F,
+                     .top = 4.0F,
+                     .width = 32.0F,
+                     .height = 32.0F,
+                     .color = {250, 20, 20, 255}};
+    RenderPanel panel = {&box, 1};
+    RenderOverlay overlay = {0};
+    RenderScene scene = {
+        &match->definitions, &map, &snapshot, &snapshot, 1.0F, &overlay, &panel, NULL, NULL, -1};
+    renderFrame(renderer, &camera, &scene);
+    GraphicsImage image;
+    CHECK(graphicsReadFrame(platform, &image));
+    CHECK(isRed(pixelAt(&image, (ScreenPoint){616.0F, 20.0F})));
+    graphicsFreeImage(&image);
+    rendererDestroy(renderer);
+    platformDestroy(platform);
+    mapRelease(&map);
+}
+
+/*
  * Sees the western half of the map and nothing of the eastern half, and
  * compares a row of open ground with the same row without the fog: the
  * ground keeps its brightness up to the middle of the last cell in sight,
@@ -644,6 +702,7 @@ int main(void) {
     }
     CHECK(checkMinimap(match));
     checkMinimapViewer(match);
+    checkManyFields(match);
     checkSoftFog(match);
     checkCraters(match);
     checkLighting(match);
