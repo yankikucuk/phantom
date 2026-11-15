@@ -157,14 +157,6 @@ struct Renderer {
     int32_t craterOfType[DEFINITIONS_MAX_ENTITY_TYPES];
     Fixed craterSplash[DEFINITIONS_MAX_ENTITY_TYPES];
     /*
-     * The craters laid during play, whose kind is a decal of the set, in a
-     * ring that replaces the oldest once it is full; the next one goes to
-     * craterNext.
-     */
-    MapLook craters[RENDERER_MAX_CRATERS];
-    uint32_t craterCount;
-    uint32_t craterNext;
-    /*
      * The minimap: the picture on the graphics card, made from the ground
      * renderer's colour of every cell with the fields and the fog of war,
      * again whenever the snapshot is newer.
@@ -1254,6 +1246,38 @@ static void drawDecal(Renderer* renderer, const Camera* camera, const GameMap* m
 }
 
 /*
+ * Lays the craters of the scene's log from the oldest on, those that the
+ * viewer saw land, each the decal of its shooter's projectile, as wide as
+ * the projectile's splash or as the decal for a projectile without one.
+ */
+static void drawCraters(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    const CraterLog* log = scene->craters;
+    for (uint32_t position = 0; log != NULL && position < log->count; position++) {
+        const Crater* crater = craterLogAt(log, position);
+        bool seen = scene->craterViewer < 0 ||
+                    (crater->seenBy & (1U << (uint32_t)scene->craterViewer)) != 0;
+        int32_t kind = crater->shooterType < DEFINITIONS_MAX_ENTITY_TYPES
+                           ? renderer->craterOfType[crater->shooterType]
+                           : -1;
+        if (!seen || kind < 0) {
+            continue;
+        }
+        Fixed splash = renderer->craterSplash[crater->shooterType];
+        Fixed scale =
+            splash > 0
+                ? fixedDivide(2 * splash,
+                              groundRendererDecal(renderer->groundRenderer, (uint32_t)kind)->width)
+                : FIXED_ONE;
+        MapLook look = {.kind = (uint8_t)kind,
+                        .angle = crater->angle,
+                        .x = crater->x,
+                        .y = crater->y,
+                        .scale = scale};
+        drawDecal(renderer, camera, scene->map, (uint32_t)kind, &look);
+    }
+}
+
+/*
  * Lays the map's decals on the ground in their order, skipping kinds the
  * terrain set lacks, and then the craters of play from the oldest on.
  */
@@ -1267,52 +1291,7 @@ static void drawDecals(Renderer* renderer, const Camera* camera, const RenderSce
         }
         drawDecal(renderer, camera, map, (uint32_t)kind, decal);
     }
-    uint32_t oldest = renderer->craterCount < RENDERER_MAX_CRATERS ? 0 : renderer->craterNext;
-    for (uint32_t number = 0; number < renderer->craterCount; number++) {
-        const MapLook* crater = &renderer->craters[(oldest + number) % RENDERER_MAX_CRATERS];
-        drawDecal(renderer, camera, map, crater->kind, crater);
-    }
-}
-
-/*
- * Returns a turn for a crater from its place and tick, so craters do not
- * all lie the same way, yet the same game lays them alike every time.
- */
-static Angle craterAngle(const WorldEvent* event, uint32_t tick) {
-    uint32_t mixed = (uint32_t)event->position.x * 2654435761U ^
-                     (uint32_t)event->position.y * 2246822519U ^ tick * 3266489917U;
-    return (Angle)(mixed >> 16);
-}
-
-void rendererTakeEvents(Renderer* renderer, const WorldSnapshot* snapshot,
-                        const VisibilityView* visibility) {
-    for (uint32_t number = 0; number < snapshot->eventCount; number++) {
-        const WorldEvent* event = &snapshot->events[number];
-        if (event->kind != WORLD_EVENT_IMPACT ||
-            event->entityType >= DEFINITIONS_MAX_ENTITY_TYPES ||
-            renderer->craterOfType[event->entityType] < 0 ||
-            !visibilitySeenAt(visibility, event->position.x, event->position.y)) {
-            continue;
-        }
-        uint32_t kind = (uint32_t)renderer->craterOfType[event->entityType];
-        Fixed splash = renderer->craterSplash[event->entityType];
-        /* A crater is as wide as the splash, or as its decal for a projectile without one. */
-        Fixed scale = splash > 0
-                          ? fixedDivide(2 * splash,
-                                        groundRendererDecal(renderer->groundRenderer, kind)->width)
-                          : FIXED_ONE;
-        renderer->craters[renderer->craterNext] = (MapLook){
-            .kind = (uint8_t)kind,
-            .angle = craterAngle(event, snapshot->tick),
-            .x = event->position.x,
-            .y = event->position.y,
-            .scale = scale,
-        };
-        renderer->craterNext = (renderer->craterNext + 1) % RENDERER_MAX_CRATERS;
-        if (renderer->craterCount < RENDERER_MAX_CRATERS) {
-            renderer->craterCount++;
-        }
-    }
+    drawCraters(renderer, camera, scene);
 }
 
 /* Adds a line on the ground from one point to another, as a thin quad of the given width. */

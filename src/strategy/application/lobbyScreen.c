@@ -152,7 +152,9 @@ static void drawLobby(LobbyStage* stage, Platform* platform, LobbyChoice* choice
                          1.0F,
                          &overlay,
                          &panel,
-                         NULL};
+                         NULL,
+                         NULL,
+                         -1};
     renderFrame(stage->renderer, &stage->camera, &scene);
 }
 

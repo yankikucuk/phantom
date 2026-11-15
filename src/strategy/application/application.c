@@ -373,7 +373,8 @@ static bool drawDump(Platform* platform, Renderer* renderer, const Camera* camer
         RenderPanel panel;
         interfacePanel(interface, &panel);
         RenderScene scene = {
-            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, &panel, NULL};
+            &match->definitions, &match->map, snapshot, snapshot, 1.0F, &overlay, &panel, NULL,
+            &match->craters,     -1};
         saved = saveFrame(platform, renderer, camera, &scene, path);
     }
     free(interface);
@@ -759,7 +760,6 @@ static bool advanceTick(Match* match, Screen* screen, const Settings* settings) 
     }
     worldPublish(&match->world, screen->current);
     publishVisibility(match, screen);
-    rendererTakeEvents(screen->renderer, screen->current, viewOf(screen));
     if (screen->audio != NULL) {
         gameAudioHandleTick(screen->audio, screen->current, viewOf(screen));
         playMissionSounds(match, screen);
@@ -847,7 +847,9 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
                          blend,
                          &overlay,
                          &panel,
-                         viewOf(screen)};
+                         viewOf(screen),
+                         &match->craters,
+                         viewOf(screen) != NULL ? screen->interface.localPlayer : -1};
     renderFrame(screen->renderer, &screen->camera, &scene);
     updateAudio(screen);
 }

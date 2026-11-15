@@ -236,7 +236,36 @@ static void testRefusals(void) {
     endMatch(replay);
 }
 
+/* Tells whether two craters are the same, field by field, as their padding may differ. */
+static bool sameCrater(const Crater* first, const Crater* second) {
+    return first->x == second->x && first->y == second->y && first->angle == second->angle &&
+           first->shooterType == second->shooterType && first->seenBy == second->seenBy;
+}
+
+/* The craters of play go into a section of their own and come back with the game. */
+static void testCratersAreKept(void) {
+    MatchSettings settings = {
+        .gameFolder = PHANTOM_GAME_FOLDER, .mapName = "crossing", .seed = 2026};
+    Match* match = startMatch(&settings);
+    int32_t tank = definitionsFindEntityType(&match->definitions, "tank");
+    CHECK(tank >= 0);
+    match->world.events[0] = (WorldEvent){.kind = WORLD_EVENT_IMPACT,
+                                          .entityType = (uint16_t)tank,
+                                          .position = {FIXED_ONE * 20, FIXED_ONE * 10, 0}};
+    match->world.eventCount = 1;
+    craterLogRecord(&match->craters, &match->world);
+    CHECK(match->craters.count == 1);
+    const char* path = PHANTOM_TEST_OUTPUT "/craters.phs";
+    saveMatch(match, path);
+    Match* loaded = loadMatch(path);
+    CHECK(loaded->craters.count == 1);
+    CHECK(sameCrater(craterLogAt(&loaded->craters, 0), craterLogAt(&match->craters, 0)));
+    endMatch(loaded);
+    endMatch(match);
+}
+
 int main(void) {
+    testCratersAreKept();
     testScriptedGame();
     testMission();
     testRefusals();

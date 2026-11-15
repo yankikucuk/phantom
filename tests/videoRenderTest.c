@@ -99,8 +99,16 @@ int main(void) {
                       .video = video};
     RenderPanel panel = {&item, 1};
     RenderOverlay overlay = {0};
-    RenderScene scene = {
-        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, &panel, NULL};
+    RenderScene scene = {&match->definitions,
+                         &match->map,
+                         &snapshot,
+                         &snapshot,
+                         1.0F,
+                         &overlay,
+                         &panel,
+                         NULL,
+                         NULL,
+                         -1};
     renderFrame(renderer, &camera, &scene);
     GraphicsImage image;
     CHECK(graphicsReadFrame(platform, &image));

@@ -297,13 +297,15 @@ static const char SIMULATION_TAG[4] = {'S', 'I', 'M', 'U'};
 static const char QUEUE_TAG[4] = {'Q', 'U', 'E', 'U'};
 static const char MISSION_TAG[4] = {'M', 'I', 'S', 'S'};
 static const char OPPONENTS_TAG[4] = {'O', 'P', 'P', 'O'};
+/* The craters of play, which belong to the picture and stay outside the simulation. */
+static const char CRATERS_TAG[4] = {'C', 'R', 'A', 'T'};
 
 enum {
     QUEUE_SECTION_VERSION = 1,
     MISSION_SECTION_VERSION = 1,
     OPPONENTS_SECTION_VERSION = 1,
-    /* The header and the match's own sections leave this many for the caller's. */
-    EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 5,
+    /* The header and the match's own five sections leave this many for the caller's. */
+    EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 6,
 };
 
 static SaveSection sectionOf(const char tag[4], uint32_t version, const uint8_t* bytes,
@@ -443,6 +445,15 @@ static bool restoreSavedGame(Match* match, const char* gameFolder) {
                                            match->error, sizeof match->error)) {
         return false;
     }
+    /* Games saved before craters were kept have none. */
+    const SaveSection* craters = saveFileSection(file, CRATERS_TAG);
+    if (craters != NULL) {
+        ByteReader craterReader = byteReaderOf(craters->bytes, craters->size);
+        if (craters->version != CRATER_LOG_VERSION ||
+            !craterLogRestore(&match->craters, &match->world, &craterReader)) {
+            return fail(match, "the saved game is damaged");
+        }
+    }
     const SaveSection* opponents = saveFileSection(file, OPPONENTS_TAG);
     return opponents == NULL || readOpponents(match, gameFolder, opponents);
 }
@@ -487,7 +498,9 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         match->mission == NULL || missionSave(match->mission, &mission, error, errorCapacity);
     ByteWriter opponents = {0};
     saved = saved && writeOpponents(match, &opponents, error, errorCapacity);
-    if (saved && (world.failed || queue.failed || opponents.failed)) {
+    ByteWriter craters = {0};
+    craterLogSave(&match->craters, &craters);
+    if (saved && (world.failed || queue.failed || opponents.failed || craters.failed)) {
         snprintf(error, errorCapacity, "there is not enough memory to save the game");
         saved = false;
     }
@@ -504,6 +517,7 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
             sections[count++] = sectionOf(OPPONENTS_TAG, OPPONENTS_SECTION_VERSION, opponents.bytes,
                                           opponents.size);
         }
+        sections[count++] = sectionOf(CRATERS_TAG, CRATER_LOG_VERSION, craters.bytes, craters.size);
         for (uint32_t number = 0; number < extraCount; number++) {
             sections[count++] = extras->sections[number];
         }
@@ -512,6 +526,7 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         saved = saveFileWrite(path, &header, sections, count, error, errorCapacity);
     }
     missionFreeBytes(&mission);
+    byteWriterRelease(&craters);
     byteWriterRelease(&opponents);
     byteWriterRelease(&queue);
     byteWriterRelease(&world);
@@ -703,6 +718,7 @@ void matchStep(Match* match) {
         replayWriteCommands(&match->writer, tick, commands, count);
     }
     worldTick(&match->world, commands, count);
+    craterLogRecord(&match->craters, &match->world);
     if (match->mission != NULL) {
         missionTick(match->mission);
     }

@@ -11,6 +11,7 @@ add_library(phantomSimulation STATIC
     simulation/combatSystem.c
     simulation/commandSystem.c
     simulation/commands.c
+    simulation/craterLog.c
     simulation/factorySystem.c
     simulation/flowField.c
     simulation/gameComponents.c

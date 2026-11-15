@@ -110,7 +110,9 @@ static void drawStage(Stage* stage, const Match* match, const Interface* interfa
                          1.0F,
                          &overlay,
                          &panel,
-                         NULL};
+                         NULL,
+                         NULL,
+                         -1};
     renderFrame(stage->renderer, &stage->camera, &scene);
     CHECK(graphicsReadFrame(stage->platform, image));
 }

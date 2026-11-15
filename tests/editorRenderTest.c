@@ -44,8 +44,16 @@ static void drawInto(Platform* platform, Renderer* renderer, const Camera* camer
                      const EditorDocument* document, bool showClasses, GraphicsImage* image) {
     editorSceneSnapshot(document, &snapshot);
     RenderOverlay overlay = {.showClasses = showClasses};
-    RenderScene scene = {
-        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL, NULL};
+    RenderScene scene = {document->definitions,
+                         &document->map,
+                         &snapshot,
+                         &snapshot,
+                         1.0F,
+                         &overlay,
+                         NULL,
+                         NULL,
+                         NULL,
+                         -1};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
 }
@@ -66,8 +74,16 @@ static void drawFogged(Platform* platform, Renderer* renderer, const Camera* cam
                        GraphicsImage* image) {
     editorSceneSnapshot(document, &snapshot);
     RenderOverlay overlay = {.localPlayer = 0};
-    RenderScene scene = {
-        document->definitions, &document->map, &snapshot, &snapshot, 1.0F, &overlay, NULL, view};
+    RenderScene scene = {document->definitions,
+                         &document->map,
+                         &snapshot,
+                         &snapshot,
+                         1.0F,
+                         &overlay,
+                         NULL,
+                         view,
+                         NULL,
+                         -1};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
 }
@@ -233,8 +249,8 @@ int main(void) {
     snapshot.projectiles[0] =
         (ProjectileView){.serial = 1, .position = {32 * FIXED_ONE, 12 * FIXED_ONE, FIXED_ONE}};
     RenderOverlay noOverlay = {0};
-    RenderScene flying = {definitions, &document.map, &snapshot, &snapshot,
-                          1.0F,        &noOverlay,    NULL,      NULL};
+    RenderScene flying = {definitions, &document.map, &snapshot, &snapshot, 1.0F,
+                          &noOverlay,  NULL,          NULL,      NULL,      -1};
     renderFrame(fresh, &camera, &flying);
     GraphicsImage shell;
     CHECK(graphicsReadFrame(platform, &shell));

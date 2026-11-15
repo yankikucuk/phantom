@@ -74,21 +74,25 @@ that no dot is drawn.
 A projectile's table may also name a `crater`, a decal of the map's
 terrain set, which the renderer lays where the projectile lands, turned by
 a mix of its place and tick and as wide as the splash, or as the decal for
-a projectile without splash. The renderer takes the events of every tick
-the match runs, as the audio does, so no landing is missed when several
-ticks pass between frames, and lays a crater only where the local player
-sees the landing, so a crater appearing in the dark tells nothing. It
-keeps the newest 128 craters and draws them after the map's decals.
+a projectile without splash. The renderer draws a crater only for a
+player who saw the landing, so a crater appearing in the dark tells
+nothing, and draws the newest 128 after the map's decals.
 
 The craters belong to the picture, not to the simulation: they change
-nothing in the game, stay out of the state hash, and are neither saved nor
-sent to a player who joins, so a loaded or joined game starts without the
-craters laid before. Keeping them in the simulation would have cost every
-replay and saved game its compatibility for a look. The proving ground's
-shells leave the terrain set's `crater`, and `renderTest` checks that a
-landing in sight darkens the ground and one out of sight does not.
+nothing in the game and stay out of the state hash, since keeping them in
+the simulation would cost every replay and saved game its compatibility
+for a look. At first the renderer kept them alone, so a loaded or joined
+game started without them. Later (decision 56 of the project), the match
+came to keep them in a crater log (`strategy/simulation/craterLog.c`):
+after every tick it adds the impacts of the tick, each with the players
+who saw it land, which is the same on every machine. Saved games keep the
+log in a section of its own, `CRAT`, outside the simulation's, and a
+player who joins a running game receives it with the game's state; each
+player sees only the craters that player saw. The test game's shells
+leave the terrain set's `crater`; `craterLogTest` checks the log,
+`savedGameTest` its round trip and `renderTest` that a crater the viewer
+saw darkens the ground and one it did not see does not.
 
 ## Postponed
 
-- Craters that saved games keep and joining players receive.
 - Projectiles that obstacles or cliffs stop.

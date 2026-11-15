@@ -102,7 +102,8 @@ static bool drawFrame(const Match* match, ViewProjection projection, const Rende
     worldPublish(&match->world, &snapshot);
     RenderOverlay overlay = {0};
     RenderScene scene = {
-        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, panel, visibility};
+        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, panel,
+        visibility,          NULL,        -1};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
     CHECK(image->width == width && image->height == height);
@@ -277,9 +278,9 @@ static void checkSoftFog(const Match* match) {
 }
 
 /*
- * Draws the first tick after the renderer took the events of a tick in
- * which a tank's shell landed on open ground, seen by the local player or
- * not, and returns the frame. Returns false without a graphics card.
+ * Draws a frame whose crater log holds the crater of a tank's shell on
+ * open ground, which the first player, the viewer, saw land or not, and
+ * returns the frame. Returns false without a graphics card.
  */
 static bool drawAfterLanding(const Match* match, bool seen, Camera* camera, GraphicsImage* image) {
     int width = 0;
@@ -298,25 +299,20 @@ static bool drawAfterLanding(const Match* match, bool seen, Camera* camera, Grap
     CHECK(renderer != NULL);
     int32_t tank = definitionsFindEntityType(&match->definitions, "tank");
     CHECK(tank >= 0);
-    static WorldSnapshot landing;
-    worldPublish(&match->world, &landing);
-    landing.eventCount = 1;
-    landing.events[0] = (WorldEvent){
-        .kind = WORLD_EVENT_IMPACT,
-        .entityType = (uint16_t)tank,
-        .position = {(Fixed)(CRATER_X * FIXED_ONE), (Fixed)(CRATER_Y * FIXED_ONE), 0},
+    /* The log holds one crater, which player 1 saw land unless the test says it did not. */
+    static CraterLog craters;
+    craters = (CraterLog){.count = 1, .next = 1};
+    craters.craters[0] = (Crater){
+        .x = (Fixed)(CRATER_X * FIXED_ONE),
+        .y = (Fixed)(CRATER_Y * FIXED_ONE),
+        .shooterType = (uint16_t)tank,
+        .seenBy = seen ? 1U : 2U,
     };
-    size_t cellCount = (size_t)match->map.width * match->map.height;
-    uint8_t* cells = calloc(cellCount, 1);
-    CHECK(cells != NULL);
-    VisibilityView unseen = {cells, match->map.width, match->map.height};
-    rendererTakeEvents(renderer, &landing, seen ? NULL : &unseen);
-    free(cells);
     static WorldSnapshot after;
     worldPublish(&match->world, &after);
     RenderOverlay overlay = {0};
     RenderScene scene = {
-        &match->definitions, &match->map, &after, &after, 1.0F, &overlay, NULL, NULL};
+        &match->definitions, &match->map, &after, &after, 1.0F, &overlay, NULL, NULL, &craters, 0};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
     rendererDestroy(renderer);

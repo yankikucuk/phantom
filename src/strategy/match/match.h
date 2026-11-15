@@ -7,6 +7,7 @@
 #include "strategy/opponent/opponent.h"
 #include "strategy/replay/replay.h"
 #include "strategy/simulation/commands.h"
+#include "strategy/simulation/craterLog.h"
 #include "strategy/simulation/definitions.h"
 #include "strategy/simulation/world.h"
 
@@ -117,6 +118,8 @@ typedef struct Match {
     bool loaded;
     SaveFile loadedFile;
     char error[MATCH_ERROR_CAPACITY];
+    /* The craters of play, which a renderer draws and saved games keep. */
+    CraterLog craters;
 } Match;
 
 /*

@@ -793,7 +793,9 @@ static void drawFrame(Editor* editor, float seconds) {
                          1.0F,
                          &overlay,
                          &panel,
-                         NULL};
+                         NULL,
+                         NULL,
+                         -1};
     renderFrame(editor->renderer, &editor->camera, &scene);
 }
 
