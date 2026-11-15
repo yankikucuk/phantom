@@ -180,6 +180,12 @@ struct Renderer {
     /* The enemy buildings the local player has seen, as they were last seen. */
     uint32_t ghostCount;
     EntityView* ghosts;
+    /*
+     * Whose eyes the ghosts and the minimap's picture are of: a player's, or
+     * -1 for everything, as viewerOf tells. A replay changes the viewer
+     * between frames of the same tick, and then neither holds any more.
+     */
+    int32_t viewer;
     /* The place of each entity slot in the current snapshot, or -1, rebuilt every frame. */
     int32_t* viewOfSlot;
     /* The buildings placed and sold lately, and the tick whose events were read last. */
@@ -452,6 +458,7 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     renderer->ghosts = malloc(sizeof(EntityView) * WORLD_MAX_ENTITIES);
     /* No snapshot's events have been read yet, not even those of tick zero. */
     renderer->eventsTick = UINT32_MAX;
+    renderer->viewer = -1;
     renderer->viewOfSlot = malloc(sizeof(int32_t) * WORLD_MAX_ENTITIES);
     bool ready = renderer->drawn != NULL && renderer->ghosts != NULL &&
                  renderer->viewOfSlot != NULL &&
@@ -917,9 +924,29 @@ static void placeSinking(Renderer* renderer, const Camera* camera, const RenderS
     }
 }
 
+/* Returns whose eyes the scene shows: the local player's under the fog, or -1 for everything. */
+static int32_t viewerOf(const RenderScene* scene) {
+    return scene->visibility != NULL ? (int32_t)scene->overlay->localPlayer : -1;
+}
+
+/*
+ * Forgets what the renderer kept of another viewer's eyes, the buildings
+ * it remembered and the minimap's picture, when the scene shows another's.
+ */
+static void followViewer(Renderer* renderer, const RenderScene* scene) {
+    int32_t viewer = viewerOf(scene);
+    if (viewer == renderer->viewer) {
+        return;
+    }
+    renderer->viewer = viewer;
+    renderer->ghostCount = 0;
+    renderer->minimapDrawn = false;
+}
+
 static void placeEntities(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     uint32_t cursor = 0;
     renderer->drawnCount = 0;
+    followViewer(renderer, scene);
     if (scene->visibility != NULL) {
         rememberBuildings(renderer, scene);
     } else {

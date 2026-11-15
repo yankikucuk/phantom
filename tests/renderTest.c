@@ -238,6 +238,66 @@ static bool checkMinimap(const Match* match) {
 }
 
 /*
+ * Draws the same tick twice with one renderer, as a replay does when its
+ * viewer changes while the game stands: first through the eyes of a player
+ * who has explored nothing, then seeing everything. The minimap must show
+ * the second viewer's ground, not keep the first one's black picture.
+ */
+static void checkMinimapViewer(const Match* match) {
+    const GameMap* map = &match->map;
+    PanelItem item = {.kind = PANEL_MINIMAP,
+                      .left = MINIMAP_LEFT,
+                      .top = MINIMAP_TOP,
+                      .width = (float)(map->width * MINIMAP_PIXELS_PER_CELL),
+                      .height = (float)(map->height * MINIMAP_PIXELS_PER_CELL)};
+    RenderPanel panel = {&item, 1};
+    int width = 0;
+    int height = 0;
+    Camera camera;
+    createCamera(&camera, match, VIEW_FRONT, &width, &height);
+    Platform* platform = platformCreateOffscreen(width, height);
+    CHECK(platform != NULL);
+    TerrainSet set;
+    char error[256];
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
+    Renderer* renderer = rendererCreate(platform, &match->definitions, &match->definitions.view,
+                                        &match->map, &set, testContent(PHANTOM_GAME_FOLDER));
+    CHECK(renderer != NULL);
+    static WorldSnapshot snapshot;
+    worldPublish(&match->world, &snapshot);
+    uint8_t* cells = calloc((size_t)map->width * map->height, 1);
+    CHECK(cells != NULL);
+    VisibilityView fog = {cells, map->width, map->height};
+    RenderOverlay overlay = {.localPlayer = 1};
+    RenderScene scene = {&match->definitions,
+                         &match->map,
+                         &snapshot,
+                         &snapshot,
+                         1.0F,
+                         &overlay,
+                         &panel,
+                         &fog,
+                         NULL,
+                         1};
+    ScreenPoint open = onMinimap(&item, map, 2.5F, 26.5F);
+    GraphicsImage image;
+    renderFrame(renderer, &camera, &scene);
+    CHECK(graphicsReadFrame(platform, &image));
+    CHECK(brightness(pixelAt(&image, open)) == 0);
+    graphicsFreeImage(&image);
+    scene.visibility = NULL;
+    scene.craterViewer = -1;
+    renderFrame(renderer, &camera, &scene);
+    CHECK(graphicsReadFrame(platform, &image));
+    CHECK(brightness(pixelAt(&image, open)) > 0);
+    graphicsFreeImage(&image);
+    free(cells);
+    rendererDestroy(renderer);
+    platformDestroy(platform);
+}
+
+/*
  * Sees the western half of the map and nothing of the eastern half, and
  * compares a row of open ground with the same row without the fog: the
  * ground keeps its brightness up to the middle of the last cell in sight,
@@ -583,6 +643,7 @@ int main(void) {
         graphicsFreeImage(&image);
     }
     CHECK(checkMinimap(match));
+    checkMinimapViewer(match);
     checkSoftFog(match);
     checkCraters(match);
     checkLighting(match);
