@@ -62,9 +62,12 @@ void netRelayDestroy(NetRelay* relay);
 
 /*
  * Takes a slot's commands for a turn. Every command is marked as the
- * slot's own, so no player can give orders for another. It returns false
- * for a slot not waited for at that turn, a turn outside the window, a
- * turn handed out already, a repeat, or a turn that would hold more than
+ * slot's own, so no player can give orders for another. A turn holds at
+ * most NET_MAX_TURN_COMMANDS commands of all players together; the
+ * commands that arrive after it is full are dropped, and the slot's part
+ * still counts as arrived, so the turn never waits for good. It returns
+ * false for a slot not waited for at that turn, a turn outside the
+ * window, a turn handed out already, a repeat, or a part of more than
  * NET_MAX_TURN_COMMANDS commands.
  */
 bool netRelayAccept(NetRelay* relay, uint8_t slot, const NetTurn* commands);

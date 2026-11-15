@@ -41,11 +41,17 @@ static bool waitsAt(const NetRelay* relay, uint8_t slot, uint32_t turn) {
 bool netRelayAccept(NetRelay* relay, uint8_t slot, const NetTurn* commands) {
     NetRelayTurn* entry =
         waitsAt(relay, slot, commands->turn) ? turnEntry(relay, commands->turn) : NULL;
-    if (entry == NULL || entry->arrived[slot] ||
-        entry->commands.count + commands->count > NET_MAX_TURN_COMMANDS) {
+    if (entry == NULL || entry->arrived[slot] || commands->count > NET_MAX_TURN_COMMANDS) {
         return false;
     }
-    for (uint32_t number = 0; number < commands->count; number++) {
+    /*
+     * Every player may send a turn's worth, so the parts of all players can
+     * hold more than a turn. What does not fit is dropped and the part still
+     * counts as arrived; refusing it would leave the turn waiting for good.
+     */
+    uint32_t room = NET_MAX_TURN_COMMANDS - entry->commands.count;
+    uint32_t kept = commands->count < room ? commands->count : room;
+    for (uint32_t number = 0; number < kept; number++) {
         NetCommand* command = &entry->commands.commands[entry->commands.count++];
         *command = commands->commands[number];
         command->player = slot;

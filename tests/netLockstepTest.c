@@ -336,11 +336,41 @@ static void testChangingDelay(void) {
     netLockstepDestroy(&client);
 }
 
+/*
+ * Every player may send a turn's worth of commands, more than a whole turn
+ * holds together. The relay keeps what fits and still counts each part as
+ * arrived, so a player who sends many commands cannot hold up the game.
+ */
+static void testFullTurn(void) {
+    NetLobby lobby = twoPlayerLobby();
+    NetRelay relay;
+    CHECK(netRelayCreate(&relay, &lobby, 0));
+    static NetTurn part;
+    part.turn = relay.nextTurn;
+    part.count = NET_MAX_TURN_COMMANDS - 1;
+    for (uint32_t number = 0; number < part.count; number++) {
+        part.commands[number] = (NetCommand){.sequence = number, .size = 1, .bytes = {1}};
+    }
+    CHECK(netRelayAccept(&relay, 0, &part));
+    part.count = 2;
+    part.commands[0] = (NetCommand){.sequence = 0, .size = 1, .bytes = {2}};
+    part.commands[1] = (NetCommand){.sequence = 1, .size = 1, .bytes = {3}};
+    CHECK(netRelayAccept(&relay, 1, &part));
+    CHECK(!netRelayAccept(&relay, 1, &part));
+    static NetTurn handed;
+    CHECK(netRelayTakeTurn(&relay, &handed));
+    CHECK(handed.count == NET_MAX_TURN_COMMANDS);
+    const NetCommand* last = &handed.commands[NET_MAX_TURN_COMMANDS - 1];
+    CHECK(last->player == 1 && last->sequence == 0 && last->bytes[0] == 2);
+    netRelayDestroy(&relay);
+}
+
 int main(void) {
     testMessages();
     testChatPingAndDelay();
     testLockstep();
     testPayloadAndResuming();
     testChangingDelay();
+    testFullTurn();
     return EXIT_SUCCESS;
 }
