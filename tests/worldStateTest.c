@@ -6,7 +6,8 @@
  * a dozen of those saves then play on to the end of the script and must
  * match the reference run's hash on every tick, which proves that nothing
  * a later tick reads was left out. Broken and truncated sections must be
- * refused without harm, and so must a section of another map.
+ * refused without harm, and so must a section of another map. A world
+ * saved before its first tick, with its starting units, must restore too.
  * worldStateLargeTest covers the searches that last over several ticks.
  */
 
@@ -187,7 +188,22 @@ static void refuseDamagedSaves(void) {
     endMatch(other);
 }
 
+/* A world saved before its first tick has run must restore, units and all. */
+static void restoreBeforeFirstTick(void) {
+    Match* match = startMatch("crossing");
+    Match* copy = startMatch("crossing");
+    CHECK(match->world.tick == 0);
+    ByteWriter saved = {0};
+    worldSave(&match->world, &saved);
+    CHECK(restoreBytes(&copy->world, &saved));
+    CHECK(worldHash(&copy->world) == worldHash(&match->world));
+    byteWriterRelease(&saved);
+    endMatch(match);
+    endMatch(copy);
+}
+
 int main(void) {
+    restoreBeforeFirstTick();
     runReference();
     continueFromSaves();
     refuseDamagedSaves();

@@ -95,7 +95,17 @@ static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
     neighbours->height = (height + NEIGHBOUR_CELL_EDGE - 1) / NEIGHBOUR_CELL_EDGE;
     size_t count = (size_t)neighbours->width * neighbours->height;
     neighbours->first = arenaAllocate(&world->arena, sizeof(int32_t) * count, alignof(int32_t));
-    return neighbours->first != NULL;
+    if (neighbours->first == NULL || neighbours->next == NULL) {
+        return false;
+    }
+    /*
+     * Every list starts empty, as -1, rather than as the zeroes of the
+     * arena, which would read as entity 0 following itself; a world saved
+     * before its first tick must restore.
+     */
+    memset(neighbours->first, 0xff, sizeof(int32_t) * count);
+    memset(neighbours->next, 0xff, sizeof(int32_t) * WORLD_MAX_ENTITIES);
+    return true;
 }
 
 static bool createVisibility(World* world, uint32_t cellCount) {
