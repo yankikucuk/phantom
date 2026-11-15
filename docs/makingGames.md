@@ -65,8 +65,10 @@ multiplayer game without a window or a player of its own.
 The data folder holds Lua tables, read once while the game loads. They
 hold no logic, so balancing a game needs no new build.
 
-- `game.lua`: the title, the tick rate, the view, the fonts and the list
-  of definition files. Each font role (`text`, `heading`) names a `file`,
+- `game.lua`: the title, the tick rate, the view, the fonts, the list
+  of definition files and, optionally, `intro`: the name of a video of
+  `videos/` that plays once before the menus at every start (Escape
+  skips it, `--no-intro` leaves it out). Each font role (`text`, `heading`) names a `file`,
   a `size`, an optional `smallest` size and optional `fallbacks`: up to
   four further font files that supply the letters its own font lacks,
   tried in their order. Text in Arabic, Hebrew or any script beyond
@@ -111,6 +113,13 @@ hold no logic, so balancing a game needs no new build.
   view that `game.lua` names (`--both-views` makes both). A turning part,
   such as a turret, turns about the `pivot` that its recipe gives and
   sits on top of the parts below it.
+- `videos/`: cut-scenes and panel videos as WebM files with AV1 pictures
+  of 8 or 10 bits and Opus sound, with SRT subtitles per language beside
+  them. Give them cues and a key picture every second or two, which
+  ffmpeg writes with `-g`, so players can seek with the arrow keys; P
+  pauses. A transparent video carries its opacity as a second AV1 stream,
+  which `tools/video/muxAlphaWebm.py` joins to the colour (see
+  `docs/decisions/tenthMilestoneVideo.md`).
 
 ## 5. Write the game's code
 

@@ -482,18 +482,27 @@ otherwise, so a release copies the game without its masters.
 
 Cinematic videos are WebM files with AV1 pictures and Opus sound in the
 game's `videos` folder, with their subtitles beside them as SRT files per
-language, such as `tour.en.srt` and `tour.tr.srt`. A cut-scene holds the
-game until it ends or is skipped; a panel video plays over the map while
-the game goes on. Missions start them with `mission.playVideo(name)` and
-`mission.showVideoPanel(name)`, and the test mission shows the test video in
-a panel. To watch the test video:
+language, such as `tour.en.srt` and `tour.tr.srt`. Pictures may have 8 or
+10 bits, and a video may be transparent, its opacity a second AV1 stream
+in the WebM file. A cut-scene holds the game until it ends or is skipped
+with Escape or Space; P pauses it and the left and right arrows go five
+seconds back and ahead. A panel video plays over the map while the game
+goes on. Missions start them with `mission.playVideo(name)` and
+`mission.showVideoPanel(name)`, and a mission that waits for its
+cut-scene goes on in `mission.onVideoEnded(name)`, which the next tick
+calls in every run alike. The test mission shows the test video in a
+panel, and the proving ground plays the tour as its intro before the
+menus, which `game.lua`'s `intro` names and `--no-intro` leaves out. To
+watch the test video:
 
 ```sh
 testGame --video data/videos/tour.webm
 ```
 
 The test videos are made by `tools/video/makeTestVideo.sh` from the test
-models.
+models, and the 10-bit and transparent fixtures by
+`tools/video/makeFormatTestVideos.sh`. dav1d decodes with its arm64 and
+x86-64 assembly where the processor allows it (`vendor/README.md`).
 
 ## The map editor
 

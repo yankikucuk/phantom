@@ -24,6 +24,9 @@ portrait.
 Transparent video is not needed for now. AV1 inside WebM supports
 transparency only poorly, so if we need transparent videos later, we
 will add VP9 with an alpha channel for those videos alone.
+(The tenth milestone made transparent AV1 videos instead, with the
+opacity carried as WebM carries the alpha of VP9;
+`tenthMilestoneVideo.md`, item 7, says why.)
 
 ## Alternatives we rejected
 
