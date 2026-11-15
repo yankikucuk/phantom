@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/byteStream.h"
+#include "phantom/opponent.h"
 #include "strategy/simulation/commands.h"
 #include "strategy/simulation/world.h"
 
@@ -17,6 +18,10 @@
  * but never change it: everything it decides becomes commands, which go
  * through the queue to the next tick like the local player's, so the
  * simulation checks them in the same way and replays record them.
+ *
+ * A game may instead write an opponent in C, through
+ * include/phantom/opponent.h; the runtime then calls its handlers at the
+ * same moments and keeps the game's block of state in place of the table.
  *
  * The script keeps its state in the table opponent.state, which saved
  * games hold. The Lua interface is described in opponentApi.c and in
@@ -58,6 +63,15 @@ const char* opponentDifficultyName(OpponentDifficulty difficulty);
 Opponent* opponentCreate(const World* world, uint8_t player, OpponentDifficulty difficulty,
                          const char* chunkName, const char* source, uint64_t seed, char* error,
                          size_t errorCapacity);
+
+/*
+ * Creates the runtime of an opponent that a game wrote in C, with its
+ * state filled with zeros. Like opponentCreate, it does not start the
+ * opponent. The definition must live as long as the runtime.
+ */
+Opponent* opponentCreateNative(const World* world, uint8_t player, OpponentDifficulty difficulty,
+                               const PhantomOpponentDefinition* definition, uint64_t seed,
+                               char* error, size_t errorCapacity);
 
 /* Releases the runtime and its Lua state. */
 void opponentDestroy(Opponent* opponent);

@@ -70,6 +70,8 @@ typedef struct Settings {
     /* In a headless multiplayer game, this computer opponent plays the local player. */
     bool autopiloted;
     MatchOpponent autopilot;
+    /* The game's opponent for the lobby's slots and for players who leave. */
+    const char* computerOpponent;
     MatchSettings match;
 } Settings;
 
@@ -80,13 +82,6 @@ static const Settings DEFAULT_SETTINGS = {
     .playerName = "Player",
     .match = {.seed = 1},
 };
-
-/*
- * The script of the computer opponents that the host puts into slots, and
- * that takes over a player who leaves a multiplayer game, at normal
- * difficulty, as the owner decided for the first part of multiplayer.
- */
-static const char COMPUTER_SCRIPT[] = "standard";
 
 /* A headless run without a tick limit or a replay stops after this many ticks. */
 static const uint32_t DEFAULT_HEADLESS_TICKS = 600;
@@ -203,6 +198,7 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
     match->gameFolder = game->dataFolder;
     match->mapName = game->defaultMap;
     match->code = &game->code;
+    settings->computerOpponent = game->computerOpponent;
     for (int index = 1; index < argumentCount; index++) {
         const char* option = arguments[index];
         const char* value = index + 1 < argumentCount ? arguments[index + 1] : "";
@@ -737,7 +733,8 @@ static bool stepMultiplayer(Match* match, Screen* screen, const Settings* settin
                                      .replacement = {.difficulty = OPPONENT_NORMAL},
                                      .savePath = screen->multiplayerSavePath,
                                      .scratchPath = screen->multiplayerScratchPath};
-    snprintf(steps.replacement.script, sizeof steps.replacement.script, "%s", COMPUTER_SCRIPT);
+    snprintf(steps.replacement.script, sizeof steps.replacement.script, "%s",
+             settings->computerOpponent);
     MultiplayerStep step = multiplayerStep(&screen->session->client, match, &steps);
     if (step == MULTIPLAYER_FAILED) {
         screen->stalled = true;
@@ -1115,7 +1112,8 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
         multiplayerClose(session);
         return NULL;
     }
-    LobbySettings lobby = {match->gameFolder, match->mapName, COMPUTER_SCRIPT, match->seed};
+    LobbySettings lobby = {match->gameFolder, match->mapName, settings->computerOpponent,
+                           match->seed};
     if (!lobbyScreenRun(screen->platform, session, &lobby)) {
         multiplayerClose(session);
         return NULL;
@@ -1224,7 +1222,7 @@ static int runHeadlessMultiplayer(const Settings* settings) {
         .replacement = {.difficulty = OPPONENT_NORMAL},
     };
     snprintf(multiplayer.replacement.script, sizeof multiplayer.replacement.script, "%s",
-             COMPUTER_SCRIPT);
+             settings->computerOpponent);
     return headlessMultiplayerRun(&multiplayer) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 

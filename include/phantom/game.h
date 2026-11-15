@@ -2,6 +2,7 @@
 
 #include "phantom/export.h"
 #include "phantom/mission.h"
+#include "phantom/opponent.h"
 #include "phantom/version.h"
 
 /*
@@ -46,6 +47,19 @@ typedef struct PhantomGame {
      */
     const PhantomMissionDefinition* missions;
     int missionCount;
+    /*
+     * The game's computer opponents, which --opponent and the lobby choose
+     * by name. The array must live as long as phantomRun runs.
+     */
+    const PhantomOpponentDefinition* opponents;
+    int opponentCount;
+    /*
+     * The opponent that the lobby puts into slots and that takes over a
+     * player who leaves a multiplayer game. When it is NULL, the first of
+     * the opponents is chosen, or the script opponents/standard.lua when the
+     * game has none in C.
+     */
+    const char* computerOpponent;
 } PhantomGame;
 
 /*
@@ -53,6 +67,6 @@ typedef struct PhantomGame {
  * status for main: zero when everything succeeded. It writes the reason
  * of a failure to the standard error, such as a description that misses
  * a name, was written for another major version, or gives two missions
- * the same name.
+ * or two opponents the same name.
  */
 PHANTOM_API int phantomRun(const PhantomGame* game, int argumentCount, char** arguments);

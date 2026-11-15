@@ -24,6 +24,11 @@ typedef struct ApplicationGame {
     const char* defaultMap;
     /* The game's code, which every match of the run gets. */
     GameCode code;
+    /*
+     * The opponent that the lobby puts into slots and that takes over a
+     * player who leaves a multiplayer game, at normal difficulty.
+     */
+    const char* computerOpponent;
 } ApplicationGame;
 
 /*

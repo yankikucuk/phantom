@@ -39,6 +39,57 @@ static int describesMissions(const PhantomGame* game) {
     return 1;
 }
 
+/* Tells whether an opponent's name holds from 1 to 31 letters and digits. */
+static int isOpponentName(const char* name) {
+    if (!isGiven(name) || strlen(name) >= 32) {
+        return 0;
+    }
+    for (const char* letter = name; *letter != '\0'; letter++) {
+        int plain = (*letter >= 'a' && *letter <= 'z') || (*letter >= 'A' && *letter <= 'Z') ||
+                    (*letter >= '0' && *letter <= '9');
+        if (!plain) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Checks the opponents of the description: each has a plain name of its own. */
+static int describesOpponents(const PhantomGame* game) {
+    if (game->opponentCount < 0 || (game->opponentCount > 0 && game->opponents == NULL)) {
+        fprintf(stderr, "phantom: the game's opponents are missing\n");
+        return 0;
+    }
+    for (int number = 0; number < game->opponentCount; number++) {
+        const char* name = game->opponents[number].name;
+        if (!isOpponentName(name)) {
+            fprintf(stderr,
+                    "phantom: opponent %d of the game needs a name of 1 to 31 letters and digits\n",
+                    number + 1);
+            return 0;
+        }
+        for (int earlier = 0; earlier < number; earlier++) {
+            if (strcmp(game->opponents[earlier].name, name) == 0) {
+                fprintf(stderr, "phantom: the game has two opponents named %s\n", name);
+                return 0;
+            }
+        }
+    }
+    if (game->computerOpponent != NULL && !isOpponentName(game->computerOpponent)) {
+        fprintf(stderr, "phantom: the computer opponent's name may only hold letters and digits\n");
+        return 0;
+    }
+    return 1;
+}
+
+/* Returns the opponent that fills slots: the one the game names, its first, or the script. */
+static const char* computerOpponentOf(const PhantomGame* game) {
+    if (game->computerOpponent != NULL) {
+        return game->computerOpponent;
+    }
+    return game->opponentCount > 0 ? game->opponents[0].name : "standard";
+}
+
 /* Checks the description, and writes what is wrong with it to the standard error. */
 static int describesGame(const PhantomGame* game) {
     if (game == NULL) {
@@ -58,7 +109,7 @@ static int describesGame(const PhantomGame* game) {
                         "a data folder and a default map\n");
         return 0;
     }
-    return describesMissions(game);
+    return describesMissions(game) && describesOpponents(game);
 }
 
 int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
@@ -76,7 +127,10 @@ int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
                 .version = game->version,
                 .missions = game->missions,
                 .missionCount = (uint32_t)game->missionCount,
+                .opponents = game->opponents,
+                .opponentCount = (uint32_t)game->opponentCount,
             },
+        .computerOpponent = computerOpponentOf(game),
     };
     return applicationRun(&application, argumentCount, arguments);
 }

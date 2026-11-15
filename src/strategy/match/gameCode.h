@@ -1,13 +1,15 @@
 #pragma once
 
 #include "phantom/mission.h"
+#include "phantom/opponent.h"
 
 #include <stdint.h>
 
 /*
  * The code that a game wrote in C and gave the engine in its description,
  * as docs/decisions/engineSdk.md decides: its name and version, which say
- * which build of the game a match was played with, and its missions. A
+ * which build of the game a match was played with, its missions and its
+ * computer opponents. A
  * match without code plays only what the game's data and its mods bring.
  */
 typedef struct GameCode {
@@ -15,7 +17,19 @@ typedef struct GameCode {
     const char* version;
     const PhantomMissionDefinition* missions;
     uint32_t missionCount;
+    const PhantomOpponentDefinition* opponents;
+    uint32_t opponentCount;
 } GameCode;
 
 /* Finds the game's mission of the name, or returns NULL. The code may be NULL. */
 const PhantomMissionDefinition* gameCodeMission(const GameCode* code, const char* name);
+
+/* Finds the game's computer opponent of the name, or returns NULL. The code may be NULL. */
+const PhantomOpponentDefinition* gameCodeOpponent(const GameCode* code, const char* name);
+
+/*
+ * Hashes what stands for a piece of the game's code that cannot be read:
+ * the game's name and version and the piece's name. A replay or a saved
+ * game therefore continues only with the same build of the game.
+ */
+uint64_t gameCodeHash(const GameCode* code, const char* name);

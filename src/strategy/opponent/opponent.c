@@ -25,7 +25,13 @@ static const ScriptLimits OPPONENT_LIMITS = {
 static const uint64_t FIRST_OPPONENT_STREAM = 16;
 
 enum {
-    SECTION_VERSION = 1,
+    /*
+     * The second version added the kind of the state, for opponents written
+     * in C. A part of the first version holds the table of a script.
+     */
+    SECTION_VERSION = 2,
+    STATE_OF_SCRIPT = 0,
+    STATE_OF_BLOCK = 1,
     /* Only this many errors are printed, so a handler that fails every time cannot flood the log.
      */
     PRINTED_ERRORS = 8,
@@ -84,9 +90,32 @@ Opponent* opponentCreate(const World* world, uint8_t player, OpponentDifficulty 
     return opponent;
 }
 
+Opponent* opponentCreateNative(const World* world, uint8_t player, OpponentDifficulty difficulty,
+                               const PhantomOpponentDefinition* definition, uint64_t seed,
+                               char* error, size_t errorCapacity) {
+    Opponent* opponent = calloc(1, sizeof *opponent);
+    if (opponent == NULL) {
+        snprintf(error, errorCapacity, "there is not enough memory for the opponent");
+        return NULL;
+    }
+    opponent->world = world;
+    opponent->player = player;
+    opponent->difficulty = difficulty;
+    opponent->native = definition;
+    randomSeed(&opponent->random, seed, FIRST_OPPONENT_STREAM + player);
+    opponent->nativeState = calloc(definition->stateSize > 0 ? definition->stateSize : 1, 1);
+    if (opponent->nativeState == NULL || !createHelpers(opponent)) {
+        snprintf(error, errorCapacity, "the state of the opponent could not be created");
+        opponentDestroy(opponent);
+        return NULL;
+    }
+    return opponent;
+}
+
 void opponentDestroy(Opponent* opponent) {
     if (opponent != NULL) {
         scriptDestroy(opponent->script);
+        free(opponent->nativeState);
         threatMapDestroy(&opponent->threats);
         arenaDestroy(&opponent->arena);
         free(opponent);
@@ -114,7 +143,7 @@ static int runHandler(lua_State* state) {
     return 0;
 }
 
-static void recordError(Opponent* opponent, const char* message) {
+void opponentRecordError(Opponent* opponent, const char* message) {
     opponent->errorCount++;
     snprintf(opponent->lastError, sizeof opponent->lastError, "%s", message);
     if (opponent->errorCount <= PRINTED_ERRORS) {
@@ -130,7 +159,9 @@ static void recordError(Opponent* opponent, const char* message) {
  * computer opponent plays as fairly as a human; without it, everything.
  */
 static void prepare(Opponent* opponent) {
-    scriptRefillBudget(opponent->script);
+    if (opponent->script != NULL) {
+        scriptRefillBudget(opponent->script);
+    }
     opponent->commandCount = 0;
     opponent->threatsBuilt = false;
     const World* world = opponent->world;
@@ -144,14 +175,28 @@ static void prepare(Opponent* opponent) {
     }
 }
 
+/* Calls the start or think handler of an opponent in C, if the game gave one. */
+static void dispatchNative(Opponent* opponent, const char* handler) {
+    const PhantomOpponentDefinition* definition = opponent->native;
+    void (*call)(PhantomOpponent*, void*) =
+        strcmp(handler, "onStart") == 0 ? definition->onStart : definition->onThink;
+    if (call != NULL) {
+        call((PhantomOpponent*)opponent, opponent->nativeState);
+    }
+}
+
 static void dispatch(Opponent* opponent, const char* handler) {
     prepare(opponent);
+    if (opponent->native != NULL) {
+        dispatchNative(opponent, handler);
+        return;
+    }
     lua_State* state = scriptLuaState(opponent->script);
     lua_pushcfunction(state, runHandler);
     lua_pushlightuserdata(state, opponent);
     lua_pushstring(state, handler);
     if (!scriptCallProtected(opponent->script, 2, 0)) {
-        recordError(opponent, scriptError(opponent->script));
+        opponentRecordError(opponent, scriptError(opponent->script));
     }
 }
 
@@ -215,6 +260,13 @@ bool opponentSave(Opponent* opponent, ByteWriter* writer, char* error, size_t er
     byteWriteNumber(writer, opponent->random.state, 8);
     byteWriteNumber(writer, opponent->random.increment, 8);
     byteWriteNumber(writer, opponent->nextSequence, 4);
+    if (opponent->native != NULL) {
+        byteWriteNumber(writer, STATE_OF_BLOCK, 1);
+        byteWriteNumber(writer, opponent->native->stateSize, 4);
+        byteWrite(writer, opponent->nativeState, opponent->native->stateSize);
+        return true;
+    }
+    byteWriteNumber(writer, STATE_OF_SCRIPT, 1);
     StateWork work = {opponent, writer, NULL};
     lua_State* state = scriptLuaState(opponent->script);
     lua_pushcfunction(state, saveState);
@@ -237,18 +289,45 @@ static int restoreState(lua_State* state) {
     return 0;
 }
 
+/* Reads the block of an opponent in C, which must have the size the game states. */
+static bool restoreBlock(Opponent* opponent, ByteReader* reader, char* error,
+                         size_t errorCapacity) {
+    size_t expected = opponent->native->stateSize;
+    uint64_t blockSize = byteReadNumber(reader, 4);
+    const uint8_t* block =
+        blockSize == expected && blockSize > 0 ? byteRead(reader, (size_t)blockSize) : NULL;
+    if (reader->broken || blockSize != expected || (blockSize > 0 && block == NULL) ||
+        byteReaderRemaining(reader) != 0) {
+        snprintf(error, errorCapacity, "the saved state of the opponent does not fit this one");
+        return false;
+    }
+    if (blockSize > 0) {
+        memcpy(opponent->nativeState, block, (size_t)blockSize);
+    }
+    return true;
+}
+
 bool opponentRestore(Opponent* opponent, const uint8_t* bytes, size_t size, char* error,
                      size_t errorCapacity) {
     ByteReader reader = byteReaderOf(bytes, size);
     uint64_t version = byteReadNumber(&reader, 4);
     Random random = {byteReadNumber(&reader, 8), byteReadNumber(&reader, 8)};
     uint32_t nextSequence = (uint32_t)byteReadNumber(&reader, 4);
-    if (reader.broken || version != SECTION_VERSION) {
+    uint64_t kind = version >= 2 ? byteReadNumber(&reader, 1) : STATE_OF_SCRIPT;
+    if (reader.broken || version == 0 || version > SECTION_VERSION) {
         snprintf(error, errorCapacity, "the saved opponent is malformed");
+        return false;
+    }
+    if ((kind == STATE_OF_BLOCK) != (opponent->native != NULL)) {
+        snprintf(error, errorCapacity,
+                 "the saved opponent was written in another way than this one");
         return false;
     }
     opponent->random = random;
     opponent->nextSequence = nextSequence;
+    if (opponent->native != NULL) {
+        return restoreBlock(opponent, &reader, error, errorCapacity);
+    }
     StateWork work = {opponent, NULL, &reader};
     lua_State* state = scriptLuaState(opponent->script);
     lua_pushcfunction(state, restoreState);

@@ -84,6 +84,8 @@ typedef struct MatchSettings {
  * relay's turns fill the queue.
  */
 typedef struct Match {
+    /* The game's code, which the match's missions and opponents come from. */
+    const GameCode* code;
     GameDefinitions definitions;
     GameMap map;
     World world;

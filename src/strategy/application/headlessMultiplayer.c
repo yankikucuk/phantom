@@ -79,8 +79,24 @@ static bool waitForStart(MultiplayerSession* session, const HeadlessMultiplayerS
     return false;
 }
 
+/*
+ * Creates the autopilot of the local player: the game's opponent in C of
+ * the name, or else the script of the name in the opponents folder.
+ */
 static Opponent* createAutopilot(const Match* match, const HeadlessMultiplayerSettings* settings,
                                  uint8_t player) {
+    char error[ERROR_CAPACITY];
+    const PhantomOpponentDefinition* native =
+        gameCodeOpponent(settings->code, settings->autopilot.script);
+    if (native != NULL) {
+        Opponent* autopilot =
+            opponentCreateNative(&match->world, player, settings->autopilot.difficulty, native,
+                                 match->seed, error, sizeof error);
+        if (autopilot == NULL) {
+            fprintf(stderr, "phantom: %s\n", error);
+        }
+        return autopilot;
+    }
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/opponents/%s.lua", settings->gameFolder,
              settings->autopilot.script);
@@ -91,7 +107,6 @@ static Opponent* createAutopilot(const Match* match, const HeadlessMultiplayerSe
     }
     char chunkName[PATH_CAPACITY + 1];
     snprintf(chunkName, sizeof chunkName, "@%s", path);
-    char error[ERROR_CAPACITY];
     Opponent* autopilot = opponentCreate(&match->world, player, settings->autopilot.difficulty,
                                          chunkName, source, match->seed, error, sizeof error);
     free(source);

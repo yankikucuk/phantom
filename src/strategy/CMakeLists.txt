@@ -42,6 +42,7 @@ target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
 # simulation. It only reads the world and turns its decisions into commands.
 add_library(phantomOpponent STATIC
     opponent/opponent.c
+    opponent/opponentActions.c
     opponent/opponentApi.c)
 target_link_libraries(phantomOpponent PUBLIC phantomScript phantomSimulation
     PRIVATE lua phantomWarnings)

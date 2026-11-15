@@ -226,6 +226,13 @@ saved game whose opponent's script has changed, as it does for missions.
 A script's name may only hold letters and digits, so it cannot reach
 outside that folder.
 
+Later, games came to write their opponents in C (`engineSdk.md`). A
+match looks for the game's opponent of the name first and for a script
+only after it; the hash of an opponent in C is made of the game's name
+and version and the opponent's name. From the second version of the
+runtime's part, a byte after the sequence number says whether the table
+of a script or the block of bytes of an opponent in C follows.
+
 ## Measurements
 
 These figures were measured on the development Mac with the default

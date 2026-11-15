@@ -245,8 +245,8 @@ size_t phantomMissionCreateUnits(PhantomMission* mission, int player, const char
 }
 
 bool phantomMissionMove(PhantomMission* mission, const uint32_t* ids, size_t count, int x, int y) {
-    if (ids == NULL && count > 0) {
-        return done(mission, "phantomMissionMove", "the ids are missing");
+    if ((ids == NULL && count > 0) || count > WORLD_MAX_ENTITIES) {
+        return done(mission, "phantomMissionMove", "the ids are missing or too many");
     }
     return done(mission, "phantomMissionMove",
                 missionMoveUnits(runtimeOf(mission), ids, (uint32_t)count, x, y));
@@ -254,8 +254,8 @@ bool phantomMissionMove(PhantomMission* mission, const uint32_t* ids, size_t cou
 
 bool phantomMissionAttack(PhantomMission* mission, const uint32_t* ids, size_t count,
                           uint32_t target) {
-    if (ids == NULL && count > 0) {
-        return done(mission, "phantomMissionAttack", "the ids are missing");
+    if ((ids == NULL && count > 0) || count > WORLD_MAX_ENTITIES) {
+        return done(mission, "phantomMissionAttack", "the ids are missing or too many");
     }
     return done(mission, "phantomMissionAttack",
                 missionAttackWith(runtimeOf(mission), ids, (uint32_t)count, target));

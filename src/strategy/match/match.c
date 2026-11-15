@@ -61,11 +61,7 @@ static bool createNativeMission(Match* match, const GameCode* code, uint64_t see
                  "the map names the mission %s, which the game does not have", name);
         return false;
     }
-    StateHash hash = stateHashBegin();
-    stateHashBytes(&hash, code->name, strlen(code->name) + 1);
-    stateHashBytes(&hash, code->version, strlen(code->version) + 1);
-    stateHashBytes(&hash, name, strlen(name) + 1);
-    match->missionHash = hash.value;
+    match->missionHash = gameCodeHash(code, name);
     match->mission =
         missionCreateNative(&match->world, definition, seed, match->error, sizeof match->error);
     return match->mission != NULL;
@@ -136,10 +132,41 @@ static bool isPlainName(const char* name) {
     return true;
 }
 
+/* Creates the runtime of the game's opponent in C, whose hash stands for its code. */
+static Opponent* createNativeOpponent(Match* match, const MatchOpponent* settings,
+                                      const PhantomOpponentDefinition* definition, uint64_t* hash) {
+    *hash = gameCodeHash(match->code, settings->script);
+    return opponentCreateNative(&match->world, settings->player, settings->difficulty, definition,
+                                match->seed, match->error, sizeof match->error);
+}
+
+/* Reads an opponent's script from the game's opponents folder and creates its runtime. */
+static Opponent* createScriptedOpponent(Match* match, const char* gameFolder,
+                                        const MatchOpponent* settings, uint64_t* hash) {
+    char path[PATH_CAPACITY];
+    snprintf(path, sizeof path, "%s/opponents/%s.lua", gameFolder, settings->script);
+    char* source = readText(path);
+    if (source == NULL) {
+        snprintf(match->error, sizeof match->error, "%s cannot be read", path);
+        return NULL;
+    }
+    StateHash scriptHash = stateHashBegin();
+    stateHashBytes(&scriptHash, source, strlen(source));
+    *hash = scriptHash.value;
+    char chunkName[PATH_CAPACITY + 1];
+    snprintf(chunkName, sizeof chunkName, "@%s", path);
+    Opponent* opponent =
+        opponentCreate(&match->world, settings->player, settings->difficulty, chunkName, source,
+                       match->seed, match->error, sizeof match->error);
+    free(source);
+    return opponent;
+}
+
 /*
- * Reads an opponent's script from the game's opponents folder and creates
- * its runtime, which the caller starts or restores. The script's hash goes
- * into saved games, so a game is never continued with another opponent.
+ * Creates the runtime of an opponent, which the caller starts or restores:
+ * the game's opponent in C of the name, or else the script of the name in
+ * the game's opponents folder. Its hash goes into saved games, so a game
+ * is never continued with another opponent.
  */
 static bool createOpponent(Match* match, const char* gameFolder, const MatchOpponent* settings) {
     if (!isPlainName(settings->script)) {
@@ -153,28 +180,18 @@ static bool createOpponent(Match* match, const char* gameFolder, const MatchOppo
             return fail(match, "two opponents play the same player");
         }
     }
-    char path[PATH_CAPACITY];
-    snprintf(path, sizeof path, "%s/opponents/%s.lua", gameFolder, settings->script);
-    char* source = readText(path);
-    if (source == NULL) {
-        snprintf(match->error, sizeof match->error, "%s cannot be read", path);
-        return false;
-    }
-    StateHash hash = stateHashBegin();
-    stateHashBytes(&hash, source, strlen(source));
-    char chunkName[PATH_CAPACITY + 1];
-    snprintf(chunkName, sizeof chunkName, "@%s", path);
-    Opponent* opponent =
-        opponentCreate(&match->world, settings->player, settings->difficulty, chunkName, source,
-                       match->seed, match->error, sizeof match->error);
-    free(source);
+    uint64_t hash = 0;
+    const PhantomOpponentDefinition* native = gameCodeOpponent(match->code, settings->script);
+    Opponent* opponent = native != NULL
+                             ? createNativeOpponent(match, settings, native, &hash)
+                             : createScriptedOpponent(match, gameFolder, settings, &hash);
     if (opponent == NULL) {
         return false;
     }
     uint32_t number = match->opponentCount++;
     match->opponentSettings[number] = *settings;
     match->opponents[number] = opponent;
-    match->opponentHashes[number] = hash.value;
+    match->opponentHashes[number] = hash;
     return true;
 }
 
@@ -589,6 +606,7 @@ static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
 
 bool matchStart(Match* match, const MatchSettings* settings) {
     *match = (Match){0};
+    match->code = settings->code;
     StartPlan plan = {
         .mapName = settings->missionName != NULL ? settings->missionName : settings->mapName,
         .seed = settings->seed,
