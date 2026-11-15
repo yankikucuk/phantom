@@ -180,13 +180,16 @@ typedef struct PlayerEconomy {
 /*
  * The cells that hold resources, in the order of their cell numbers, with
  * the type and the remaining amount of each. A harvester names a field by
- * its position in this list.
+ * its position in this list. The capacity of a field is the amount that
+ * the map gave it, up to which a resource that regrows fills it again; it
+ * follows from the map, so a saved game does not hold it.
  */
 typedef struct ResourceFields {
     uint32_t count;
     uint32_t* cells;
     uint8_t* types;
     uint16_t* amounts;
+    uint16_t* capacities;
 } ResourceFields;
 
 /*

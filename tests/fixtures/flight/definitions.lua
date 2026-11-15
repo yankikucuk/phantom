@@ -10,8 +10,10 @@ movementClasses = {
     { name = "air", flying = true, altitude = 3 },
 }
 
+-- The ore grows back half a unit a second in every field; the game's
+-- other definitions keep to flight.
 resources = {
-    { name = "ore", label = "Ore", startingStock = 1000, color = { 222, 176, 74 } },
+    { name = "ore", label = "Ore", startingStock = 1000, color = { 222, 176, 74 }, regrowth = 0.5 },
 }
 
 rules = {

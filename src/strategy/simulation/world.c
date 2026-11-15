@@ -76,7 +76,7 @@ static size_t bytesPerEntity(void) {
 
 /* Returns the bytes of the list of resource fields, which has a fixed capacity. */
 static size_t resourceFieldBytes(void) {
-    return WORLD_MAX_RESOURCE_CELLS * (sizeof(uint32_t) + sizeof(uint8_t) + sizeof(uint16_t));
+    return WORLD_MAX_RESOURCE_CELLS * (sizeof(uint32_t) + sizeof(uint8_t) + 2 * sizeof(uint16_t));
 }
 
 static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, uint32_t height,
@@ -174,7 +174,10 @@ static bool createResourceFields(World* world) {
     fields->types = arenaAllocate(&world->arena, WORLD_MAX_RESOURCE_CELLS, 1);
     fields->amounts = arenaAllocate(&world->arena, sizeof(uint16_t) * WORLD_MAX_RESOURCE_CELLS,
                                     alignof(uint16_t));
-    return fields->cells != NULL && fields->types != NULL && fields->amounts != NULL;
+    fields->capacities = arenaAllocate(&world->arena, sizeof(uint16_t) * WORLD_MAX_RESOURCE_CELLS,
+                                       alignof(uint16_t));
+    return fields->cells != NULL && fields->types != NULL && fields->amounts != NULL &&
+           fields->capacities != NULL;
 }
 
 /* Every player starts with the starting stock of every resource. */
@@ -238,6 +241,7 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
             fields->cells[fields->count] = cell;
             fields->types[fields->count] = types[cell];
             fields->amounts[fields->count] = amounts[cell];
+            fields->capacities[fields->count] = amounts[cell];
             fields->count++;
         }
     }

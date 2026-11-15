@@ -220,8 +220,9 @@ static void testInheritance(void) {
 }
 
 /*
- * A flying class reads its altitude in cells and has no costs, and weapons
- * read what they hit: the ground alone unless they list their targets.
+ * A flying class reads its altitude in cells and has no costs, weapons
+ * read what they hit, the ground alone unless they list their targets, and
+ * a resource reads the units per second by which its fields regrow.
  */
 static void testFlight(void) {
     static GameDefinitions definitions;
@@ -241,6 +242,7 @@ static void testFlight(void) {
     CHECK(!gunship->weapon.hitsAir && !gunship->weapon.ignoresGround);
     CHECK(flak->weapon.hitsAir && flak->weapon.ignoresGround);
     CHECK(rifleman->weapon.hitsAir && !rifleman->weapon.ignoresGround);
+    CHECK(definitions.resources[0].regrowth == FIXED_ONE / 2);
 
     /* The altitude and the targets join the hash. */
     static GameDefinitions changed;
@@ -249,6 +251,9 @@ static void testFlight(void) {
     CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
     changed = definitions;
     changed.entityTypes[1].weapon.hitsAir = false;
+    CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
+    changed = definitions;
+    changed.resources[0].regrowth = 0;
     CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
 
     CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/flightWithCosts", &definitions, error,

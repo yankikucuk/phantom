@@ -66,7 +66,8 @@ static bool readResource(Loader* loader, GameDefinitions* definitions, uint32_t 
     if (!loaderText(loader, place, "name", resource->name, sizeof resource->name) ||
         !loaderInteger(loader, place, "startingStock", 0, LARGEST_STOCK, &stock) ||
         !readResourceLabel(loader, place, resource) ||
-        !readResourceColor(loader, place, resource)) {
+        !readResourceColor(loader, place, resource) ||
+        !loaderOptionalPositive(loader, place, "regrowth", 0, &resource->regrowth)) {
         return false;
     }
     /* The types read so far are counted, so a name found among them is used twice. */
@@ -416,6 +417,10 @@ void economyHashGame(StateHash* hash, const GameDefinitions* definitions) {
         const ResourceType* resource = &definitions->resources[index];
         stateHashBytes(hash, resource->name, strlen(resource->name) + 1);
         stateHashUint32(hash, resource->startingStock);
+        /* A resource that does not regrow hashes as before regrowth existed. */
+        if (resource->regrowth > 0) {
+            stateHashUint32(hash, (uint32_t)resource->regrowth);
+        }
     }
     const GameRules* rules = &definitions->rules;
     stateHashUint32(hash, rules->placementDistance);

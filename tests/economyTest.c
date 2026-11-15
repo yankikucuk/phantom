@@ -4,7 +4,8 @@
  * unloads, which credits the owner, and it goes on until the field is
  * empty. It also takes the nearest of several fields, follows the harvest
  * ability to another field, stops when it is moved, and goes to the
- * nearest refinery of its own player only.
+ * nearest refinery of its own player only. Harvesters spread over the
+ * cells of a field, and a resource that regrows fills its fields again.
  */
 
 #include "check.h"
@@ -152,6 +153,53 @@ static void testFieldChoiceAndOrders(void) {
     worldDestroy(&world);
 }
 
+/*
+ * Two harvesters that set out together for a field of three cells take two
+ * different cells, and a third shares a cell only once every cell is taken.
+ */
+static void testHarvestersSpread(void) {
+    World world;
+    createField(&world, 1);
+    const int32_t cells[][2] = {{20, 10}, {21, 10}};
+    placeOre(&world, cells, 2, 300);
+    worldSpawn(&world, TEST_REFINERY, 0, testPosition(6, 10), 0);
+    Handle first = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(9, 10), 0);
+    Handle second = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(9, 12), 0);
+    worldTick(&world, NULL, 0);
+    CHECK(harvesterOf(&world, first)->state == HARVESTER_TO_FIELD);
+    CHECK(harvesterOf(&world, second)->state == HARVESTER_TO_FIELD);
+    CHECK(harvesterOf(&world, first)->field != harvesterOf(&world, second)->field);
+    Handle third = worldSpawn(&world, TEST_HARVESTER, 0, testCellCentre(9, 8), 0);
+    worldTick(&world, NULL, 0);
+    CHECK(harvesterOf(&world, third)->state == HARVESTER_TO_FIELD);
+    CHECK(harvesterOf(&world, third)->field == 0);
+    worldDestroy(&world);
+}
+
+/*
+ * Ore that regrows three units a second fills an emptied field by exactly
+ * three units in every second, up to the amount the map gave it, while ore
+ * that does not regrow stays empty.
+ */
+static void testFieldsRegrow(void) {
+    static uint8_t terrain[FIELD_EDGE * FIELD_EDGE];
+    for (int regrows = 0; regrows <= 1; regrows++) {
+        World world;
+        GameDefinitions definitions = testEconomyDefinitions();
+        definitions.resources[0].regrowth = regrows ? 3 * FIXED_ONE : 0;
+        CHECK(worldCreate(&world, &definitions, FIELD_EDGE, FIELD_EDGE, terrain, 1, 5));
+        const int32_t cells[][2] = {{20, 10}};
+        placeOre(&world, cells, 1, 10);
+        world.resources.amounts[0] = 0;
+        tickUntil(&world, world.tick + TEST_TICKS_PER_SECOND);
+        CHECK(world.resources.amounts[0] == (regrows ? 3 : 0));
+        tickUntil(&world, world.tick + 10 * TEST_TICKS_PER_SECOND);
+        CHECK(world.resources.amounts[0] == (regrows ? 10 : 0));
+        CHECK(world.resources.capacities[0] == 10);
+        worldDestroy(&world);
+    }
+}
+
 /* A harvester returns to its own player's refinery, even when another player's lies nearer. */
 static void testOwnRefineryOnly(void) {
     World world;
@@ -228,6 +276,8 @@ int main(void) {
     testMinimapProvider();
     testHarvestCycle();
     testFieldChoiceAndOrders();
+    testHarvestersSpread();
+    testFieldsRegrow();
     testOwnRefineryOnly();
     testNoRefinery();
     return EXIT_SUCCESS;

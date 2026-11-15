@@ -76,6 +76,12 @@ typedef struct ResourceType {
     char name[DEFINITIONS_NAME_CAPACITY];
     char label[DEFINITIONS_NAME_CAPACITY];
     uint32_t startingStock;
+    /*
+     * The units per second by which every field of the resource grows back
+     * toward the amount the map gave it, emptied fields too, or zero for a
+     * resource that does not regrow.
+     */
+    Fixed regrowth;
     uint8_t red;
     uint8_t green;
     uint8_t blue;

@@ -9,6 +9,12 @@
  * again. Fields are found by walking the list of resource cells, which
  * happens only when a harvester changes its task, never on every tick.
  * Routes come from the route system like those of any other unit.
+ *
+ * Harvesters spread over a field: a harvester takes the nearest cell that
+ * no other harvester heads for or gathers from, and shares a cell only
+ * when every cell of its resource is taken. A resource that regrows fills
+ * every one of its cells back toward the amount the map gave it, at its
+ * rate, on the ticks where the rate adds a whole unit.
  */
 
 /* A harvester that finds nothing to do looks again after this many seconds. */
@@ -35,28 +41,58 @@ static int64_t squaredDistance(WorldPosition from, WorldPosition to) {
     return deltaX * deltaX + deltaY * deltaY;
 }
 
+/* The fields that harvesters head for or gather from, one bit per field. */
+typedef struct FieldClaims {
+    uint8_t bits[WORLD_MAX_RESOURCE_CELLS / 8];
+} FieldClaims;
+
+static bool isClaimed(const FieldClaims* claims, int32_t field) {
+    return (claims->bits[field / 8] & (1U << (field % 8))) != 0;
+}
+
+/* Marks the fields that every harvester but the one in the slot heads for or gathers from. */
+static void claimFields(const World* world, uint32_t index, FieldClaims* claims) {
+    *claims = (FieldClaims){0};
+    for (uint32_t other = 0; other < WORLD_MAX_ENTITIES; other++) {
+        const EntityRecord* record = entityAtIndex(world, other);
+        if (other == index || record == NULL || !(record->components & COMPONENT_HARVESTER)) {
+            continue;
+        }
+        const Harvester* harvester = &world->harvesters[other];
+        bool claiming =
+            harvester->state == HARVESTER_TO_FIELD || harvester->state == HARVESTER_GATHERING;
+        if (claiming && harvester->field >= 0) {
+            claims->bits[harvester->field / 8] |= (uint8_t)(1U << (harvester->field % 8));
+        }
+    }
+}
+
 /*
  * Finds the field of the harvester's resource nearest to the point, which
- * the harvester can drive onto and which is not empty. Ties go to the
- * field that comes first in the list, so the choice is deterministic.
+ * the harvester can drive onto and which is not empty, preferring the
+ * fields that no other harvester has claimed. Ties go to the field that
+ * comes first in the list, so the choice is deterministic.
  */
 static int32_t nearestField(const World* world, uint32_t index, WorldPosition point) {
     const ResourceFields* fields = &world->resources;
     uint8_t resource = typeOf(world, index)->harvester.resource;
-    int32_t best = -1;
-    int64_t bestDistance = INT64_MAX;
+    FieldClaims claims;
+    claimFields(world, index, &claims);
+    int32_t best[2] = {-1, -1};
+    int64_t bestDistance[2] = {INT64_MAX, INT64_MAX};
     for (uint32_t slot = 0; slot < fields->count; slot++) {
         if (fields->amounts[slot] == 0 || fields->types[slot] != resource ||
             !canEnter(world, index, fields->cells[slot])) {
             continue;
         }
         int64_t distance = squaredDistance(point, fieldCentre(world, (int32_t)slot));
-        if (distance < bestDistance) {
-            best = (int32_t)slot;
-            bestDistance = distance;
+        uint32_t claimed = isClaimed(&claims, (int32_t)slot);
+        if (distance < bestDistance[claimed]) {
+            best[claimed] = (int32_t)slot;
+            bestDistance[claimed] = distance;
         }
     }
-    return best;
+    return best[0] >= 0 ? best[0] : best[1];
 }
 
 static bool acceptsResource(const World* world, uint32_t refinery, uint8_t resource) {
@@ -310,7 +346,37 @@ static void runHarvester(World* world, uint32_t index) {
     }
 }
 
+/*
+ * Returns the whole units that the rate adds on this tick: the units grown
+ * by the end of the tick less those grown by its start, so the fields grow
+ * by exactly the rate over time without keeping any fraction.
+ */
+static uint32_t unitsGrownThisTick(Fixed rate, uint32_t tick, uint32_t ticksPerSecond) {
+    uint64_t perTickDivisor = (uint64_t)ticksPerSecond << FIXED_FRACTION_BITS;
+    uint64_t before = (uint64_t)rate * tick / perTickDivisor;
+    uint64_t after = (uint64_t)rate * (tick + 1) / perTickDivisor;
+    return (uint32_t)(after - before);
+}
+
+/* Lets every field of a resource that regrows grow back toward its capacity. */
+static void regrowFields(World* world) {
+    ResourceFields* fields = &world->resources;
+    for (uint32_t resource = 0; resource < world->definitions.resourceCount; resource++) {
+        uint32_t units = unitsGrownThisTick(world->definitions.resources[resource].regrowth,
+                                            world->tick, world->definitions.ticksPerSecond);
+        for (uint32_t slot = 0; units > 0 && slot < fields->count; slot++) {
+            if (fields->types[slot] != resource) {
+                continue;
+            }
+            uint32_t grown = (uint32_t)fields->amounts[slot] + units;
+            fields->amounts[slot] =
+                (uint16_t)(grown < fields->capacities[slot] ? grown : fields->capacities[slot]);
+        }
+    }
+}
+
 void harvestResources(World* world) {
+    regrowFields(world);
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
         if (record != NULL && !record->dying && (record->components & COMPONENT_HARVESTER)) {

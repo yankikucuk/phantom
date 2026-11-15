@@ -160,3 +160,23 @@ click on the map or the minimap; Alt held with any move order moves in
 formation. Computer opponents give attack moves with
 `world.attackMove(units, x, y)` in Lua and `phantomOpponentAttackMove` in
 C, which raised the Lua interface to version 2. Key bindings come in C2.
+
+### B3. Harvesters spread, and fields regrow
+
+A harvester that looks for a field takes the nearest cell of its resource
+that no other harvester heads for or gathers from, and shares a cell only
+when every cell is taken, so a group of harvesters spreads over a field
+instead of queueing on one cell. The claims follow from the harvesters'
+own states, so nothing new is saved.
+
+A resource regrows when its definition gives a rate in units per second:
+
+    resources = {
+        { name = "ore", label = "Ore", startingStock = 1000, regrowth = 0.5 },
+    }
+
+Every field of it, emptied ones too, grows back toward the amount that the
+map gave it. The units of a tick follow from the tick's number (the units
+grown by its end less those grown by its start), so the fields grow by
+exactly the rate without a fraction to keep, and a saved game needs only
+the amounts it already holds; the capacities come from the map.
