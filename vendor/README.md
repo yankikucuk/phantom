@@ -429,9 +429,11 @@ platforms instead of probing for them as the upstream build does.
 
 The copy holds the library's C files, its headers in `include/enet`,
 `LICENSE`, `README` and `ChangeLog` of the tag, unchanged; the upstream
-build files, documentation and project files are left out. In the sanitizing builds ENet is compiled
-without UndefinedBehaviorSanitizer's shift check, because its fragment
-bits shift an int into its sign bit; see `enet/CMakeLists.txt`.
+build files, documentation and project files are left out. In the
+sanitizing builds ENet is compiled without UndefinedBehaviorSanitizer's
+shift and null checks, because its fragment bits shift an int into its
+sign bit and it measures headers with an offsetof of its own through a
+null pointer; see `enet/CMakeLists.txt`.
 
 ## kb_text_shape 2.32
 

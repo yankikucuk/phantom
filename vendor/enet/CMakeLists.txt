@@ -23,11 +23,15 @@ else()
         HAS_INET_NTOP=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
 endif()
 
-# ENet marks the fragments of a large packet with 1 << (number % 32), an
-# int shifted into its sign bit, which UndefinedBehaviorSanitizer stops at
-# once a saved game is sent to a joining player. The shift does what ENet
-# means on every compiler Phantom uses, and the copy stays unchanged, so
-# only that one check is left out of ENet in the sanitizing builds.
+# Two idioms of ENet trip UndefinedBehaviorSanitizer although they do what
+# ENet means on every compiler Phantom uses, and the copy stays unchanged,
+# so only those two checks are left out of ENet in the sanitizing builds:
+# - it marks the fragments of a large packet with 1 << (number % 32), an
+#   int shifted into its sign bit, once a saved game is sent to a joining
+#   player (the shift check);
+# - it measures a header with its own offsetof, & ((Header *) 0) -> field,
+#   which newer Clangs report as a member access through a null pointer
+#   (the null check; protocol.c, enet_protocol_handle_incoming_commands).
 if(CMAKE_C_FLAGS MATCHES "undefined")
-    target_compile_options(enet PRIVATE -fno-sanitize=shift)
+    target_compile_options(enet PRIVATE -fno-sanitize=shift,null)
 endif()
