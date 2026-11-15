@@ -80,7 +80,10 @@ typedef struct ReplayWriter {
     bool failed;
 } ReplayWriter;
 
-/* Creates the file and writes the header. It returns false when that fails. */
+/*
+ * Creates the file and writes the header. It returns false when that
+ * fails, with the file closed and removed.
+ */
 bool replayWriterOpen(ReplayWriter* writer, const char* path, const ReplayHeader* header);
 
 /* Writes the commands that the given tick applied. */

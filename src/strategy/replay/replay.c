@@ -59,7 +59,14 @@ bool replayWriterOpen(ReplayWriter* writer, const char* path, const ReplayHeader
     if (header->startState != NULL) {
         writeBytes(writer, header->startState, header->startStateSize);
     }
-    return !writer->failed;
+    if (writer->failed) {
+        /* Nothing is left open or half written for the caller to end. */
+        fclose(writer->file);
+        writer->file = NULL;
+        remove(path);
+        return false;
+    }
+    return true;
 }
 
 void replayWriteCommands(ReplayWriter* writer, uint32_t tick, const Command* commands,
