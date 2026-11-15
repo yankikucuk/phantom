@@ -134,7 +134,6 @@ static TileArea areaOfTile(const GameMap* map, uint32_t tile) {
     return area;
 }
 
-/* The bytes of a packed tile: classes, resource types and amounts, then the weight samples. */
 /*
  * The corners a tile keeps: the south-western corner of each of its cells,
  * and at the map's eastern and northern edges the last column and row as
@@ -148,6 +147,10 @@ static TileArea cornersOfTile(const GameMap* map, TileArea area) {
     return corners;
 }
 
+/*
+ * The bytes of a packed tile: classes, resource types and amounts, then
+ * the weight samples, then the corner heights that the tile keeps.
+ */
 static size_t tileBytes(const GameMap* map, TileArea area) {
     size_t cells = (size_t)area.width * area.height;
     size_t samples = cells * map->weightsPerCell * map->weightsPerCell;

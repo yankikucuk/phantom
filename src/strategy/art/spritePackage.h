@@ -65,9 +65,10 @@ typedef struct PackageSettings {
 } PackageSettings;
 
 /*
- * Packs the sprites of the recipes for both camera views. It returns false
- * and writes the reason into the error buffer when a frame is missing or
- * malformed, the frames do not fit, or a file cannot be written.
+ * Packs the sprites of the recipes for the views that the settings name.
+ * It returns false and writes the reason into the error buffer when a
+ * frame is missing or malformed, the frames do not fit, or a file cannot
+ * be written.
  */
 bool packageSprites(const PackageSettings* settings, const Recipe* recipes, uint32_t recipeCount,
                     char* error, size_t errorCapacity);

@@ -9,8 +9,9 @@
 /*
  * The inside of the editor library, shared by editorDocument.c, which
  * opens, saves and changes the description of a map, editorBrush.c, which
- * paints cells, and editorHistory.c, which keeps the history. No other file
- * includes it.
+ * paints cells, editorHeights.c, which raises and lowers the ground,
+ * editorLooks.c, which lays decals, props and roads, and editorHistory.c,
+ * which keeps the history. No other file includes it.
  */
 
 /* Creates an empty history, or returns NULL when memory runs out. */
