@@ -469,8 +469,18 @@ phantom --headless --host 41234 --autopilot standard:normal --ticks 900
 phantom --headless --join 127.0.0.1:41234 --autopilot standard:hard --ticks 900
 ```
 
-Both print the same tick and hash. Multiplayer games cannot be saved yet.
-The choices are described in `docs/decisions/seventhMilestoneFirstPart.md`.
+Both print the same tick and hash.
+
+The host saves a multiplayer game with F5: every machine writes the same
+saved game into its player's folder, and `phantom --host 41234 --load
+"file.phs"` resumes it, sending it to every player, whose saved names get
+their slots back. When a player's connection is lost, the game waits
+thirty seconds for them before the computer takes over; a player may then
+come back, or a new player join the running game into a slot the computer
+took, and the computer hands the slot over once the joiner has caught up.
+A game whose machines have disagreed cannot be joined. The choices are
+described in `docs/decisions/seventhMilestoneFirstPart.md` and
+`docs/decisions/seventhMilestoneSecondPart.md`.
 
 ## Computer opponents
 
@@ -618,6 +628,7 @@ The decisions below are listed in the order in which they were made.
 24. [Decisions of the first part of the seventh milestone](docs/decisions/seventhMilestoneFirstPart.md)
 25. [Projectiles](docs/decisions/projectiles.md)
 26. [Sight and the fog of war](docs/decisions/fogOfWar.md)
+27. [Decisions of the second part of the seventh milestone](docs/decisions/seventhMilestoneSecondPart.md)
 
 ## Layout
 

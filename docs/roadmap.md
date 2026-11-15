@@ -305,8 +305,12 @@ who leaves is replaced by one. Headless games with an autopilot play over
 the network, and tests play over a network that loses and delays
 messages. The choices are in `docs/decisions/seventhMilestoneFirstPart.md`.
 
-The second part saves multiplayer games and lets a player join a running
-game.
+The second part is complete. The host saves a multiplayer game on every
+machine, a host resumes it and sends it to every player, a dropped player
+is waited for thirty seconds, and players can come back or join a running
+game into a slot the computer took, catching up from the game a playing
+machine sends. The choices are in
+`docs/decisions/seventhMilestoneSecondPart.md`.
 
 ## Platforms
 
