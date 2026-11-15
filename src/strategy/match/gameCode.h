@@ -2,6 +2,7 @@
 
 #include "phantom/mission.h"
 #include "phantom/opponent.h"
+#include "phantom/panel.h"
 #include "strategy/simulation/gameComponents.h"
 
 #include <stdbool.h>
@@ -24,6 +25,9 @@ typedef struct GameCode {
     SimulationCode simulation;
     /* The parts that mods may change, as the PhantomModdingPart values of phantom/game.h. */
     uint32_t modding;
+    /* The game's panels over the map, which only the window draws. */
+    const PhantomPanelDefinition* panels;
+    uint32_t panelCount;
 } GameCode;
 
 /*

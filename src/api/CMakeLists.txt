@@ -12,6 +12,7 @@ add_library(phantomApi OBJECT
     game.c
     mission.c
     opponent.c
+    panel.c
     version.c
     world.c)
 set_target_properties(phantomApi PROPERTIES C_VISIBILITY_PRESET hidden)

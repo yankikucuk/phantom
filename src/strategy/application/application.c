@@ -28,6 +28,7 @@
 #include "strategy/application/dedicatedServer.h"
 #include "strategy/application/frontEnd.h"
 #include "strategy/application/gameMenu.h"
+#include "strategy/application/gamePanels.h"
 #include "strategy/application/headlessMultiplayer.h"
 #include "strategy/application/lobbyScreen.h"
 #include "strategy/audio/gameAudio.h"
@@ -546,6 +547,8 @@ typedef struct Screen {
     uint32_t savesShown;
     GameMenu menu;
     GameMenuChoice menuChoice;
+    /* Whether a game's panel lay under the mouse or held it in the last frame. */
+    bool panelsTookMouse;
     /* The player's settings, read when the match starts, and the keys they bind. */
     GameSettings playerSettings;
     KeyBindings keyBindings;
@@ -873,11 +876,12 @@ static bool showsEnd(const Match* match) {
 }
 
 /*
- * Adds the game menu or the end of the mission over the interface's panel,
- * and keeps what the player chose for the main loop.
+ * Adds the game's own panels over the interface's panel while nothing
+ * covers the game, or else the game menu or the end of the mission, and
+ * keeps what the player chose for the main loop.
  */
 static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel, float width,
-                          float height, float seconds) {
+                          float height, float seconds, bool covered) {
     PanelList* list = &screen->menuPanel;
     list->count = 0;
     for (uint32_t number = 0; number < panel->count && number < PANEL_MAX_ITEMS; number++) {
@@ -886,7 +890,13 @@ static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel
     const Fonts* fonts = rendererFonts(screen->renderer);
     widgetsBegin(&screen->menuWidgets, list, fonts, &screen->input,
                  (WidgetFrame){seconds, width, height});
-    if (screen->menu.page != GAME_MENU_CLOSED) {
+    screen->menuChoice = GAME_MENU_NOTHING;
+    if (!covered) {
+        if (screen->cutscene == NULL) {
+            gamePanelsDescribe(match->code, &screen->menuWidgets, fonts, &match->definitions,
+                               screen->current, screen->localPlayer, width - SIDEBAR_WIDTH, height);
+        }
+    } else if (screen->menu.page != GAME_MENU_CLOSED) {
         screen->menuChoice =
             gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width, height,
                              &screen->playerSettings, &screen->keyBindings, !match->replaying);
@@ -895,6 +905,7 @@ static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel
             gameMenuDescribeEnd(&screen->menuWidgets, fonts, width, height,
                                 matchMissionStatus(match), screen->localPlayer, screen->inCampaign);
     }
+    screen->panelsTookMouse = !covered && screen->menuWidgets.mouseUsed;
     if (widgetsEnd(&screen->menuWidgets)) {
         if (widgetsWantText(&screen->menuWidgets)) {
             platformStartTextInput(screen->platform);
@@ -941,15 +952,19 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     /* While a menu covers the game, the interface hears nothing of the mouse and the keys. */
     bool covered = screen->menu.page != GAME_MENU_CLOSED || showsEnd(match);
     PlatformInput quiet = {.mouseX = -1.0F, .mouseY = -1.0F};
-    interfaceUpdate(&screen->interface, covered ? &quiet : &screen->input, &screen->camera, &view,
-                    seconds);
+    /* A game's panel that held the mouse in the last frame keeps its clicks from the map. */
+    PlatformInput heard = screen->input;
+    if (screen->panelsTookMouse) {
+        heard.leftPressed = false;
+        heard.rightPressed = false;
+        heard.wheel = 0.0F;
+    }
+    interfaceUpdate(&screen->interface, covered ? &quiet : &heard, &screen->camera, &view, seconds);
     RenderOverlay overlay;
     interfaceOverlay(&screen->interface, &overlay);
     RenderPanel panel;
     interfacePanel(&screen->interface, &panel);
-    if (covered) {
-        describeMenus(match, screen, &panel, (float)width, (float)height, seconds);
-    }
+    describeMenus(match, screen, &panel, (float)width, (float)height, seconds, covered);
     RenderScene scene = {&match->definitions,
                          &match->map,
                          screen->previous,

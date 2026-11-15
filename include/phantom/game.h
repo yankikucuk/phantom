@@ -4,6 +4,7 @@
 #include "phantom/export.h"
 #include "phantom/mission.h"
 #include "phantom/opponent.h"
+#include "phantom/panel.h"
 #include "phantom/version.h"
 
 /*
@@ -88,6 +89,12 @@ typedef struct PhantomGame {
     int systemCount;
     /* The parts that mods may change, PhantomModdingPart values joined by |, or zero. */
     unsigned modding;
+    /*
+     * The game's own panels over the map, as phantom/panel.h describes,
+     * drawn in their order. The array must live as long as phantomRun runs.
+     */
+    const PhantomPanelDefinition* panels;
+    int panelCount;
 } PhantomGame;
 
 /*

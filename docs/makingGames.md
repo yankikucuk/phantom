@@ -102,6 +102,13 @@ let `phantomCheckDeterminism` watch it.
   entity; a system visits the entities with its component at one of four
   slots of every tick.
 
+- **Panels** (`phantom/panel.h`) are the one part outside the
+  simulation: the window calls them every frame to draw boxes, texts,
+  buttons and tooltips over the map, from what the local player sees.
+  They give no orders, so they may use floating point, keep their own
+  state and differ between players. The test game's ore panel in
+  `tests/game/main.c` is an example.
+
 Every piece of state the engine keeps for this code is a block of bytes
 of a size the game states. The engine owns it, starts it with zeros,
 saves it as it is and, for components, hashes it. It may not hold

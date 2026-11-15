@@ -287,3 +287,20 @@ seconds, so a battle gives one alarm and not one per shot. The renderer
 draws each signal as a red ring on the minimap that widens and fades over
 three seconds. It reads only what the snapshot shows the player, so it is
 the same in multiplayer and changes nothing in the simulation.
+
+### C6. Panels of the game's own through the public interface
+
+A game in C may hand `phantomRun` panels of its own (`phantom/panel.h`),
+up to eight. Every frame that a match is drawn, the window calls each
+panel's `onDescribe` with a `PhantomPanel`, through which it adds boxes,
+lines of text in the game's fonts, buttons and tooltips over the map
+area, and reads what the local player may know: the tick, the player's
+stocks and the count of its own entities of a type. Panels are drawn with
+the menus' widgets, under the menus, and each has its own band of widget
+numbers; a click that a panel's button takes goes no further, to the map
+or the sidebar. Panels give no orders and read only the snapshot, so they
+stand outside the simulation: they may keep state of their own and use
+floating point, and the players of one game may see different panels.
+The public functions are in `src/api/panel.c`, the frame's panel in
+`strategy/application/gamePanels.h`, and the test game shows the player's
+ore with a button for the counts of its units.

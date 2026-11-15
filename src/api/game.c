@@ -1,6 +1,7 @@
 #include "phantom/game.h"
 
 #include "strategy/application/application.h"
+#include "strategy/application/gamePanels.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,6 +121,24 @@ static int describesSimulation(const PhantomGame* game) {
     return 1;
 }
 
+/* Checks that every panel has a handler, and that there are no more than the window can hold. */
+static int describesPanels(const PhantomGame* game) {
+    if (game->panelCount < 0 || game->panelCount > GAME_PANELS_MAX ||
+        (game->panelCount > 0 && game->panels == NULL)) {
+        fprintf(stderr, "phantom: the game's panels are missing or more than %d\n",
+                GAME_PANELS_MAX);
+        return 0;
+    }
+    for (int number = 0; number < game->panelCount; number++) {
+        if (!isGiven(game->panels[number].name) || game->panels[number].onDescribe == NULL) {
+            fprintf(stderr, "phantom: panel %d of the game needs a name and onDescribe\n",
+                    number + 1);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* Checks the description, and writes what is wrong with it to the standard error. */
 static int describesGame(const PhantomGame* game) {
     if (game == NULL) {
@@ -139,7 +158,8 @@ static int describesGame(const PhantomGame* game) {
                         "a data folder and a default map\n");
         return 0;
     }
-    return describesMissions(game) && describesOpponents(game) && describesSimulation(game);
+    return describesMissions(game) && describesOpponents(game) && describesSimulation(game) &&
+           describesPanels(game);
 }
 
 int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
@@ -160,6 +180,8 @@ int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
                 .opponents = game->opponents,
                 .opponentCount = (uint32_t)game->opponentCount,
                 .modding = game->modding,
+                .panels = game->panels,
+                .panelCount = (uint32_t)game->panelCount,
                 .simulation =
                     {
                         .components = game->components,

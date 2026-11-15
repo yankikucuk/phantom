@@ -146,6 +146,7 @@ add_library(phantomApplication STATIC
     application/dedicatedServer.c
     application/frontEnd.c
     application/gameMenu.c
+    application/gamePanels.c
     application/headlessMultiplayer.c
     application/lobbyScreen.c)
 target_link_libraries(phantomApplication PUBLIC phantomInterface phantomMatch phantomMultiplayer
