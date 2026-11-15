@@ -158,6 +158,20 @@ struct Renderer {
     TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
     GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
     /*
+     * The decal that every entity type's projectile leaves where it lands,
+     * or -1 for none, and the projectile's splash radius, which sizes it.
+     */
+    int32_t craterOfType[DEFINITIONS_MAX_ENTITY_TYPES];
+    Fixed craterSplash[DEFINITIONS_MAX_ENTITY_TYPES];
+    /*
+     * The craters laid during play, whose kind is a decal of the set, in a
+     * ring that replaces the oldest once it is full; the next one goes to
+     * craterNext.
+     */
+    MapLook craters[RENDERER_MAX_CRATERS];
+    uint32_t craterCount;
+    uint32_t craterNext;
+    /*
      * The minimap: the colour of every cell's ground, made once from the
      * materials, and the picture on the graphics card, made from it with
      * the fields and the fog of war again whenever the snapshot is newer.
@@ -450,6 +464,30 @@ static bool loadFonts(Renderer* renderer, const GameDefinitions* definitions,
     return renderer->fontMask != NULL;
 }
 
+/* Finds the decal that every entity type's projectile leaves, warning about those the set lacks. */
+static void matchCraters(Renderer* renderer, const GameDefinitions* definitions) {
+    for (uint32_t type = 0; type < DEFINITIONS_MAX_ENTITY_TYPES; type++) {
+        renderer->craterOfType[type] = -1;
+    }
+    for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
+        const ProjectileDefinition* projectile = &definitions->entityTypes[type].weapon.projectile;
+        const char* name = projectile->crater;
+        renderer->craterSplash[type] = projectile->splashRadius;
+        if (name[0] == '\0') {
+            continue;
+        }
+        for (uint32_t decal = 0; decal < renderer->decalCount; decal++) {
+            if (strcmp(renderer->decals[decal].name, name) == 0) {
+                renderer->craterOfType[type] = (int32_t)decal;
+            }
+        }
+        if (renderer->craterOfType[type] < 0) {
+            fprintf(stderr, "phantom: the terrain set has no decal %s, so no crater is laid\n",
+                    name);
+        }
+    }
+}
+
 Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
                          const TerrainSet* terrainSet, const char* gameFolder) {
@@ -471,6 +509,7 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                  loadDecals(renderer, terrainSet, gameFolder) && loadProps(renderer, gameFolder);
     if (ready) {
         matchSprites(renderer, definitions);
+        matchCraters(renderer, definitions);
     }
     if (!ready) {
         fprintf(stderr, "phantom: the renderer could not be created\n");
@@ -1437,7 +1476,10 @@ static void drawDecal(Renderer* renderer, const Camera* camera, const TerrainDec
     }
 }
 
-/* Lays the map's decals on the ground in their order, skipping kinds the terrain set lacks. */
+/*
+ * Lays the map's decals on the ground in their order, skipping kinds the
+ * terrain set lacks, and then the craters of play from the oldest on.
+ */
 static void drawDecals(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     const GameMap* map = scene->map;
     for (uint32_t number = 0; number < map->decalCount; number++) {
@@ -1448,6 +1490,52 @@ static void drawDecals(Renderer* renderer, const Camera* camera, const RenderSce
         }
         spriteBatchUseTextures(&renderer->batch, renderer->decalTextures[kind], renderer->fontMask);
         drawDecal(renderer, camera, &renderer->decals[kind], decal);
+    }
+    uint32_t oldest = renderer->craterCount < RENDERER_MAX_CRATERS ? 0 : renderer->craterNext;
+    for (uint32_t number = 0; number < renderer->craterCount; number++) {
+        const MapLook* crater = &renderer->craters[(oldest + number) % RENDERER_MAX_CRATERS];
+        spriteBatchUseTextures(&renderer->batch, renderer->decalTextures[crater->kind],
+                               renderer->fontMask);
+        drawDecal(renderer, camera, &renderer->decals[crater->kind], crater);
+    }
+}
+
+/*
+ * Returns a turn for a crater from its place and tick, so craters do not
+ * all lie the same way, yet the same game lays them alike every time.
+ */
+static Angle craterAngle(const WorldEvent* event, uint32_t tick) {
+    uint32_t mixed = (uint32_t)event->position.x * 2654435761U ^
+                     (uint32_t)event->position.y * 2246822519U ^ tick * 3266489917U;
+    return (Angle)(mixed >> 16);
+}
+
+void rendererTakeEvents(Renderer* renderer, const WorldSnapshot* snapshot,
+                        const VisibilityView* visibility) {
+    for (uint32_t number = 0; number < snapshot->eventCount; number++) {
+        const WorldEvent* event = &snapshot->events[number];
+        if (event->kind != WORLD_EVENT_IMPACT ||
+            event->entityType >= DEFINITIONS_MAX_ENTITY_TYPES ||
+            renderer->craterOfType[event->entityType] < 0 ||
+            !visibilitySeenAt(visibility, event->position.x, event->position.y)) {
+            continue;
+        }
+        uint32_t kind = (uint32_t)renderer->craterOfType[event->entityType];
+        Fixed splash = renderer->craterSplash[event->entityType];
+        /* A crater is as wide as the splash, or as its decal for a projectile without one. */
+        Fixed scale =
+            splash > 0 ? fixedDivide(2 * splash, renderer->decals[kind].width) : FIXED_ONE;
+        renderer->craters[renderer->craterNext] = (MapLook){
+            .kind = (uint8_t)kind,
+            .angle = craterAngle(event, snapshot->tick),
+            .x = event->position.x,
+            .y = event->position.y,
+            .scale = scale,
+        };
+        renderer->craterNext = (renderer->craterNext + 1) % RENDERER_MAX_CRATERS;
+        if (renderer->craterCount < RENDERER_MAX_CRATERS) {
+            renderer->craterCount++;
+        }
     }
 }
 

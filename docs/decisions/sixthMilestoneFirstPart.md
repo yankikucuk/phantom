@@ -193,4 +193,5 @@ ground and props are decorative objects without effect on the game.
 
 - Effects of slopes on movement and sight. (Sight followed; see
   `docs/decisions/fogOfWar.md`.)
-- Craters that the simulation's events lay during play.
+- Craters that the simulation's events lay during play. (Done in the
+  renderer; see `docs/decisions/projectiles.md`.)

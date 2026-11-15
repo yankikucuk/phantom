@@ -128,6 +128,12 @@ typedef struct ProjectileDefinition {
      * its flight, or empty for a bright dot. Only the renderer reads it.
      */
     char sprite[DEFINITIONS_NAME_CAPACITY];
+    /*
+     * The decal of the terrain set that the renderer lays where the
+     * projectile lands, scaled to its splash, or empty for none. Only the
+     * renderer reads it.
+     */
+    char crater[DEFINITIONS_NAME_CAPACITY];
 } ProjectileDefinition;
 
 typedef struct WeaponDefinition {

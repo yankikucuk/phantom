@@ -9,7 +9,9 @@
  * frame, and under the fog of war it must hide what was never seen and dim
  * what is out of sight. The fog over the map must fade over about a cell
  * from the middle of the last cell in sight to the middle of the first
- * cell never seen.
+ * cell never seen. A tank's shell that lands where the local player sees
+ * must leave a crater that darkens the ground, and one that lands out of
+ * sight none.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -40,6 +42,9 @@ enum {
 };
 
 static const float SOFT_FOG_ROW = 10.5F;
+/* A shell lands here, on open ground, in the crater test. */
+static const float CRATER_X = 2.5F;
+static const float CRATER_Y = 26.5F;
 
 typedef struct Pixel {
     int red;
@@ -271,6 +276,71 @@ static void checkSoftFog(const Match* match) {
     free(cells);
 }
 
+/*
+ * Draws the first tick after the renderer took the events of a tick in
+ * which a tank's shell landed on open ground, seen by the local player or
+ * not, and returns the frame. Returns false without a graphics card.
+ */
+static bool drawAfterLanding(const Match* match, bool seen, Camera* camera, GraphicsImage* image) {
+    int width = 0;
+    int height = 0;
+    createCamera(camera, match, VIEW_FRONT, &width, &height);
+    Platform* platform = platformCreateOffscreen(width, height);
+    if (platform == NULL) {
+        return false;
+    }
+    TerrainSet set;
+    char error[256];
+    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
+                                    &set, error, sizeof error));
+    Renderer* renderer = rendererCreate(platform, &match->definitions, &match->definitions.view,
+                                        &match->map, &set, PHANTOM_GAME_FOLDER);
+    CHECK(renderer != NULL);
+    int32_t tank = definitionsFindEntityType(&match->definitions, "tank");
+    CHECK(tank >= 0);
+    static WorldSnapshot landing;
+    worldPublish(&match->world, &landing);
+    landing.eventCount = 1;
+    landing.events[0] = (WorldEvent){
+        .kind = WORLD_EVENT_IMPACT,
+        .entityType = (uint16_t)tank,
+        .position = {(Fixed)(CRATER_X * FIXED_ONE), (Fixed)(CRATER_Y * FIXED_ONE), 0},
+    };
+    size_t cellCount = (size_t)match->map.width * match->map.height;
+    uint8_t* cells = calloc(cellCount, 1);
+    CHECK(cells != NULL);
+    VisibilityView unseen = {cells, match->map.width, match->map.height};
+    rendererTakeEvents(renderer, &landing, seen ? NULL : &unseen);
+    free(cells);
+    static WorldSnapshot after;
+    worldPublish(&match->world, &after);
+    RenderOverlay overlay = {0};
+    RenderScene scene = {
+        &match->definitions, &match->map, &after, &after, 1.0F, &overlay, NULL, NULL};
+    renderFrame(renderer, camera, &scene);
+    CHECK(graphicsReadFrame(platform, image));
+    rendererDestroy(renderer);
+    platformDestroy(platform);
+    return true;
+}
+
+static void checkCraters(const Match* match) {
+    Camera camera;
+    GraphicsImage clear;
+    GraphicsImage seen;
+    GraphicsImage unseen;
+    CHECK(drawFrame(match, VIEW_FRONT, NULL, NULL, &camera, &clear));
+    CHECK(drawAfterLanding(match, true, &camera, &seen));
+    CHECK(drawAfterLanding(match, false, &camera, &unseen));
+    ScreenPoint middle = cameraToScreen(&camera, CRATER_X, CRATER_Y, 0.0F);
+    int ground = brightness(pixelAt(&clear, middle));
+    CHECK(brightness(pixelAt(&seen, middle)) * 10 < ground * 8);
+    CHECK(brightness(pixelAt(&unseen, middle)) == ground);
+    graphicsFreeImage(&clear);
+    graphicsFreeImage(&seen);
+    graphicsFreeImage(&unseen);
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -291,6 +361,7 @@ int main(void) {
     }
     CHECK(checkMinimap(match));
     checkSoftFog(match);
+    checkCraters(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

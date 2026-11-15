@@ -76,6 +76,11 @@ typedef struct RenderOverlay {
     bool showClasses;
 } RenderOverlay;
 
+enum {
+    /* The renderer keeps this many craters of landed projectiles, forgetting the oldest. */
+    RENDERER_MAX_CRATERS = 128,
+};
+
 /* The kinds of panel items that the strategy scene draws, beside the engine's own. */
 enum {
     /*
@@ -175,3 +180,16 @@ const Fonts* rendererFonts(const Renderer* renderer);
  * The renderer reads only the snapshots, never the simulation itself.
  */
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene);
+
+/*
+ * Takes the events of one tick, which the caller passes once for every
+ * tick the match runs, as the audio takes them, so none is missed when
+ * several ticks pass between frames. A projectile whose definition names a
+ * crater lays that decal of the terrain set where it lands, as wide as its
+ * splash, when the local player sees the place; the visibility is NULL
+ * when the player sees everything. The newest RENDERER_MAX_CRATERS craters
+ * are kept. They belong to the picture alone, so saved games, replays and
+ * players who join do not carry the craters laid before.
+ */
+void rendererTakeEvents(Renderer* renderer, const WorldSnapshot* snapshot,
+                        const VisibilityView* visibility);

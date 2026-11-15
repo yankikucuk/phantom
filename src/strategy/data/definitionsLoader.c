@@ -133,7 +133,8 @@ static bool readMovement(Loader* loader, const GameDefinitions* definitions, con
 /*
  * Reads a weapon's optional projectile: its speed in cells per second, its
  * arc, "straight" or "ballistic", whether it homes, its splash radius in
- * cells, whether its splash hurts its owner's entities, and its sprite.
+ * cells, whether its splash hurts its owner's entities, its sprite, and the
+ * decal it leaves where it lands.
  */
 static bool readProjectile(Loader* loader, uint32_t ticksPerSecond, const char* place,
                            ProjectileDefinition* projectile) {
@@ -163,6 +164,9 @@ static bool readProjectile(Loader* loader, uint32_t ticksPerSecond, const char* 
                                "hold only letters and digits",
                                place);
         }
+    }
+    if (valid && scriptHasField(loader->script, "crater")) {
+        valid = loaderText(loader, place, "crater", projectile->crater, sizeof projectile->crater);
     }
     scriptClose(loader->script);
     if (!valid) {

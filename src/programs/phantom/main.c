@@ -748,6 +748,7 @@ static bool advanceTick(Match* match, Screen* screen, const Settings* settings) 
     }
     worldPublish(&match->world, screen->current);
     publishVisibility(match, screen);
+    rendererTakeEvents(screen->renderer, screen->current, viewOf(screen));
     if (screen->audio != NULL) {
         gameAudioHandleTick(screen->audio, screen->current, viewOf(screen));
         playMissionSounds(match, screen);
