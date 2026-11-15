@@ -14,7 +14,8 @@
  *
  *   settings = {
  *       language = "en",
- *       volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100 },
+ *       volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100,
+ *                  video = 100 },
  *       keys = {
  *           { action = "attackMove", key = "A" },
  *           { action = "gameMenu", key = "F10" },
@@ -34,6 +35,8 @@ typedef enum SettingsVolume {
     SETTINGS_VOLUME_EFFECTS,
     SETTINGS_VOLUME_VOICE,
     SETTINGS_VOLUME_INTERFACE,
+    /* The sound of videos, which came in the tenth milestone; older files keep its default. */
+    SETTINGS_VOLUME_VIDEO,
     SETTINGS_VOLUME_COUNT,
 } SettingsVolume;
 

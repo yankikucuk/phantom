@@ -10,11 +10,11 @@ enum {
 };
 
 static const char* const VOLUME_NAMES[SETTINGS_VOLUME_COUNT] = {
-    "master", "music", "effects", "voice", "interface",
+    "master", "music", "effects", "voice", "interface", "video",
 };
 
 GameSettings settingsDefaults(void) {
-    GameSettings settings = {.volumes = {80, 60, 100, 100, 100}, .language = "en"};
+    GameSettings settings = {.volumes = {80, 60, 100, 100, 100, 100}, .language = "en"};
     return settings;
 }
 

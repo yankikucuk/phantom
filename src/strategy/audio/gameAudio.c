@@ -216,7 +216,7 @@ void gameAudioDestroy(GameAudio* audio) {
 /* The setting that gives each category of sound its volume, in the order of SoundCategory. */
 static const SettingsVolume CATEGORY_VOLUMES[SOUND_CATEGORY_COUNT] = {
     SETTINGS_VOLUME_EFFECTS, SETTINGS_VOLUME_VOICE, SETTINGS_VOLUME_INTERFACE,
-    SETTINGS_VOLUME_MUSIC};
+    SETTINGS_VOLUME_MUSIC, SETTINGS_VOLUME_VIDEO};
 
 void gameAudioSetVolumes(GameAudio* audio, const GameSettings* settings) {
     for (uint32_t category = 0; category < SOUND_CATEGORY_COUNT; category++) {

@@ -8,7 +8,7 @@ static const Color VEIL_COLOR = {8, 9, 12, 190};
 
 /* The labels of the volumes, in the order of SettingsVolume. */
 static const char* const VOLUME_LABELS[SETTINGS_VOLUME_COUNT] = {
-    "Master volume", "Music", "Effects", "Voices", "Interface",
+    "Master volume", "Music", "Effects", "Voices", "Interface", "Videos",
 };
 
 MenuColumn menuColumn(float windowWidth, float windowHeight, float width, uint32_t rows) {

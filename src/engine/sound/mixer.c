@@ -409,10 +409,13 @@ static void addMusic(Mixer* mixer, float* frames, uint32_t frameCount) {
     }
 }
 
-/* Adds what the stream gives, which plays at the master volume that the mix applies to everything.
+/*
+ * Adds what the stream gives at the volume of videos; the master volume
+ * that the mix applies to everything follows.
  */
 static void addStream(Mixer* mixer, float* frames, uint32_t frameCount) {
     float block[MUSIC_BLOCK * MIXER_CHANNELS];
+    float volume = mixer->volumes[SOUND_VIDEO];
     for (uint32_t done = 0; done < frameCount; done += MUSIC_BLOCK) {
         uint32_t count = frameCount - done < MUSIC_BLOCK ? frameCount - done : MUSIC_BLOCK;
         uint32_t given = mixer->stream.read(mixer->stream.owner, block, count);
@@ -420,7 +423,7 @@ static void addStream(Mixer* mixer, float* frames, uint32_t frameCount) {
         for (uint32_t frame = 0; frame < given; frame++) {
             for (uint32_t channel = 0; channel < MIXER_CHANNELS; channel++) {
                 frames[(done + frame) * mixer->channels + channel] +=
-                    block[frame * MIXER_CHANNELS + channel];
+                    block[frame * MIXER_CHANNELS + channel] * volume;
             }
         }
     }

@@ -11,6 +11,7 @@
 #include "engine/video/videoPlayer.h"
 #include "check.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,8 +112,40 @@ static void testPlaybackWithSound(void) {
     videoPlayerClose(player);
 }
 
+/* A stream of full-scale frames, which stands for the sound of a video. */
+static uint32_t readFullScale(void* owner, float* frames, uint32_t frameCount) {
+    (void)owner;
+    for (uint32_t sample = 0; sample < frameCount * MIXER_CHANNELS; sample++) {
+        frames[sample] = 0.5F;
+    }
+    return frameCount;
+}
+
+/* The mixer plays a stream at the volume of videos and the master volume. */
+static void testStreamVolume(void) {
+    Mixer* mixer = malloc(sizeof *mixer);
+    CHECK(mixer != NULL);
+    mixerCreate(mixer);
+    mixerSetStream(mixer, (MixerStream){readFullScale, NULL});
+    float frames[FRAMES_PER_STEP * MIXER_CHANNELS];
+    mixerRender(mixer, frames, FRAMES_PER_STEP);
+    float full = frames[(size_t)MIXER_CHANNELS * 10];
+    mixer->volumes[SOUND_VIDEO] = 0.5F;
+    mixerRender(mixer, frames, FRAMES_PER_STEP);
+    float half = frames[(size_t)MIXER_CHANNELS * 10];
+    /* The music's volume does not reach the stream. */
+    mixer->volumes[SOUND_MUSIC] = 0.0F;
+    mixerRender(mixer, frames, FRAMES_PER_STEP);
+    CHECK(full > 0.0F && fabsf(half - full / 2.0F) < 1e-4F);
+    CHECK(fabsf(frames[(size_t)MIXER_CHANNELS * 10] - half) < 1e-4F);
+    mixerSetStream(mixer, (MixerStream){0});
+    mixerDestroy(mixer);
+    free(mixer);
+}
+
 int main(void) {
     testSubtitles();
+    testStreamVolume();
     testSilentPlayback();
     testPlaybackWithSound();
     return EXIT_SUCCESS;

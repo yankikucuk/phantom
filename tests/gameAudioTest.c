@@ -124,6 +124,9 @@ static void testVolumesAndCues(GameAudio* audio, const GameDefinitions* definiti
     const Mixer* mixer = gameAudioMixer(audio);
     CHECK(mixer->master == 1.0F && mixer->volumes[SOUND_VOICE] == 0.5F);
     CHECK(mixer->volumes[SOUND_MUSIC] == 0.0F);
+    settings.volumes[SETTINGS_VOLUME_VIDEO] = 25;
+    gameAudioSetVolumes(audio, &settings);
+    CHECK(mixer->volumes[SOUND_VIDEO] == 0.25F);
 
     /* A building has no answers, so selecting it plays nothing. */
     uint32_t before = mixer->voiceCount;
@@ -221,6 +224,11 @@ static void testRefusals(const GameDefinitions* definitions) {
     CHECK(settingsLoad(folder, &settings, error, sizeof error));
     CHECK(settings.volumes[SETTINGS_VOLUME_MUSIC] == 25 &&
           settings.volumes[SETTINGS_VOLUME_EFFECTS] == 100);
+    /* A file from before the volume of videos keeps its default, and a newer one sets it. */
+    CHECK(settings.volumes[SETTINGS_VOLUME_VIDEO] == 100);
+    writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { volume = { video = 40 } }");
+    CHECK(settingsLoad(folder, &settings, error, sizeof error));
+    CHECK(settings.volumes[SETTINGS_VOLUME_VIDEO] == 40);
     writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { volume = { music = 250 } }");
     CHECK(!settingsLoad(folder, &settings, error, sizeof error));
     CHECK(settings.volumes[SETTINGS_VOLUME_MUSIC] == 60);

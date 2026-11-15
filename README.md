@@ -459,11 +459,13 @@ beside the saved games, which the first start writes with defaults:
 ```lua
 settings = {
     language = "en",
-    volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100 },
+    volume = { master = 80, music = 60, effects = 100, voice = 100, interface = 100,
+               video = 100 },
 }
 ```
 
-The language chooses the subtitles of videos.
+The language chooses the subtitles of videos, and `video` is the volume of
+the sound of videos, which a file from before it leaves at its default.
 
 During development the engine plays the FLAC and WAV masters directly. A
 released game holds Opus files instead, which the packaging tool makes from

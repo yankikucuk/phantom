@@ -52,6 +52,8 @@ typedef enum SoundCategory {
     SOUND_VOICE,
     SOUND_INTERFACE,
     SOUND_MUSIC,
+    /* The sound of videos, which only a stream plays (mixerSetStream). */
+    SOUND_VIDEO,
     SOUND_CATEGORY_COUNT,
 } SoundCategory;
 
@@ -93,7 +95,8 @@ typedef struct SoundStart {
  * A source of sound that the mixer pulls from as it mixes, such as the
  * sound of a video: the function writes up to the asked number of stereo
  * frames and returns how many it wrote; the rest are silent. A stream
- * plays at the master volume alone, because it brings its own mix.
+ * brings its own mix, so it plays at the master volume and the volume of
+ * SOUND_VIDEO alone.
  */
 typedef uint32_t (*MixerStreamRead)(void* owner, float* frames, uint32_t frameCount);
 
