@@ -51,7 +51,7 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
         ((width + CLUSTER_EDGE - 1) / CLUSTER_EDGE) * ((height + CLUSTER_EDGE - 1) / CLUSTER_EDGE);
     return WORLD_MAX_ENTITIES * bytesPerEntity() + 2 * (size_t)cellCount +
            gridCornerBytes(width, height) + (size_t)cellCount * WORLD_MAX_PLAYERS +
-           routeFinderMemory(cellCount) +
+           sizeof(Fixed) * (size_t)cellCount + routeFinderMemory(cellCount) +
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
            sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
@@ -113,6 +113,12 @@ static bool createVisibility(World* world, uint32_t cellCount) {
     return world->visibility != NULL;
 }
 
+static bool createCellHeights(World* world, uint32_t cellCount) {
+    world->cellHeights =
+        arenaAllocate(&world->arena, sizeof(Fixed) * (size_t)cellCount, alignof(Fixed));
+    return world->cellHeights != NULL;
+}
+
 static bool createResourceFields(World* world) {
     ResourceFields* fields = &world->resources;
     fields->cells = arenaAllocate(&world->arena, sizeof(uint32_t) * WORLD_MAX_RESOURCE_CELLS,
@@ -151,6 +157,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
         createResourceFields(world) && createVisibility(world, cellCount) &&
+        createCellHeights(world, cellCount) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
         routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
         clusterMapCreate(&world->clusters, &world->arena, &world->grid, &world->routeFinder) &&
@@ -161,6 +168,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
         return false;
     }
     world->playerCount = playerCount;
+    world->heightsBlockSight = true;
     startEconomies(world);
     randomSeed(&world->random, seed, WORLD_RANDOM_STREAM);
     return true;
@@ -191,6 +199,19 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
 void worldSetHeights(World* world, const Fixed* cornerHeights) {
     memcpy(world->grid.cornerHeights, cornerHeights,
            gridCornerBytes(world->grid.width, world->grid.height));
+    size_t cornerCount = ((size_t)world->grid.width + 1) * ((size_t)world->grid.height + 1);
+    world->hasHeights = false;
+    for (size_t corner = 0; corner < cornerCount; corner++) {
+        world->hasHeights |= cornerHeights[corner] != 0;
+    }
+    for (uint32_t y = 0; y < world->grid.height; y++) {
+        for (uint32_t x = 0; x < world->grid.width; x++) {
+            Fixed middleX = fixedFromInt((int32_t)x) + FIXED_ONE / 2;
+            Fixed middleY = fixedFromInt((int32_t)y) + FIXED_ONE / 2;
+            world->cellHeights[(size_t)y * world->grid.width + x] =
+                gridHeightAt(&world->grid, middleX, middleY);
+        }
+    }
 }
 
 void worldDestroy(World* world) {

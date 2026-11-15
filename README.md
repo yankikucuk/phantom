@@ -450,7 +450,9 @@ they were last seen, the fog fades in over a cell at its edges, and
 enemies out of sight can be neither picked nor
 attacked; computer opponents see no more than a human would. `--no-fog`
 plays a match without it, and a game can turn it off in `game.lua` with
-`fogOfWar = false`. Missions can reveal a named area with
+`fogOfWar = false`. On a map with heights, hills hide what lies behind
+them from an eye `sightEyeHeight` above the ground, one world unit unless
+`game.lua` sets it. Missions can reveal a named area with
 `mission.revealArea(name)`. Replays show everything. The choices are
 described in `docs/decisions/fogOfWar.md`.
 

@@ -60,6 +60,11 @@ bool loaderOptionalBoolean(Loader* loader, const char* place, const char* key, b
 /* Reads a number that must exist and be greater than zero. */
 bool loaderPositive(Loader* loader, const char* place, const char* key, Fixed* value);
 
+/* Reads a number greater than zero under the key, which leaves the fallback when the key is absent.
+ */
+bool loaderOptionalPositive(Loader* loader, const char* place, const char* key, Fixed fallback,
+                            Fixed* value);
+
 /* Reads a number that must exist, of any sign. */
 bool loaderNumber(Loader* loader, const char* place, const char* key, Fixed* value);
 

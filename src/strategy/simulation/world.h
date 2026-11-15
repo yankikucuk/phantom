@@ -49,7 +49,7 @@ enum {
     /* The sight system brings every player's view up to date once in this many ticks. */
     WORLD_SIGHT_INTERVAL = 5,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 3,
+    WORLD_STATE_VERSION = 4,
 };
 
 /* These are the states of a moving entity. */
@@ -392,6 +392,16 @@ typedef struct World {
     bool fogOfWar;
     uint8_t* visibility;
     uint32_t exploredCounts[WORLD_MAX_PLAYERS];
+    /* The ground's height at the middle of every cell, which sight over hills compares. */
+    Fixed* cellHeights;
+    /* Whether any corner of the map lies above or below zero. */
+    bool hasHeights;
+    /*
+     * Whether hills hide what lies behind them. A game saved or recorded
+     * before sight followed the heights goes on without it, as it was
+     * played; every new game has it.
+     */
+    bool heightsBlockSight;
 } World;
 
 /*
@@ -417,7 +427,8 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
 
 /*
  * Puts the heights of the map's corners into the world before the first
- * tick, laid down as terrainHeight.h describes. Entities stand on the
+ * tick, laid down as terrainHeight.h describes, and works out the height
+ * at every cell's middle, which sight compares. Entities stand on the
  * ground: a spawned entity takes the height of its place, and moving
  * entities follow the ground after every tick's movement.
  */

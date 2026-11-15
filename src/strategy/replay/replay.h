@@ -30,10 +30,11 @@
 enum {
     /*
      * The second version gave every command its parameter, the third
-     * records whether the map's mission script runs, and which script, and
-     * the fourth whether the fog of war was on.
+     * records whether the map's mission script runs, and which script, the
+     * fourth whether the fog of war was on, and the fifth, with the same
+     * layout, is played with hills hiding what lies behind them.
      */
-    REPLAY_FORMAT_VERSION = 4,
+    REPLAY_FORMAT_VERSION = 5,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 
@@ -53,6 +54,8 @@ typedef struct ReplayHeader {
     uint64_t missionHash;
     /* Whether each player saw only what its entities saw; the third version had none. */
     bool fogOfWar;
+    /* Whether hills hid what lay behind them, which the versions before the fifth did not. */
+    bool heightsBlockSight;
     char mapName[REPLAY_MAP_NAME_CAPACITY];
 } ReplayHeader;
 

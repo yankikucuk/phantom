@@ -455,6 +455,8 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
         loaderText(loader, "game", "title", definitions->title, sizeof definitions->title) &&
         loaderInteger(loader, "game", "ticksPerSecond", 1, 1000, &ticksPerSecond) &&
         loaderOptionalBoolean(loader, "game", "fogOfWar", true, &definitions->fogOfWar) &&
+        loaderOptionalPositive(loader, "game", "sightEyeHeight", DEFINITIONS_DEFAULT_EYE_HEIGHT,
+                               &definitions->sightEyeHeight) &&
         readView(loader, &definitions->view) && readFonts(loader, definitions) &&
         runDefinitionFiles(loader, gameFolder);
     scriptClose(loader->script);
@@ -651,6 +653,14 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
     StateHash hash = stateHashBegin();
     stateHashUint32(&hash, definitions->ticksPerSecond);
     stateHashUint32(&hash, definitions->fogOfWar);
+    /*
+     * The eye height came after games had been recorded, so it joins the
+     * hash only when a game sets one of its own; the hashes of the others
+     * stay as they were.
+     */
+    if (definitions->sightEyeHeight != DEFINITIONS_DEFAULT_EYE_HEIGHT) {
+        stateHashUint32(&hash, (uint32_t)definitions->sightEyeHeight);
+    }
     stateHashUint32(&hash, definitions->terrainClassCount);
     for (uint32_t index = 0; index < definitions->terrainClassCount; index++) {
         hashName(&hash, definitions->terrainClasses[index].name);

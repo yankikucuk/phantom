@@ -106,6 +106,16 @@ bool loaderPositive(Loader* loader, const char* place, const char* key, Fixed* v
     return true;
 }
 
+bool loaderOptionalPositive(Loader* loader, const char* place, const char* key, Fixed fallback,
+                            Fixed* value) {
+    *value = fallback;
+    ScriptRead read = scriptReadFixed(loader->script, key, value);
+    if (read == SCRIPT_READ_WRONG_TYPE || (read == SCRIPT_READ_FOUND && *value <= 0)) {
+        return loaderFail(loader, "%s: %s must be a positive number", place, key);
+    }
+    return true;
+}
+
 bool loaderNumber(Loader* loader, const char* place, const char* key, Fixed* value) {
     if (scriptReadFixed(loader->script, key, value) != SCRIPT_READ_FOUND) {
         return loaderFail(loader, "%s: %s must be a number between -32768 and 32768", place, key);

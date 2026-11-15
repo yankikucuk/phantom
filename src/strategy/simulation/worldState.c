@@ -531,6 +531,20 @@ static bool readVisibility(World* world, ByteReader* reader) {
     return true;
 }
 
+/* Whether hills hide what lies behind them, written since the fourth version of the section. */
+static void writeSightRules(const World* world, ByteWriter* writer) {
+    byteWriteNumber(writer, world->heightsBlockSight, 1);
+}
+
+static bool readSightRules(World* world, ByteReader* reader) {
+    uint64_t heightsBlockSight = byteReadNumber(reader, 1);
+    if (reader->broken || heightsBlockSight > 1) {
+        return false;
+    }
+    world->heightsBlockSight = heightsBlockSight == 1;
+    return true;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -543,13 +557,14 @@ void worldSave(const World* world, ByteWriter* writer) {
     writeRoutes(world, writer);
     writeProjectiles(world, writer);
     writeVisibility(world, writer);
+    writeSightRules(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
     /*
      * The first version had no projectiles and is read with none in flight;
-     * the first two had no fog of war and are read with it off, as they were
-     * played.
+     * the first two had no fog of war and are read with it off, and the
+     * first three let no hill hide anything, as they were played.
      */
     if (version < 1 || version > WORLD_STATE_VERSION || !shapeMatches(world, reader)) {
         return false;
@@ -573,6 +588,8 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
     world->projectileCount = 0;
     world->nextProjectileSerial = 0;
     world->fogOfWar = false;
+    world->heightsBlockSight = false;
     return readRoutes(world, reader) && (version < 2 || readProjectiles(world, reader)) &&
-           (version < 3 || readVisibility(world, reader)) && byteReaderRemaining(reader) == 0;
+           (version < 3 || readVisibility(world, reader)) &&
+           (version < 4 || readSightRules(world, reader)) && byteReaderRemaining(reader) == 0;
 }

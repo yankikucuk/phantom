@@ -17,9 +17,9 @@ ever seen it, and whether a mission has revealed it for good, which counts
 as seeing it. Once in five ticks, at the end of the tick, the sight system
 clears what every player sees and marks, for each entity with sight, the
 cells whose middle lies within its range as seen and explored for its
-owner. These are plain circles; heights and cliffs hide nothing yet. All
-of it is in whole cells and fixed point, in the order of the entities, so
-every machine of a multiplayer game sees alike.
+owner. All of it is in whole cells and fixed point, in the order of the
+entities, so every machine of a multiplayer game sees alike. Hills hide
+what lies behind them, as the section on heights below describes.
 
 A player sees its own entities always, and another's when it sees the
 entity's cell or, for a building, any cell of its footprint. An enemy is a
@@ -63,6 +63,34 @@ is in sight again; the interface cannot pick or attack what is out of
 sight; and sounds out of sight are not heard, except the player's own. A
 replay shows everything.
 
+### Heights
+
+The owner then asked that heights block sight. The world keeps the
+ground's height at the middle of every cell. An entity's eye stands
+`sightEyeHeight` above the ground it stands on, one world unit unless the
+game's `game.lua` says otherwise, and a cell within its range is seen only
+when no ground between the eye and the cell's middle rises above the line
+between them. The line is sampled at even steps, one per cell of the
+larger of its two distances, against the height at the middle of the cell
+each sample falls in; the eye's own cell and the target never block.
+Everything is fixed point with divisions that round toward zero, so every
+machine sees alike. A unit in a valley therefore cannot see past a ridge,
+and one on the crest looks down both sides. Cliffs hide nothing by their
+class: a cliff hides what its height hides.
+
+A map without heights skips the test, so flat games, their replays and
+their hashes are as they were. The eye height joins the definitions' hash
+only when a game sets one of its own, for the same reason. A game recorded
+or saved before this rule plays on without it, as it was played: replays
+reached their fifth version, and the world's section of saved games its
+fourth, which stores whether hills hide anything.
+
+Writing the test brought up an older fault: a world saved before its
+first tick could not be restored, because the lists of its neighbour grid
+began as the arena's zeroes, which read as entity 0 following itself. The
+lists now begin empty, and `worldStateTest` restores a world saved before
+its first tick.
+
 ### Soft edges
 
 The owner then asked for soft edges. The fog is still drawn last, over
@@ -87,7 +115,8 @@ ground against the same row without the fog.
 
 - Soft edges of the fog, drawn from a texture rather than by cells.
   (Done by blending between the cells' middles; see Soft edges above.)
-- Sight that heights and cliffs block.
+- Sight that heights and cliffs block. (Done for heights; see Heights
+  above. Cliffs block only by their height.)
 - A minimap, which would show the explored map. (Done; see
   `docs/decisions/minimap.md`.)
 - Choosing whose view a replay shows.

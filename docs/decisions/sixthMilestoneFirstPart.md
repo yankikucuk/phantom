@@ -191,5 +191,6 @@ ground and props are decorative objects without effect on the game.
 - Splines for roads.
 - Smooth shading of hills through normals in the mesh.
 
-- Effects of slopes on movement and sight.
+- Effects of slopes on movement and sight. (Sight followed; see
+  `docs/decisions/fogOfWar.md`.)
 - Craters that the simulation's events lay during play.

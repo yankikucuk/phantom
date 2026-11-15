@@ -131,11 +131,11 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
         return failOpen(reader, error, errorCapacity, "the file is not a replay");
     }
     uint64_t version = readNumber(bytes + 8, 4);
-    if (version != 3 && version != REPLAY_FORMAT_VERSION) {
+    if (version < 3 || version > REPLAY_FORMAT_VERSION) {
         return failOpen(reader, error, errorCapacity, "the replay has an unknown format version");
     }
-    /* The fourth version holds the fog of war in a byte before the map's name. */
-    size_t extra = version == REPLAY_FORMAT_VERSION ? 1 : 0;
+    /* From the fourth version on, a byte before the map's name holds the fog of war. */
+    size_t extra = version >= 4 ? 1 : 0;
     if (reader->size < FIXED_HEADER_SIZE + extra) {
         return failOpen(reader, error, errorCapacity, "the replay header is damaged");
     }
@@ -148,6 +148,7 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     header->mission = bytes[44] != 0;
     header->missionHash = readNumber(bytes + 45, 8);
     header->fogOfWar = extra == 1 && bytes[53] != 0;
+    header->heightsBlockSight = version >= 5;
     size_t nameLength = (size_t)readNumber(bytes + 53 + extra, 2);
     size_t headerSize = FIXED_HEADER_SIZE + extra;
     if (nameLength >= REPLAY_MAP_NAME_CAPACITY || reader->size < headerSize + nameLength) {

@@ -16,6 +16,9 @@
  * fills these structures. The simulation never calls Lua for a definition.
  */
 
+/* The eye height of game.lua's sightEyeHeight when the game leaves it out. */
+static const Fixed DEFINITIONS_DEFAULT_EYE_HEIGHT = FIXED_ONE;
+
 enum {
     DEFINITIONS_MAX_TERRAIN_CLASSES = 16,
     DEFINITIONS_MAX_MOVEMENT_CLASSES = 8,
@@ -263,6 +266,11 @@ typedef struct GameDefinitions {
     char title[DEFINITIONS_NAME_CAPACITY * 2];
     /* Each player sees only what its entities see, unless the game or the match turns it off. */
     bool fogOfWar;
+    /*
+     * On a map with heights, an entity's eye stands this high above the
+     * ground it stands on, and hills between it and a cell hide the cell.
+     */
+    Fixed sightEyeHeight;
     uint32_t ticksPerSecond;
     ViewDefinition view;
     FontDefinition fonts[FONT_ROLE_COUNT];

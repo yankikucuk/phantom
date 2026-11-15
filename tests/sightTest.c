@@ -4,7 +4,10 @@
  * and no farther; a cell once seen stays explored after the unit has gone;
  * an enemy out of sight is not seen and not shot at, while one in sight
  * is; a revealed area stays seen; and a world saved under the fog keeps
- * every player's view.
+ * every player's view. On a map with a ridge, a unit in the valley cannot
+ * see past the ridge while a unit on its crest can, a world playing by the
+ * rules from before sight followed the heights sees past it, and a saved
+ * world keeps the rule it plays by.
  */
 
 #include "check.h"
@@ -16,6 +19,12 @@
 enum {
     MAP_EDGE = 32,
     SIGHT_RANGE = 4,
+    /* The ridge runs north to south along the corners of these columns, this high. */
+    RIDGE_FIRST_CORNER = 10,
+    RIDGE_LAST_CORNER = 11,
+    RIDGE_HEIGHT = 4,
+    /* Units see this far on the ridge's map, far enough to look across it. */
+    RIDGE_SIGHT_RANGE = 10,
 };
 
 static GameDefinitions sightDefinitions(void) {
@@ -133,10 +142,62 @@ static void testSaving(void) {
     worldDestroy(&restored);
 }
 
+/* Creates the map with a ridge, and puts the fog of war on once its units stand. */
+static void createRidgeWorld(World* world, GameDefinitions* definitions) {
+    *definitions = sightDefinitions();
+    definitions->sightEyeHeight = DEFINITIONS_DEFAULT_EYE_HEIGHT;
+    for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
+        definitions->entityTypes[type].sight.range = RIDGE_SIGHT_RANGE * FIXED_ONE;
+    }
+    createWorld(world, definitions);
+    static Fixed corners[(MAP_EDGE + 1) * (MAP_EDGE + 1)];
+    for (uint32_t y = 0; y <= MAP_EDGE; y++) {
+        for (uint32_t x = 0; x <= MAP_EDGE; x++) {
+            bool ridge = x >= RIDGE_FIRST_CORNER && x <= RIDGE_LAST_CORNER;
+            corners[y * (MAP_EDGE + 1) + x] = ridge ? fixedFromInt(RIDGE_HEIGHT) : 0;
+        }
+    }
+    worldSetHeights(world, corners);
+    CHECK(world->hasHeights && world->heightsBlockSight);
+}
+
+static void testRidgeHidesTheFarSide(void) {
+    static World world;
+    GameDefinitions definitions;
+    createRidgeWorld(&world, &definitions);
+    worldSpawn(&world, TEST_DUMMY, 0, at(5, 5), 0);
+    worldSpawn(&world, TEST_DUMMY, 1, at(10, 20), 0);
+    worldSetFogOfWar(&world, true);
+    /* The valley's unit sees the near slope but not the valley beyond the ridge. */
+    CHECK(worldCellSeen(&world, 0, 8, 5) && worldCellSeen(&world, 0, 10, 5));
+    CHECK(!worldCellSeen(&world, 0, 14, 5) && !worldCellSeen(&world, 0, 13, 6));
+    /* The crest's unit looks down both sides. */
+    CHECK(world.positions[1].z > 0);
+    CHECK(worldCellSeen(&world, 1, 14, 20) && worldCellSeen(&world, 1, 5, 20));
+
+    /* By the rules from before, hills hide nothing. */
+    world.heightsBlockSight = false;
+    worldSetFogOfWar(&world, true);
+    CHECK(worldCellSeen(&world, 0, 14, 5));
+
+    /* A saved world keeps the rule it plays by. */
+    static World restored;
+    ByteWriter writer = {0};
+    worldSave(&world, &writer);
+    createRidgeWorld(&restored, &definitions);
+    ByteReader reader = byteReaderOf(writer.bytes, writer.size);
+    CHECK(worldRestore(&restored, WORLD_STATE_VERSION, &reader));
+    byteWriterRelease(&writer);
+    CHECK(!restored.heightsBlockSight && worldHash(&restored) == worldHash(&world));
+    worldDestroy(&world);
+    worldDestroy(&restored);
+}
+
 int main(void) {
     testWithoutFog();
     testSeeingAndExploring();
     testUnseenEnemiesAreSafe();
     testSaving();
+    testRidgeHidesTheFarSide();
     return EXIT_SUCCESS;
 }

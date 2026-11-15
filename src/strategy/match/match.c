@@ -537,6 +537,8 @@ static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
         return fail(match, "the world could not be created");
     }
     worldSetHeights(&match->world, match->map.cornerHeights);
+    /* A replay recorded before hills hid anything plays back as it was recorded. */
+    match->world.heightsBlockSight = !match->replaying || match->reader.header.heightsBlockSight;
     if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
         return fail(match, "the map holds resources in too many cells");
     }
