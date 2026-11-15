@@ -668,9 +668,7 @@ static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
     match->world.heightsBlockSight = !match->replaying || match->reader.header.heightsBlockSight;
     /* So does one recorded before waiting units walked toward their goals. */
     match->world.waitingUnitsWalk = !match->replaying || match->reader.header.waitingUnitsWalk;
-    if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
-        return fail(match, "the map holds resources in too many cells");
-    }
+    worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts);
     if (match->behaviours != NULL) {
         behavioursAttach(match->behaviours, &match->world);
     }
@@ -751,8 +749,14 @@ bool matchStart(Match* match, const MatchSettings* settings) {
 /* Compares every hash that the replay stored after the tick with the world's. */
 static void checkReplayHashes(Match* match) {
     uint64_t expected = 0;
-    uint64_t actual = worldHash(&match->world);
+    /* Hashing the world is costly on large maps, so it waits for a tick that has a hash stored. */
+    uint64_t actual = 0;
+    bool hashed = false;
     while (replayReadHash(&match->reader, match->world.tick, &expected)) {
+        if (!hashed) {
+            actual = worldHash(&match->world);
+            hashed = true;
+        }
         match->hashesChecked++;
         if (expected != actual && match->firstMismatchTick == 0) {
             match->firstMismatchTick = match->world.tick;

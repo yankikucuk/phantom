@@ -101,7 +101,7 @@ static void createWorld(World* world) {
     amounts[20 * EDGE + 5] = 300;
     GameDefinitions definitions = testEconomyDefinitions();
     CHECK(worldCreate(world, &definitions, EDGE, EDGE, terrain, 2, 77));
-    CHECK(worldSetResources(world, resourceTypes, amounts));
+    worldSetResources(world, resourceTypes, amounts);
 }
 
 static Stage* openStage(void) {

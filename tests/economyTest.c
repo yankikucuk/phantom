@@ -34,7 +34,7 @@ static void placeOre(World* world, const int32_t (*cells)[2], uint32_t count, ui
     for (uint32_t number = 0; number < count; number++) {
         resourceAmounts[cells[number][1] * FIELD_EDGE + cells[number][0]] = amount;
     }
-    CHECK(worldSetResources(world, resourceTypes, resourceAmounts));
+    worldSetResources(world, resourceTypes, resourceAmounts);
 }
 
 static const Harvester* harvesterOf(const World* world, Handle entity) {
@@ -239,7 +239,7 @@ static void testIndexMatchesTheWholeList(void) {
     for (uint32_t cell = 0; cell < WIDE_EDGE * TALL_EDGE; cell++) {
         amounts[cell] = nextNumber(&state) % 53 == 0 ? 50 : 0;
     }
-    CHECK(worldSetResources(&world, types, amounts));
+    worldSetResources(&world, types, amounts);
     for (uint32_t slot = 0; slot < world.resources.count; slot += 7) {
         world.resources.amounts[slot] = 0;
     }

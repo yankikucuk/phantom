@@ -246,7 +246,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     return true;
 }
 
-bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts) {
+void worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts) {
     uint32_t cellCount = world->grid.width * world->grid.height;
     ResourceFields* fields = &world->resources;
     fields->count = 0;
@@ -260,7 +260,6 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
         }
     }
     indexResourceFields(world);
-    return true;
 }
 
 void worldSetHeights(World* world, const Fixed* cornerHeights) {

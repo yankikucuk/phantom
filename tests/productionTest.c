@@ -264,7 +264,7 @@ static void testPlacementRules(void) {
     static uint8_t types[FIELD_EDGE * FIELD_EDGE];
     static uint16_t amounts[FIELD_EDGE * FIELD_EDGE];
     amounts[9 * FIELD_EDGE + 5] = 100;
-    CHECK(worldSetResources(world, types, amounts));
+    worldSetResources(world, types, amounts);
     worldSpawn(world, TEST_DUMMY, 1, testCellCentre(8, 8), 0);
     worldSpawn(world, TEST_YARD, 0, testCellCentre(27, 7), 0);
 
