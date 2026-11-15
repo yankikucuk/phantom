@@ -23,16 +23,44 @@ void platformPrintError(const char* action) {
     fprintf(stderr, "phantom: %s failed: %s\n", action, SDL_GetError());
 }
 
-Platform* platformCreate(const char* title, int width, int height) {
+/*
+ * The platforms that live now. Each one holds a reference on SDL's video
+ * subsystem, and SDL is shut down only when the last one goes: SDL_Quit
+ * under a platform that still lives would unload the graphics driver's
+ * library beneath it, which crashes its next frame on Vulkan. Platforms
+ * are created and destroyed on the main thread, as SDL's video subsystem
+ * requires, so the count needs no lock.
+ */
+static uint32_t livePlatforms = 0;
+
+/* Starts SDL's video subsystem for a new platform, which then counts as live. */
+static bool startVideo(void) {
     /* The engine has its own main function, so SDL is told it may start. */
     SDL_SetMainReady();
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         platformPrintError("SDL_Init");
+        return false;
+    }
+    livePlatforms++;
+    return true;
+}
+
+/* Lets go of a platform's reference on SDL, and shuts SDL down after the last platform. */
+static void stopVideo(void) {
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    livePlatforms--;
+    if (livePlatforms == 0) {
+        SDL_Quit();
+    }
+}
+
+Platform* platformCreate(const char* title, int width, int height) {
+    if (!startVideo()) {
         return NULL;
     }
     Platform* platform = calloc(1, sizeof *platform);
     if (platform == NULL) {
-        SDL_Quit();
+        stopVideo();
         return NULL;
     }
     platform->dialog.lock = SDL_CreateMutex();
@@ -84,15 +112,18 @@ static bool createOffscreenTarget(Platform* platform, int width, int height) {
 }
 
 Platform* platformCreateOffscreen(int width, int height) {
-    SDL_SetMainReady();
+    if (width <= 0 || height <= 0) {
+        fprintf(stderr, "phantom: an offscreen image of %d by %d pixels cannot be drawn\n", width,
+                height);
+        return NULL;
+    }
     /* SDL chooses the GPU backend through the video subsystem, even when no window opens. */
-    if (width <= 0 || height <= 0 || !SDL_Init(SDL_INIT_VIDEO)) {
-        platformPrintError("SDL_Init");
+    if (!startVideo()) {
         return NULL;
     }
     Platform* platform = calloc(1, sizeof *platform);
     if (platform == NULL) {
-        SDL_Quit();
+        stopVideo();
         return NULL;
     }
     /* The offscreen image has a fixed format, so a frame reads back as rows of RGBA bytes. */
@@ -122,7 +153,7 @@ void platformDestroy(Platform* platform) {
     }
     SDL_DestroyMutex(platform->dialog.lock);
     free(platform);
-    SDL_Quit();
+    stopVideo();
 }
 
 #if defined(SDL_PLATFORM_APPLE)

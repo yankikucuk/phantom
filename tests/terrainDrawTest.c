@@ -276,21 +276,14 @@ int main(void) {
     TerrainSet set;
     CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), "highland", definitions, &set,
                                     error, sizeof error));
-    /*
-     * Only one platform may live at a time, because destroying one shuts
-     * SDL down under any other (on Vulkan the driver's library is unloaded).
-     * The first platform only finds out whether there is a graphics card.
-     */
+    /* The look is drawn on a platform of its own while this one lives on. */
     Platform* platform = platformCreateOffscreen(VIEW_WIDTH, VIEW_HEIGHT);
     if (platform == NULL) {
         puts("terrainDrawTest skipped: no graphics card");
         free(definitions);
         return SKIPPED;
     }
-    platformDestroy(platform);
     testLook(definitions);
-    platform = platformCreateOffscreen(VIEW_WIDTH, VIEW_HEIGHT);
-    CHECK(platform != NULL);
     measureLargeMap(platform, definitions, &set);
     platformDestroy(platform);
     free(definitions);

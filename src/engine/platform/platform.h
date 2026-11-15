@@ -145,7 +145,13 @@ Platform* platformCreate(const char* title, int width, int height);
  */
 Platform* platformCreateOffscreen(int width, int height);
 
-/* Releases everything that platformCreate or platformCreateOffscreen made. */
+/*
+ * Releases everything that platformCreate or platformCreateOffscreen made.
+ * Several platforms may live at once, such as a window and an offscreen
+ * platform that draws a thumbnail; SDL is shut down only when the last of
+ * them is destroyed. Platforms are created and destroyed on the main
+ * thread.
+ */
 void platformDestroy(Platform* platform);
 
 /*
