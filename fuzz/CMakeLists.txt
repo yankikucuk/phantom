@@ -8,7 +8,7 @@ target_link_libraries(phantomFuzzTargets PUBLIC phantomMatch phantomNet PRIVATE 
     phantomWarnings)
 
 if(PHANTOM_FUZZ)
-    foreach(target netMessage command replay saveFile worldState mapTerrain)
+    foreach(target netMessage netBeacon command replay saveFile worldState mapTerrain)
         string(SUBSTRING ${target} 0 1 first)
         string(TOUPPER ${first} first)
         string(SUBSTRING ${target} 1 -1 rest)

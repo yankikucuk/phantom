@@ -7,6 +7,7 @@ out of bounds:
 | Target | Reader |
 |---|---|
 | `netMessage` | The messages of multiplayer games, `netDecode` |
+| `netBeacon` | The beacons of games on the local network, `netBeaconDecode` |
 | `command` | One encoded command, `commandDecode` |
 | `replay` | Replay files, `replayReaderOpen` and the reading of every tick |
 | `saveFile` | The container of saved games, `saveFileRead` |
@@ -17,8 +18,10 @@ The Lua files of a game, its definitions, maps and scripts, are not
 fuzzed here: they run in the sandbox of `docs/decisions/luaScripting.md`,
 whose limits their own tests check.
 
-`fuzzTargets.c` holds the targets and makes their seeds from a short game
-of two computer opponents on the crossing. Two drivers run them:
+`fuzzTargets.c` holds the targets and makes their seeds: those of the
+replay, the saved game and the world's state from a short game of two
+computer opponents on the crossing, the others from messages, a beacon,
+a command and the crossing's cells written directly. Two drivers run them:
 
 - `tests/fuzzSmokeTest.c` runs every target over its seeds and 1500
   mutations of them on every build, so a reader that breaks fails the
@@ -35,7 +38,7 @@ mkdir -p corpus scratch && cp build/default/tests/fuzzCorpus/replay/* corpus/
 PHANTOM_FUZZ_SCRATCH=scratch build/fuzz/fuzz/fuzzReplay corpus -max_total_time=600
 ```
 
-The programs are `fuzzNetMessage`, `fuzzCommand`, `fuzzReplay`,
+The programs are `fuzzNetMessage`, `fuzzNetBeacon`, `fuzzCommand`, `fuzzReplay`,
 `fuzzSaveFile`, `fuzzWorldState` and `fuzzMapTerrain`. Readers that take
 a file get the bytes through a scratch file in `PHANTOM_FUZZ_SCRATCH`, so
 each running program needs a folder of its own. A minute of each found

@@ -24,7 +24,7 @@ typedef struct FuzzTargetInfo {
 } FuzzTargetInfo;
 
 enum {
-    FUZZ_TARGET_COUNT = 6,
+    FUZZ_TARGET_COUNT = 7,
 };
 
 /* The targets by name, in the order the smoke test runs them. */
@@ -45,8 +45,9 @@ FuzzTarget fuzzTargetNamed(const char* name);
 
 /*
  * Writes valid inputs of a target, the seeds that mutations start from:
- * calls the function for each, from a game played briefly on the map.
- * It returns false when the seeds cannot be made.
+ * calls the function for each. The seeds of replays, saved games and
+ * world states come from a game played briefly on the map. It returns
+ * false when the seeds cannot be made.
  */
 typedef void (*FuzzSeedSink)(const uint8_t* bytes, size_t size, void* context);
 bool fuzzTargetSeeds(const char* name, FuzzSeedSink sink, void* context);

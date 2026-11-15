@@ -1,8 +1,8 @@
 /*
  * Runs every fuzz target over its seeds and many mutations of them on
  * every build, so the readers of outside data meet broken input all the
- * time and not only in a fuzzing session. The seeds come from a short game
- * played on the crossing; the mutations flip, overwrite, insert, remove and
+ * time and not only in a fuzzing session. The seeds are the valid inputs
+ * of fuzzTargetSeeds; the mutations flip, overwrite, insert, remove and
  * cut bytes, chosen by a fixed seed so every run tries the same inputs. A
  * target must not crash; the sanitize build also catches reads and writes
  * out of bounds. The seeds are written to fuzzCorpus/<target> in the test

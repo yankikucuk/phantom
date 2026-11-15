@@ -2,6 +2,7 @@
 
 #include "engine/core/byteStream.h"
 #include "engine/save/saveFile.h"
+#include "network/netDiscovery.h"
 #include "network/netProtocol.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapLoader.h"
@@ -78,6 +79,18 @@ static void fuzzNetMessage(const uint8_t* bytes, size_t size) {
         ByteWriter writer = {0};
         netEncode(shared.message, &writer);
         byteWriterRelease(&writer);
+    }
+}
+
+/* Reads a datagram as a beacon of a game on the local network, which anyone there can send. */
+static void fuzzNetBeacon(const uint8_t* bytes, size_t size) {
+    NetBeaconInfo info;
+    if (netBeaconDecode(bytes, size, &info)) {
+        /* What was read must write again. */
+        uint8_t written[1024];
+        if (netBeaconEncode(&info, written, sizeof written) == 0) {
+            abort();
+        }
     }
 }
 
@@ -163,8 +176,9 @@ static void fuzzMapTerrain(const uint8_t* bytes, size_t size) {
 }
 
 const FuzzTargetInfo FUZZ_TARGETS[FUZZ_TARGET_COUNT] = {
-    {"netMessage", fuzzNetMessage}, {"command", fuzzCommand},       {"replay", fuzzReplay},
-    {"saveFile", fuzzSaveFile},     {"worldState", fuzzWorldState}, {"mapTerrain", fuzzMapTerrain},
+    {"netMessage", fuzzNetMessage}, {"netBeacon", fuzzNetBeacon}, {"command", fuzzCommand},
+    {"replay", fuzzReplay},         {"saveFile", fuzzSaveFile},   {"worldState", fuzzWorldState},
+    {"mapTerrain", fuzzMapTerrain},
 };
 
 FuzzTarget fuzzTargetNamed(const char* name) {
@@ -237,26 +251,35 @@ static Match* playSeedGame(const char* replayPath, const char* savePath) {
     return match;
 }
 
-/* Seeds of the network: a greeting, a lobby and a turn of the seed game's commands. */
-static void netSeeds(const Match* match, FuzzSeedSink sink, void* context) {
+/* Encodes the shared message and hands it over as a seed. */
+static void sinkMessage(FuzzSeedSink sink, void* context) {
+    ByteWriter writer = {0};
+    if (netEncode(shared.message, &writer)) {
+        sink(writer.bytes, writer.size, context);
+    }
+    byteWriterRelease(&writer);
+}
+
+/*
+ * Seeds of the network: a greeting, a lobby, a turn that carries a move
+ * command, a line of chat, the relay's clock and the input delay it sets.
+ * None needs a game to be played.
+ */
+static void netSeeds(FuzzSeedSink sink, void* context) {
     NetMessage* message = shared.message;
     memset(message, 0, sizeof *message);
     message->kind = NET_HELLO;
     message->version = NET_PROTOCOL_VERSION;
     snprintf(message->text, sizeof message->text, "Player");
-    ByteWriter writer = {0};
-    netEncode(message, &writer);
-    sink(writer.bytes, writer.size, context);
-    byteWriterRelease(&writer);
+    snprintf(message->engineVersion, sizeof message->engineVersion, "%s", netEngineVersion());
+    sinkMessage(sink, context);
     memset(message, 0, sizeof *message);
     message->kind = NET_LOBBY;
     snprintf(message->lobby.mapName, sizeof message->lobby.mapName, "%s", FUZZ_MAP);
     message->lobby.slotCount = 2;
     message->lobby.slots[0] = (NetSlot){.kind = NET_SLOT_HUMAN, .name = "Host", .ready = true};
     message->lobby.slots[1] = (NetSlot){.kind = NET_SLOT_COMPUTER, .script = "standard"};
-    netEncode(message, &writer);
-    sink(writer.bytes, writer.size, context);
-    byteWriterRelease(&writer);
+    sinkMessage(sink, context);
     memset(message, 0, sizeof *message);
     message->kind = NET_TURN;
     message->commands.turn = 4;
@@ -266,10 +289,32 @@ static void netSeeds(const Match* match, FuzzSeedSink sink, void* context) {
     NetCommand* carried = &message->commands.commands[0];
     carried->sequence = 1;
     carried->size = (uint16_t)commandEncode(&move, carried->bytes);
-    (void)match;
-    netEncode(message, &writer);
-    sink(writer.bytes, writer.size, context);
-    byteWriterRelease(&writer);
+    sinkMessage(sink, context);
+    memset(message, 0, sizeof *message);
+    message->kind = NET_CHAT;
+    message->slot = 1;
+    snprintf(message->text, sizeof message->text, "Well played");
+    sinkMessage(sink, context);
+    memset(message, 0, sizeof *message);
+    message->kind = NET_PING;
+    message->number = 123456;
+    sinkMessage(sink, context);
+    memset(message, 0, sizeof *message);
+    message->kind = NET_INPUT_DELAY_SET;
+    message->number = NET_INPUT_DELAY + 1;
+    sinkMessage(sink, context);
+}
+
+/* Seeds of the local network: the beacon of a game that waits in its lobby. */
+static void beaconSeeds(FuzzSeedSink sink, void* context) {
+    NetLobby lobby = {.mapName = "crossing", .slotCount = 2};
+    lobby.slots[0] = (NetSlot){.kind = NET_SLOT_HUMAN, .name = "Host"};
+    NetBeaconInfo info = netBeaconOfLobby(&lobby, "Phantom", 40123);
+    uint8_t bytes[1024];
+    size_t size = netBeaconEncode(&info, bytes, sizeof bytes);
+    if (size > 0) {
+        sink(bytes, size, context);
+    }
 }
 
 static void commandSeeds(FuzzSeedSink sink, void* context) {
@@ -315,6 +360,14 @@ bool fuzzTargetSeeds(const char* name, FuzzSeedSink sink, void* context) {
     if (strcmp(name, "mapTerrain") == 0) {
         return terrainSeeds(sink, context);
     }
+    if (strcmp(name, "netMessage") == 0) {
+        netSeeds(sink, context);
+        return true;
+    }
+    if (strcmp(name, "netBeacon") == 0) {
+        beaconSeeds(sink, context);
+        return true;
+    }
     char replayPath[PATH_CAPACITY];
     char savePath[PATH_CAPACITY];
     snprintf(replayPath, sizeof replayPath, "%s.seed.phr", shared.scratchFile);
@@ -324,9 +377,7 @@ bool fuzzTargetSeeds(const char* name, FuzzSeedSink sink, void* context) {
         return false;
     }
     bool made = true;
-    if (strcmp(name, "netMessage") == 0) {
-        netSeeds(match, sink, context);
-    } else if (strcmp(name, "worldState") == 0) {
+    if (strcmp(name, "worldState") == 0) {
         worldSeeds(match, sink, context);
     }
     matchEnd(match);
