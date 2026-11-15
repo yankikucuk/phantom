@@ -89,6 +89,13 @@ bool netServerRequestSave(NetServer* server);
  */
 void netServerSetPatience(NetServer* server, uint32_t milliseconds);
 
+/*
+ * Tells the relay how long a turn of the game lasts, which it measures the
+ * players' input delays against: a hundred milliseconds at first, three
+ * ticks at thirty ticks a second.
+ */
+void netServerSetTurnLength(NetServer* server, uint32_t milliseconds);
+
 /* Returns how many players are connected and hold a slot. */
 uint32_t netServerPlayerCount(const NetServer* server);
 

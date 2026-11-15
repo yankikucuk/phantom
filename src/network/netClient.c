@@ -135,6 +135,20 @@ static void answer(NetClient* client, const uint8_t* bytes, size_t size) {
             client->desyncTurn = message->turn;
         }
         break;
+    case NET_INPUT_DELAY_SET:
+        netLockstepSetDelay(&client->lockstep, (uint32_t)message->number);
+        break;
+    case NET_PING:
+        /* The relay's clock goes straight back, so it measures the way there and back. */
+        sendMessage(client, message);
+        break;
+    case NET_CHAT: {
+        NetChatLine* line = &client->chat[client->chatCount % NET_CLIENT_CHAT_LINES];
+        line->slot = message->slot;
+        snprintf(line->text, sizeof line->text, "%s", message->text);
+        client->chatCount++;
+        break;
+    }
     case NET_PLAYER_REPLACED:
         if (client->replacementCount < NET_CLIENT_MAX_REPLACEMENTS) {
             client->replacements[client->replacementCount++] =
@@ -182,10 +196,21 @@ void netClientChooseSlot(NetClient* client, uint8_t slot) {
 
 void netClientSendCommands(NetClient* client, uint32_t tick) {
     NetMessage* message = client->message;
-    if (netLockstepTakeOutgoing(&client->lockstep, tick, &message->commands)) {
-        message->kind = NET_TURN_COMMANDS;
-        sendMessage(client, message);
+    uint32_t firstEmpty = 0;
+    uint32_t lastEmpty = 0;
+    if (!netLockstepTakeOutgoing(&client->lockstep, tick, &message->commands, &firstEmpty,
+                                 &lastEmpty)) {
+        return;
     }
+    /* The turns that a grown delay skipped go out first, empty, then the turn with the commands. */
+    NetTurn commands = message->commands;
+    for (uint32_t turn = firstEmpty; turn <= lastEmpty && firstEmpty <= lastEmpty; turn++) {
+        netClientSendEmptyTurn(client, turn);
+    }
+    memset(message, 0, sizeof *message);
+    message->kind = NET_TURN_COMMANDS;
+    message->commands = commands;
+    sendMessage(client, message);
 }
 
 void netClientSendState(NetClient* client, uint32_t turn, const uint8_t* bytes, uint32_t size) {
@@ -211,6 +236,23 @@ void netClientSendCaughtUp(NetClient* client, uint32_t turn) {
     client->message->turn = turn;
     sendMessage(client, client->message);
     client->caughtUpSent = true;
+}
+
+void netClientSendChat(NetClient* client, const char* text) {
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+    memset(client->message, 0, sizeof *client->message);
+    client->message->kind = NET_CHAT;
+    snprintf(client->message->text, sizeof client->message->text, "%s", text);
+    sendMessage(client, client->message);
+}
+
+const NetChatLine* netClientChatLine(const NetClient* client, uint32_t number) {
+    if (number >= client->chatCount || client->chatCount - number > NET_CLIENT_CHAT_LINES) {
+        return NULL;
+    }
+    return &client->chat[number % NET_CLIENT_CHAT_LINES];
 }
 
 void netClientSendHash(NetClient* client, uint32_t turn, uint64_t hash) {

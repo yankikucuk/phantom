@@ -33,6 +33,14 @@ typedef struct ServerSlot {
     bool replaced;
     /* In a resumed game, the name of the player who held the slot when it was saved. */
     char reservedName[NET_NAME_CAPACITY];
+    /*
+     * The input delay the player was last told, and for how many checks in
+     * a row a shorter one would have done, which lowers it only when steady.
+     */
+    uint32_t inputDelay;
+    uint32_t shorterChecks;
+    /* The time a message to the player and its answer take, smoothed, or zero before the first. */
+    uint32_t roundTrip;
 } ServerSlot;
 
 /* How far a player who joins a running game has come. */
@@ -55,6 +63,9 @@ struct NetServer {
     ServerSlot slots[NET_MAX_SLOTS];
     uint32_t patience;
     uint32_t desyncCount;
+    /* How long a turn of the game lasts, and when the players' delays were last checked. */
+    uint32_t turnMilliseconds;
+    uint32_t delayCheckedAt;
     uint64_t definitionsHash;
     /* A resumed game's saved state, which goes to every player at the start, and its turn. */
     uint8_t* resumeState;
@@ -85,6 +96,18 @@ void serverRefuse(NetServer* server, uint32_t peer, const char* reason);
 
 /* Lets a player into a running game, as netServerGame.c decides. */
 void serverWelcomeToGame(NetServer* server, uint32_t peer, const NetMessage* hello);
+
+/* Hands a player's line of chat to every player, with the slot of the one who wrote it. */
+void serverForwardChat(NetServer* server, uint8_t slot, const NetMessage* chat);
+
+/*
+ * Once a second, pings every player and tells them how many turns ahead
+ * to send, as the round trips measured so far need.
+ */
+void serverCheckDelays(NetServer* server);
+
+/* Takes a player's answer to a ping into the slot's round trip. */
+void serverTakePing(NetServer* server, uint8_t slot, uint32_t sentAt);
 
 /* Answers a message of a playing machine. */
 void serverAnswerInGame(NetServer* server, uint32_t peer, uint8_t slot, const NetMessage* message);

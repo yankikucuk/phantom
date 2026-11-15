@@ -11,8 +11,9 @@
  * describes. The game runs in lockstep: every machine simulates the same
  * world from the same commands, so only commands travel. Ticks are grouped
  * into turns of NET_TURN_TICKS; a player's commands of one turn take
- * effect NET_INPUT_DELAY turns later, which hides the time they take to
- * reach everyone. One player hosts the relay, which collects the commands
+ * effect a few turns later, which hides the time they take to reach
+ * everyone: NET_INPUT_DELAY turns at first, and then as many as the relay
+ * finds the player's connection needs. One player hosts the relay, which collects the commands
  * of every player for a turn and sends the whole turn to everyone, and
  * compares the state hashes that every machine reports.
  *
@@ -20,7 +21,7 @@
  */
 
 enum {
-    NET_PROTOCOL_VERSION = 5,
+    NET_PROTOCOL_VERSION = 6,
     /* A saved state that travels in a message is at most this large, as ENet allows. */
     NET_MAX_PAYLOAD = 32 * 1024 * 1024 - 4096,
     NET_VERSION_CAPACITY = 64,
@@ -30,8 +31,11 @@ enum {
     NET_REASON_CAPACITY = 128,
     /* A turn is this many ticks, a tenth of a second at thirty ticks a second. */
     NET_TURN_TICKS = 3,
-    /* Commands given during one turn take effect this many turns later. */
+    /* Commands given during one turn take effect this many turns later at the start of a game. */
     NET_INPUT_DELAY = 2,
+    /* The relay keeps a player's delay within these turns, whatever the connection. */
+    NET_MIN_INPUT_DELAY = 1,
+    NET_MAX_INPUT_DELAY = 8,
     /* A turn carries at most this many commands of all players together. */
     NET_MAX_TURN_COMMANDS = 128,
     /* A command's bytes, as the game encodes it, are at most this many. */
@@ -90,6 +94,21 @@ typedef enum NetMessageKind {
      * with a welcome to the new slot.
      */
     NET_CHOOSE_SLOT,
+    /*
+     * The relay tells a player how many turns ahead to send their commands
+     * from now on, which it measures from the time their messages take.
+     */
+    NET_INPUT_DELAY_SET,
+    /*
+     * A line of chat: a player sends its text, and the relay hands it to
+     * every player with the slot of the player who wrote it.
+     */
+    NET_CHAT,
+    /*
+     * The relay's clock in milliseconds, which a player sends straight
+     * back, so the relay measures the time a message and its answer take.
+     */
+    NET_PING,
 } NetMessageKind;
 
 typedef enum NetSlotKind {

@@ -4,7 +4,7 @@
 #include <string.h>
 
 bool netLockstepCreate(NetLockstep* lockstep) {
-    *lockstep = (NetLockstep){.nextSendTurn = NET_INPUT_DELAY};
+    *lockstep = (NetLockstep){.nextSendTurn = NET_INPUT_DELAY, .inputDelay = NET_INPUT_DELAY};
     lockstep->turns = calloc(NET_LOCKSTEP_WINDOW, sizeof(NetTurn));
     return lockstep->turns != NULL;
 }
@@ -22,15 +22,16 @@ void netLockstepStartAt(NetLockstep* lockstep, uint32_t turn, bool joined) {
     lockstep->firstTurn = joined ? turn - NET_INPUT_DELAY : turn;
     /* A joined player sends nothing until the relay hands the slot over. */
     lockstep->nextSendTurn = joined ? UINT32_MAX : turn + NET_INPUT_DELAY;
+    lockstep->inputDelay = NET_INPUT_DELAY;
     lockstep->running = false;
     memset(lockstep->arrived, 0, sizeof lockstep->arrived);
 }
 
 void netLockstepTakeOver(NetLockstep* lockstep, uint32_t fromTurn, uint32_t nextTick,
                          uint32_t* firstEmpty, uint32_t* lastEmpty) {
-    /* A tick that starts a turn sends for the turn NET_INPUT_DELAY ahead in the usual way. */
+    /* A tick that starts a turn sends for the turn the input delay ahead in the usual way. */
     bool startsTurn = nextTick >= 1 && (nextTick - 1) % NET_TURN_TICKS == 0;
-    uint32_t usual = netTurnOf(nextTick) + NET_INPUT_DELAY + (startsTurn ? 0 : 1);
+    uint32_t usual = netTurnOf(nextTick) + lockstep->inputDelay + (startsTurn ? 0 : 1);
     *firstEmpty = fromTurn;
     *lastEmpty = usual > fromTurn ? usual - 1 : fromTurn - 1;
     lockstep->nextSendTurn = usual > fromTurn ? usual : fromTurn;
@@ -46,11 +47,24 @@ bool netLockstepQueue(NetLockstep* lockstep, const NetCommand* command) {
     return true;
 }
 
-bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outgoing) {
-    uint32_t turn = netTurnOf(tick) + NET_INPUT_DELAY;
+void netLockstepSetDelay(NetLockstep* lockstep, uint32_t turns) {
+    if (turns < NET_MIN_INPUT_DELAY) {
+        turns = NET_MIN_INPUT_DELAY;
+    }
+    lockstep->inputDelay = turns > NET_MAX_INPUT_DELAY ? NET_MAX_INPUT_DELAY : turns;
+}
+
+bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outgoing,
+                             uint32_t* firstEmpty, uint32_t* lastEmpty) {
+    uint32_t turn = netTurnOf(tick) + lockstep->inputDelay;
+    *firstEmpty = 1;
+    *lastEmpty = 0;
     if (!startsTurn(tick) || turn < lockstep->nextSendTurn) {
         return false;
     }
+    /* A grown delay skips turns, which go out empty so the relay need not wait for them. */
+    *firstEmpty = lockstep->nextSendTurn;
+    *lastEmpty = turn - 1;
     outgoing->turn = turn;
     outgoing->count = 0;
     /* Every command waiting in the outbox is due, in the order it was given. */

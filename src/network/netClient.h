@@ -27,7 +27,15 @@ typedef enum NetClientState {
 enum {
     /* At most this many players can be replaced by computer opponents during a game. */
     NET_CLIENT_MAX_REPLACEMENTS = NET_MAX_SLOTS,
+    /* The client keeps the last this many lines of chat. */
+    NET_CLIENT_CHAT_LINES = 16,
 };
+
+/* A line of chat as the relay handed it out, with the slot of the player who wrote it. */
+typedef struct NetChatLine {
+    uint8_t slot;
+    char text[NET_REASON_CAPACITY];
+} NetChatLine;
 
 /* A slot whose player left, which a computer opponent plays from the turn on. */
 typedef struct NetReplacement {
@@ -82,6 +90,13 @@ typedef struct NetClient {
     bool waiting;
     uint8_t waitingSlot;
     uint32_t waitingSeconds;
+    /*
+     * The last lines of chat, the newest at the number chatCount - 1 modulo
+     * NET_CLIENT_CHAT_LINES; chatCount counts every line ever received, so
+     * the program sees which lines are new.
+     */
+    uint32_t chatCount;
+    NetChatLine chat[NET_CLIENT_CHAT_LINES];
     /* The message being read or written, kept here because a turn is large. */
     NetMessage* message;
 } NetClient;
@@ -129,3 +144,12 @@ void netClientSendEmptyTurn(NetClient* client, uint32_t turn);
 
 /* Tells the relay that the joined player has caught up with the turn. */
 void netClientSendCaughtUp(NetClient* client, uint32_t turn);
+
+/*
+ * Sends a line of chat, which the relay hands to every player, this one
+ * too; a line longer than a message holds is cut. Empty lines are not sent.
+ */
+void netClientSendChat(NetClient* client, const char* text);
+
+/* Returns the chat line of the number, counted from 0 as chatCount counts, or NULL when gone. */
+const NetChatLine* netClientChatLine(const NetClient* client, uint32_t number);

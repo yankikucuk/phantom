@@ -85,6 +85,10 @@ void serverWelcomeToGame(NetServer* server, uint32_t peer, const NetMessage* hel
     server->joinPeer = peer;
     server->joinSlot = (uint8_t)slot;
     server->joinTurn = server->relay.nextTurn;
+    /* The joiner starts at the first delay, as every new machine does. */
+    server->slots[slot].inputDelay = 0;
+    server->slots[slot].shorterChecks = 0;
+    server->slots[slot].roundTrip = 0;
     server->sourcePeer = source;
     snprintf(server->lobby.slots[slot].name, sizeof server->lobby.slots[slot].name, "%s",
              hello->text);
@@ -237,4 +241,89 @@ bool netServerRequestSave(NetServer* server) {
 
 void netServerSetPatience(NetServer* server, uint32_t milliseconds) {
     server->patience = milliseconds;
+}
+
+void netServerSetTurnLength(NetServer* server, uint32_t milliseconds) {
+    server->turnMilliseconds = milliseconds > 0 ? milliseconds : 1;
+}
+
+void serverForwardChat(NetServer* server, uint8_t slot, const NetMessage* chat) {
+    NetMessage line = {.kind = NET_CHAT, .slot = slot};
+    snprintf(line.text, sizeof line.text, "%s", chat->text);
+    if (line.text[0] == '\0') {
+        return;
+    }
+    *server->message = line;
+    serverSendToPlayers(server, server->message);
+}
+
+/* The delays are checked this often, and a shorter delay waits for this many checks in a row. */
+static const uint32_t DELAY_CHECK_MILLISECONDS = 1000;
+enum {
+    STEADY_CHECKS = 5,
+};
+/* The round trip is padded by this much, for the time the relay and the machines take. */
+static const uint32_t DELAY_MARGIN_MILLISECONDS = 20;
+
+/*
+ * Returns the turns of delay that a round trip needs: the commands must
+ * reach the relay and the whole turn come back before the turn is due, so
+ * the round trip with a margin, in whole turns, and one turn to spare.
+ */
+static uint32_t delayFor(const NetServer* server, uint32_t roundTrip) {
+    uint32_t turns = (roundTrip + DELAY_MARGIN_MILLISECONDS + server->turnMilliseconds - 1) /
+                         server->turnMilliseconds +
+                     1;
+    if (turns < NET_MIN_INPUT_DELAY) {
+        turns = NET_MIN_INPUT_DELAY;
+    }
+    return turns > NET_MAX_INPUT_DELAY ? NET_MAX_INPUT_DELAY : turns;
+}
+
+void serverTakePing(NetServer* server, uint8_t slot, uint32_t sentAt) {
+    ServerSlot* place = &server->slots[slot];
+    uint32_t sample = netTransportTime() - sentAt;
+    /* A quarter of each new measurement joins the old, which rides out a single slow answer. */
+    place->roundTrip = place->roundTrip == 0 ? sample : (3 * place->roundTrip + sample) / 4;
+}
+
+/* Raises a player's delay at once when the connection needs more, and lowers it when it is steady.
+ */
+static void checkDelayOf(NetServer* server, uint32_t peer, uint8_t slot) {
+    ServerSlot* place = &server->slots[slot];
+    *server->message = (NetMessage){.kind = NET_PING, .number = netTransportTime()};
+    serverSend(server, peer, server->message);
+    if (place->roundTrip == 0) {
+        return;
+    }
+    uint32_t wanted = delayFor(server, place->roundTrip);
+    uint32_t current = place->inputDelay != 0 ? place->inputDelay : NET_INPUT_DELAY;
+    if (wanted < current) {
+        place->shorterChecks++;
+        if (place->shorterChecks < STEADY_CHECKS) {
+            return;
+        }
+    }
+    place->shorterChecks = 0;
+    if (wanted == current) {
+        place->inputDelay = current;
+        return;
+    }
+    place->inputDelay = wanted;
+    *server->message = (NetMessage){.kind = NET_INPUT_DELAY_SET, .number = wanted};
+    serverSend(server, peer, server->message);
+}
+
+void serverCheckDelays(NetServer* server) {
+    uint32_t now = netTransportTime();
+    if (now - server->delayCheckedAt < DELAY_CHECK_MILLISECONDS) {
+        return;
+    }
+    server->delayCheckedAt = now;
+    for (uint32_t peer = 0; peer < SERVER_PEER_CAPACITY; peer++) {
+        uint8_t slot = server->slotOfPeer[peer];
+        if (slot != SERVER_NO_SLOT && !server->slots[slot].absent) {
+            checkDelayOf(server, peer, slot);
+        }
+    }
 }

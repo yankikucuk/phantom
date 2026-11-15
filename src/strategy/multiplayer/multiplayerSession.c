@@ -58,6 +58,8 @@ bool multiplayerHost(MultiplayerSession* session, const char* gameFolder,
         multiplayerClose(session);
         return false;
     }
+    netServerSetTurnLength(session->server,
+                           NET_TURN_TICKS * 1000 / session->definitions->ticksPerSecond);
     if (!netClientCreate(&session->client, "127.0.0.1", port, playerName, definitions)) {
         snprintf(error, errorCapacity, "the host cannot join its own game");
         multiplayerClose(session);

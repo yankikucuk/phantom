@@ -114,10 +114,17 @@ static void testMessages(void) {
     free(turn);
 }
 
+/* Takes the outgoing turn of the tick, leaving out the empty turns that a grown delay skips. */
+static bool takeOutgoing(NetLockstep* client, uint32_t tick, NetTurn* outgoing) {
+    uint32_t firstEmpty = 0;
+    uint32_t lastEmpty = 0;
+    return netLockstepTakeOutgoing(client, tick, outgoing, &firstEmpty, &lastEmpty);
+}
+
 /* Moves one turn's commands from a client through the relay, as the network would. */
 static void sendTurn(NetLockstep* client, NetRelay* relay, uint8_t slot, uint32_t tick) {
     static NetTurn outgoing;
-    if (netLockstepTakeOutgoing(client, tick, &outgoing)) {
+    if (takeOutgoing(client, tick, &outgoing)) {
         CHECK(netRelayAccept(relay, slot, &outgoing));
     }
 }
@@ -148,8 +155,7 @@ static void testLockstep(void) {
     again.turn = NET_INPUT_DELAY;
     CHECK(!netRelayAccept(&relay, 0, &again));
     sendTurn(&second, &relay, 1, 1);
-    CHECK(!netLockstepTakeOutgoing(&second, 1, &again) &&
-          !netLockstepTakeOutgoing(&second, 2, &again));
+    CHECK(!takeOutgoing(&second, 1, &again) && !takeOutgoing(&second, 2, &again));
     CHECK(netRelayTakeTurn(&relay, &handedOut));
     CHECK(handedOut.turn == NET_INPUT_DELAY && handedOut.count == 1);
     CHECK(handedOut.commands[0].player == 0 && handedOut.commands[0].bytes[0] == 42);
@@ -200,7 +206,7 @@ static void testPayloadAndResuming(void) {
           netLockstepMayRun(&resumed, netFirstTickOf(40 + NET_INPUT_DELAY) - 1));
     CHECK(!netLockstepMayRun(&resumed, netFirstTickOf(40 + NET_INPUT_DELAY)));
     static NetTurn outgoing;
-    CHECK(netLockstepTakeOutgoing(&resumed, netFirstTickOf(40), &outgoing) &&
+    CHECK(takeOutgoing(&resumed, netFirstTickOf(40), &outgoing) &&
           outgoing.turn == 40 + NET_INPUT_DELAY);
     netLockstepDestroy(&resumed);
 
@@ -209,13 +215,13 @@ static void testPayloadAndResuming(void) {
     CHECK(netLockstepCreate(&joined));
     netLockstepStartAt(&joined, 50, true);
     CHECK(!netLockstepMayRun(&joined, netFirstTickOf(50)));
-    CHECK(!netLockstepTakeOutgoing(&joined, netFirstTickOf(50), &outgoing));
+    CHECK(!takeOutgoing(&joined, netFirstTickOf(50), &outgoing));
     /* Handed over from turn 60 while the next tick is the middle of turn 57. */
     uint32_t first = 0;
     uint32_t last = 0;
     netLockstepTakeOver(&joined, 60, netFirstTickOf(57) + 1, &first, &last);
     CHECK(first == 60 && last == 57 + NET_INPUT_DELAY);
-    CHECK(netLockstepTakeOutgoing(&joined, netFirstTickOf(58), &outgoing) &&
+    CHECK(takeOutgoing(&joined, netFirstTickOf(58), &outgoing) &&
           outgoing.turn == 58 + NET_INPUT_DELAY);
     netLockstepDestroy(&joined);
 
@@ -239,9 +245,44 @@ static void testPayloadAndResuming(void) {
     netRelayDestroy(&relay);
 }
 
+/*
+ * A grown delay sends the turns it skips empty, and a shrunk one holds the
+ * outbox until the turns already sent have passed, so every turn goes out
+ * exactly once and no command is lost.
+ */
+static void testChangingDelay(void) {
+    NetLockstep client;
+    CHECK(netLockstepCreate(&client));
+    static NetTurn outgoing;
+    uint32_t firstEmpty = 0;
+    uint32_t lastEmpty = 0;
+    CHECK(netLockstepTakeOutgoing(&client, netFirstTickOf(0), &outgoing, &firstEmpty, &lastEmpty));
+    CHECK(outgoing.turn == NET_INPUT_DELAY && firstEmpty > lastEmpty);
+    netLockstepSetDelay(&client, 5);
+    CHECK(netLockstepTakeOutgoing(&client, netFirstTickOf(1), &outgoing, &firstEmpty, &lastEmpty));
+    CHECK(outgoing.turn == 6 && firstEmpty == 3 && lastEmpty == 5);
+    netLockstepSetDelay(&client, 2);
+    NetCommand command = {.size = 1, .bytes = {7}};
+    CHECK(netLockstepQueue(&client, &command));
+    for (uint32_t turn = 2; turn <= 4; turn++) {
+        CHECK(!netLockstepTakeOutgoing(&client, netFirstTickOf(turn), &outgoing, &firstEmpty,
+                                       &lastEmpty));
+    }
+    CHECK(netLockstepTakeOutgoing(&client, netFirstTickOf(5), &outgoing, &firstEmpty, &lastEmpty));
+    CHECK(outgoing.turn == 7 && firstEmpty > lastEmpty);
+    CHECK(outgoing.count == 1 && outgoing.commands[0].bytes[0] == 7);
+    /* The delay stays within its limits. */
+    netLockstepSetDelay(&client, 50);
+    CHECK(client.inputDelay == NET_MAX_INPUT_DELAY);
+    netLockstepSetDelay(&client, 0);
+    CHECK(client.inputDelay == NET_MIN_INPUT_DELAY);
+    netLockstepDestroy(&client);
+}
+
 int main(void) {
     testMessages();
     testLockstep();
     testPayloadAndResuming();
+    testChangingDelay();
     return EXIT_SUCCESS;
 }

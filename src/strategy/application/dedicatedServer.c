@@ -16,7 +16,7 @@ enum {
 
 /* Reads the hash of the game's definitions, with its code, and the map's hash and slots. */
 static bool readHashes(const DedicatedServerSettings* settings, uint64_t* definitions,
-                       uint64_t* map, uint32_t* slots) {
+                       uint64_t* map, uint32_t* slots, uint32_t* turnMilliseconds) {
     char error[ERROR_CAPACITY];
     GameDefinitions* loaded = malloc(sizeof *loaded);
     GameMap* gameMap = malloc(sizeof *gameMap);
@@ -29,6 +29,7 @@ static bool readHashes(const DedicatedServerSettings* settings, uint64_t* defini
         *definitions = definitionsHash(loaded);
         *map = mapHash(gameMap);
         *slots = gameMap->playerCount;
+        *turnMilliseconds = NET_TURN_TICKS * 1000 / loaded->ticksPerSecond;
         mapRelease(gameMap);
     } else {
         fprintf(stderr, "phantom: %s\n",
@@ -80,7 +81,8 @@ bool dedicatedServerRun(const DedicatedServerSettings* settings) {
     uint64_t definitions = 0;
     uint64_t map = 0;
     uint32_t slots = 0;
-    if (!readHashes(settings, &definitions, &map, &slots)) {
+    uint32_t turnMilliseconds = 0;
+    if (!readHashes(settings, &definitions, &map, &slots, &turnMilliseconds)) {
         return false;
     }
     char error[ERROR_CAPACITY];
@@ -91,6 +93,7 @@ bool dedicatedServerRun(const DedicatedServerSettings* settings) {
         return false;
     }
     netServerSetFogOfWar(server, settings->fogOfWar);
+    netServerSetTurnLength(server, turnMilliseconds);
     bool seated = seatOpponents(server, settings);
     if (seated) {
         printf("server: waiting on port %u for players of %s\n", settings->port, settings->mapName);

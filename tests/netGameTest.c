@@ -10,7 +10,9 @@
  * become ready. Both machines must reach the same state at the same tick, and the relay
  * must find no disagreement. A change made to one machine's world must be
  * caught as a disagreement. When the second player leaves, the first must
- * play on, with a computer opponent taking over the empty slot.
+ * play on, with a computer opponent taking over the empty slot. When the
+ * network slows down, the relay must give the players a longer input
+ * delay, and the game must stay in step; a line of chat must reach both.
  */
 
 #include "check.h"
@@ -29,8 +31,11 @@ enum {
     /* The loop gives up after this many rounds, a guard against a game that stalls. */
     ROUND_LIMIT = 4000000,
     AGREEING_TICKS = 600,
-    TAMPERED_TICKS = 750,
-    LAST_TICKS = 1050,
+    SLOW_TICKS = 750,
+    TAMPERED_TICKS = 900,
+    LAST_TICKS = 1200,
+    /* A game that reaches no tick in this long has stalled. */
+    STALL_MILLISECONDS = 60000,
 };
 
 /* One player's machine: its connection, its match and the autopilot that plays for it. */
@@ -95,9 +100,14 @@ static void think(Machine* machine) {
     }
 }
 
-/* Runs the network and the machines until every playing machine has reached the tick. */
+/*
+ * Runs the network and the machines until every playing machine has
+ * reached the tick, or gives up after a minute, as a slow network needs
+ * real time rather than rounds.
+ */
 static void playUntil(uint32_t lastTick) {
-    for (uint32_t round = 0; round < ROUND_LIMIT; round++) {
+    uint32_t started = netTransportTime();
+    while (netTransportTime() - started < STALL_MILLISECONDS) {
         netServerUpdate(server);
         bool done = true;
         for (uint32_t number = 0; number < PLAYERS; number++) {
@@ -240,6 +250,34 @@ int main(void) {
     worldPublish(&machines[0].match->world, &snapshot);
     CHECK(snapshot.entityCount > machines[0].match->map.unitCount);
     CHECK(netServerDesyncCount(server) == 0 && !machines[0].client.desynced);
+
+    /*
+     * The network slows to a quarter of a second each way, so the relay
+     * asks for a longer delay, and the machines still agree.
+     */
+    for (uint32_t number = 0; number < PLAYERS; number++) {
+        netTransportSimulate(machines[number].client.transport, 0.0F, 250, 2000 + number);
+    }
+    playUntil(SLOW_TICKS);
+    CHECK(machines[0].client.lockstep.inputDelay > NET_INPUT_DELAY);
+    CHECK(worldHash(&machines[0].match->world) == worldHash(&machines[1].match->world));
+    CHECK(netServerDesyncCount(server) == 0);
+    for (uint32_t number = 0; number < PLAYERS; number++) {
+        netTransportSimulate(machines[number].client.transport, 0.1F, 15, 3000 + number);
+    }
+
+    /* A line of chat from the guest reaches both players with the guest's slot. */
+    netClientSendChat(&machines[1].client, "good luck");
+    for (uint32_t round = 0; round < ROUND_LIMIT && (machines[0].client.chatCount == 0 ||
+                                                     machines[1].client.chatCount == 0);
+         round++) {
+        netServerUpdate(server);
+        netClientUpdate(&machines[0].client);
+        netClientUpdate(&machines[1].client);
+    }
+    const NetChatLine* line = netClientChatLine(&machines[0].client, 0);
+    CHECK(line != NULL && line->slot == machines[1].client.slot);
+    CHECK(strcmp(line->text, "good luck") == 0 && machines[1].client.chatCount == 1);
 
     /* One machine's world drifts: a unit of the second player loses health. */
     World* drifting = &machines[1].match->world;

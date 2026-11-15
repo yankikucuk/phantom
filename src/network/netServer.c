@@ -33,6 +33,7 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash,
     server->lobby.fogOfWar = true;
     server->definitionsHash = definitionsHash;
     server->patience = SERVER_DEFAULT_PATIENCE;
+    server->turnMilliseconds = 100;
     return server;
 }
 
@@ -171,6 +172,18 @@ static void answer(NetServer* server, uint32_t peer, const uint8_t* bytes, size_
     if (slot == SERVER_NO_SLOT && !joining) {
         return;
     }
+    if (message->kind == NET_PING) {
+        if (slot != SERVER_NO_SLOT) {
+            serverTakePing(server, slot, (uint32_t)message->number);
+        }
+        return;
+    }
+    if (message->kind == NET_CHAT) {
+        if (slot != SERVER_NO_SLOT) {
+            serverForwardChat(server, slot, message);
+        }
+        return;
+    }
     if (server->started) {
         serverAnswerInGame(server, peer, slot, message);
     } else if (message->kind == NET_READY && slot != SERVER_NO_SLOT) {
@@ -208,6 +221,7 @@ void netServerUpdate(NetServer* server) {
     }
     if (server->started) {
         serverCheckPatience(server);
+        serverCheckDelays(server);
     }
     netTransportFlush(server->transport);
 }

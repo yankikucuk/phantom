@@ -380,3 +380,25 @@ lighting layers and the colour layers alike can be compressed. A test
 copies the test game, compresses it, removes the colour and mask PNG
 pages, draws the crossing from the BC7 pages alone and compares the
 picture with the one drawn from PNG pages.
+
+## E. Multiplayer
+
+### E3. The input delay follows the connection
+
+The network's part (`src/network`). Commands of one turn used to take
+effect a fixed two turns later. Now the relay pings every player once a
+second, at the level of messages, so it measures what the players' turns
+really wait for, and keeps a smoothed round trip per slot. A player's
+delay is the round trip with twenty milliseconds of margin in whole
+turns, plus one, from one to eight turns: it rises at once when the
+connection needs more and falls only after five checks in a row agree
+(`NET_INPUT_DELAY_SET`). The relay measures against the game's turn
+length, which the host and the dedicated server tell it.
+
+The lockstep sends every turn exactly once whatever the delay does. Each
+turn it aims at the turn the delay ahead: when the delay has grown, the
+turns in between go out empty first; when it has shrunk, the target lies
+among turns already sent, so the outbox waits until the target passes
+them. Delays may differ between players, and since only the relay's whole
+turns reach the simulation, the game stays deterministic. The protocol is
+at version 6.

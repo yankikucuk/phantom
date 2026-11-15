@@ -171,6 +171,16 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
         byteWriteNumber(writer, message->slot, 1);
         byteWriteNumber(writer, message->turn, 4);
         break;
+    case NET_INPUT_DELAY_SET:
+        byteWriteNumber(writer, message->number, 1);
+        break;
+    case NET_PING:
+        byteWriteNumber(writer, message->number, 4);
+        break;
+    case NET_CHAT:
+        byteWriteNumber(writer, message->slot, 1);
+        byteWriteText(writer, message->text);
+        break;
     default:
         writer->failed = true;
         break;
@@ -240,6 +250,16 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
     case NET_PLAYER_REPLACED:
         message->slot = (uint8_t)byteReadNumber(reader, 1);
         message->turn = (uint32_t)byteReadNumber(reader, 4);
+        return true;
+    case NET_PING:
+        message->number = byteReadNumber(reader, 4);
+        return true;
+    case NET_INPUT_DELAY_SET:
+        message->number = byteReadNumber(reader, 1);
+        return message->number >= NET_MIN_INPUT_DELAY && message->number <= NET_MAX_INPUT_DELAY;
+    case NET_CHAT:
+        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        byteReadText(reader, message->text, sizeof message->text);
         return true;
     default:
         return false;
