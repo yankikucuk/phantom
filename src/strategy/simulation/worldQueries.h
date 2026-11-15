@@ -56,7 +56,9 @@ WorldPosition worldFootprintCentre(const World* world, uint16_t entityType, int3
  * Returns the number of the resource field nearest to the point that still
  * holds something, of the given resource type or of any type when the type
  * is negative, or -1 when none is left. Equal distances go to the field
- * with the lower cell number.
+ * with the lower cell number. The fields are searched through their index,
+ * square by square outward from the point, so a search costs the fields
+ * near the point rather than every field of the map.
  */
 int32_t worldNearestField(const World* world, int32_t resourceType, WorldPosition point);
 

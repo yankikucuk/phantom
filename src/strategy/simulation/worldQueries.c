@@ -70,25 +70,45 @@ bool worldFindPlacement(const World* world, uint8_t player, uint16_t entityType,
     return false;
 }
 
-int32_t worldNearestField(const World* world, int32_t resourceType, WorldPosition point) {
+/* What worldNearestField looks for, and the nearest field found so far. */
+typedef struct NearestFieldSearch {
+    int32_t resourceType;
+    WorldPosition point;
+    int32_t nearest;
+    int64_t nearestDistance;
+} NearestFieldSearch;
+
+/*
+ * Weighs the fields of one square of the index. A field wins when it lies
+ * nearer, or as near and earlier in the list, whose fields run in the
+ * order of their cells, so the answer is that of a walk over the list.
+ */
+static void weighSquare(const World* world, uint32_t square, void* context) {
+    NearestFieldSearch* search = context;
     const ResourceFields* fields = &world->resources;
-    int32_t nearest = -1;
-    int64_t nearestDistance = INT64_MAX;
-    for (uint32_t field = 0; field < fields->count; field++) {
+    for (uint32_t entry = fields->bucketStarts[square]; entry < fields->bucketStarts[square + 1];
+         entry++) {
+        uint32_t field = fields->bucketFields[entry];
         if (fields->amounts[field] == 0 ||
-            (resourceType >= 0 && fields->types[field] != (uint32_t)resourceType)) {
+            (search->resourceType >= 0 && fields->types[field] != (uint32_t)search->resourceType)) {
             continue;
         }
         WorldPosition centre = cellCentre(&world->grid, fields->cells[field], 0);
-        int64_t distanceX = (int64_t)centre.x - point.x;
-        int64_t distanceY = (int64_t)centre.y - point.y;
+        int64_t distanceX = (int64_t)centre.x - search->point.x;
+        int64_t distanceY = (int64_t)centre.y - search->point.y;
         int64_t distance = distanceX * distanceX + distanceY * distanceY;
-        if (distance < nearestDistance) {
-            nearest = (int32_t)field;
-            nearestDistance = distance;
+        if (distance < search->nearestDistance ||
+            (distance == search->nearestDistance && (int32_t)field < search->nearest)) {
+            search->nearest = (int32_t)field;
+            search->nearestDistance = distance;
         }
     }
-    return nearest;
+}
+
+int32_t worldNearestField(const World* world, int32_t resourceType, WorldPosition point) {
+    NearestFieldSearch search = {resourceType, point, -1, INT64_MAX};
+    visitFieldSquares(world, point, &search.nearestDistance, weighSquare, &search);
+    return search.nearest;
 }
 
 bool threatMapCreate(ThreatMap* map, const World* world) {

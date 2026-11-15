@@ -23,6 +23,21 @@ void applyBuildCommand(World* world, const Command* command);
  */
 void indexResourceFields(World* world);
 
+/* Visits one square of the fields' index, by its number, for a search near a point. */
+typedef void (*FieldSquareVisitor)(const World* world, uint32_t square, void* context);
+
+/*
+ * Visits the squares of the fields' index ring by ring around the square
+ * of the point, nearest rings first, for a search of the field nearest to
+ * it. Every field of a ring lies at least one square less than the ring's
+ * number away from the point, so the walk stops before the first ring
+ * whose squared distance in world units exceeds the nearest squared
+ * distance, which the visitor lowers as it finds fields. A search that
+ * keeps the nearest at INT64_MAX visits every square.
+ */
+void visitFieldSquares(const World* world, WorldPosition point, const int64_t* nearest,
+                       FieldSquareVisitor visit, void* context);
+
 /* Works on the route requests and the flow fields within the route budget of a tick. */
 void findRoutes(World* world);
 

@@ -11,6 +11,7 @@
 #include "check.h"
 #include "economyDefinitions.h"
 #include "strategy/simulation/world.h"
+#include "strategy/simulation/worldQueries.h"
 
 enum {
     FIELD_EDGE = 32,
@@ -223,7 +224,9 @@ static int32_t expectedField(const World* world, WorldPosition point, const bool
  * whole list picks, on a map whose edges are no multiple of the index's
  * squares, with fields scattered and some emptied, harvesters on whole
  * cells and corners so that distances tie, and more harvesters than
- * fields in one corner, so that some must share.
+ * fields in one corner, so that some must share. The question of computer
+ * opponents, worldNearestField, searches the same index and answers as
+ * the walk does when no field is taken.
  */
 static void testIndexMatchesTheWholeList(void) {
     static uint8_t terrain[WIDE_EDGE * TALL_EDGE];
@@ -252,6 +255,12 @@ static void testIndexMatchesTheWholeList(void) {
         CHECK(!handleIsNone(worldSpawn(&world, TEST_HARVESTER, 0, points[number], 0)));
     }
     static bool taken[WIDE_EDGE * TALL_EDGE];
+    for (uint32_t number = 0; number < SEEKERS; number++) {
+        int32_t nearest = expectedField(&world, points[number], taken);
+        CHECK(worldNearestField(&world, -1, points[number]) == nearest);
+        CHECK(worldNearestField(&world, 0, points[number]) == nearest);
+        CHECK(worldNearestField(&world, 1, points[number]) == -1);
+    }
     int32_t expected[SEEKERS];
     for (uint32_t number = 0; number < SEEKERS; number++) {
         expected[number] = expectedField(&world, points[number], taken);

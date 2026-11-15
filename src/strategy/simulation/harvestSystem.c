@@ -111,18 +111,27 @@ typedef struct FieldChoice {
     int64_t distance[2];
 } FieldChoice;
 
-/* Weighs the fields of one square of the index for the harvester. */
-static void weighBucket(const World* world, uint32_t index, uint8_t resource, WorldPosition point,
-                        uint32_t bucket, FieldChoice* choice) {
+/* What a harvester's search weighs the fields of the index for. */
+typedef struct FieldSearch {
+    uint32_t index;
+    uint8_t resource;
+    WorldPosition point;
+    FieldChoice choice;
+} FieldSearch;
+
+/* Weighs the fields of one square of the index for the harvester of the search. */
+static void weighBucket(const World* world, uint32_t bucket, void* context) {
+    FieldSearch* search = context;
+    FieldChoice* choice = &search->choice;
     const ResourceFields* fields = &world->resources;
     for (uint32_t entry = fields->bucketStarts[bucket]; entry < fields->bucketStarts[bucket + 1];
          entry++) {
         uint32_t slot = fields->bucketFields[entry];
-        if (fields->amounts[slot] == 0 || fields->types[slot] != resource ||
-            !canEnter(world, index, fields->cells[slot])) {
+        if (fields->amounts[slot] == 0 || fields->types[slot] != search->resource ||
+            !canEnter(world, search->index, fields->cells[slot])) {
             continue;
         }
-        int64_t distance = squaredDistance(point, fieldCentre(world, (int32_t)slot));
+        int64_t distance = squaredDistance(search->point, fieldCentre(world, (int32_t)slot));
         uint32_t claimed = isClaimed(fields, slot);
         bool nearer =
             distance < choice->distance[claimed] ||
@@ -143,9 +152,9 @@ static int32_t bucketAlong(Fixed coordinate, uint32_t buckets) {
     return bucket >= (int32_t)buckets ? (int32_t)buckets - 1 : bucket;
 }
 
-/* Weighs the squares of the index that lie in the ring at the distance around the centre. */
-static void weighRing(const World* world, uint32_t index, uint8_t resource, WorldPosition point,
-                      int32_t centreX, int32_t centreY, int32_t ring, FieldChoice* choice) {
+/* Visits the squares of the index that lie in the ring at the distance around the centre. */
+static void visitRing(const World* world, int32_t centreX, int32_t centreY, int32_t ring,
+                      FieldSquareVisitor visit, void* context) {
     const ResourceFields* fields = &world->resources;
     for (int32_t y = centreY - ring; y <= centreY + ring; y++) {
         bool edgeRow = y == centreY - ring || y == centreY + ring;
@@ -153,10 +162,25 @@ static void weighRing(const World* world, uint32_t index, uint8_t resource, Worl
         for (int32_t x = centreX - ring; x <= centreX + ring; x += step) {
             if (x >= 0 && y >= 0 && x < (int32_t)fields->bucketColumns &&
                 y < (int32_t)fields->bucketRows) {
-                uint32_t bucket = (uint32_t)y * fields->bucketColumns + (uint32_t)x;
-                weighBucket(world, index, resource, point, bucket, choice);
+                visit(world, (uint32_t)y * fields->bucketColumns + (uint32_t)x, context);
             }
         }
+    }
+}
+
+void visitFieldSquares(const World* world, WorldPosition point, const int64_t* nearest,
+                       FieldSquareVisitor visit, void* context) {
+    const ResourceFields* fields = &world->resources;
+    int32_t centreX = bucketAlong(point.x, fields->bucketColumns);
+    int32_t centreY = bucketAlong(point.y, fields->bucketRows);
+    uint32_t rings =
+        fields->bucketColumns > fields->bucketRows ? fields->bucketColumns : fields->bucketRows;
+    for (int32_t ring = 0; ring < (int32_t)rings; ring++) {
+        int64_t gap = ring > 0 ? (int64_t)(ring - 1) * WORLD_FIELD_BUCKET_EDGE * FIXED_ONE : 0;
+        if (gap * gap > *nearest) {
+            return;
+        }
+        visitRing(world, centreX, centreY, ring, visit, context);
     }
 }
 
@@ -165,29 +189,21 @@ static void weighRing(const World* world, uint32_t index, uint8_t resource, Worl
  * the harvester can drive onto and which is not empty, preferring the
  * fields that no other harvester has claimed. Ties go to the field that
  * comes first in the list, so the choice is deterministic. The squares of
- * the index are weighed in rings around the point's square; every field of
- * a ring lies at least (ring - 1) squares away, so the search ends once
- * that distance exceeds the nearest unclaimed field found. Only when every
- * field is claimed does it weigh all of them, as the whole list was before.
+ * the index are weighed ring by ring until a ring lies farther than the
+ * nearest unclaimed field found; only when every field is claimed does it
+ * weigh all of them, as the whole list was before.
  */
 static int32_t nearestField(World* world, uint32_t index, WorldPosition point) {
-    const ResourceFields* fields = &world->resources;
-    uint8_t resource = typeOf(world, index)->harvester.resource;
     markClaims(world, index, true);
-    FieldChoice choice = {{-1, -1}, {INT64_MAX, INT64_MAX}};
-    int32_t centreX = bucketAlong(point.x, fields->bucketColumns);
-    int32_t centreY = bucketAlong(point.y, fields->bucketRows);
-    uint32_t rings =
-        fields->bucketColumns > fields->bucketRows ? fields->bucketColumns : fields->bucketRows;
-    for (int32_t ring = 0; ring < (int32_t)rings; ring++) {
-        int64_t gap = ring > 0 ? (int64_t)(ring - 1) * WORLD_FIELD_BUCKET_EDGE * FIXED_ONE : 0;
-        if (choice.best[0] >= 0 && gap * gap > choice.distance[0]) {
-            break;
-        }
-        weighRing(world, index, resource, point, centreX, centreY, ring, &choice);
-    }
+    FieldSearch search = {
+        .index = index,
+        .resource = typeOf(world, index)->harvester.resource,
+        .point = point,
+        .choice = {{-1, -1}, {INT64_MAX, INT64_MAX}},
+    };
+    visitFieldSquares(world, point, &search.choice.distance[0], weighBucket, &search);
     markClaims(world, index, false);
-    return choice.best[0] >= 0 ? choice.best[0] : choice.best[1];
+    return search.choice.best[0] >= 0 ? search.choice.best[0] : search.choice.best[1];
 }
 
 static bool acceptsResource(const World* world, uint32_t refinery, uint8_t resource) {
