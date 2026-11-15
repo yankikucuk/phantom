@@ -510,7 +510,8 @@ const SaveSection* matchLoadedSection(const Match* match, const char tag[4]) {
 }
 
 static bool loadGame(Match* match, const char* gameFolder, const char* mapName) {
-    if (!definitionsLoad(gameFolder, &match->definitions, match->error, sizeof match->error)) {
+    if (!definitionsLoadWithCode(gameFolder, gameCodeSimulation(match->code), &match->definitions,
+                                 match->error, sizeof match->error)) {
         return false;
     }
     return mapLoad(gameFolder, mapName, &match->definitions, &match->map, match->error,

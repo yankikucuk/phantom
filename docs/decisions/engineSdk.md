@@ -144,6 +144,33 @@ outside project against the installed kit.
    opponent rewritten in C.
 9. The documentation for makers of games.
 
+## How the game's code meets the simulation
+
+- Missions and opponents of a game are found by name before the Lua
+  scripts of the same name, so the game's own code always wins.
+- A component's table in a definition, such as `heal = { amount = 5 }`,
+  gives an entity type the component; its reader turns the table into
+  the type's parameters once, while the game loads. The parameters, with
+  the components' names and sizes, join the definitions hash only when
+  the game has components, so the hashes of other games stay as they
+  were.
+- The states of components are blocks per entity slot, filled with zeros
+  and then by the component's start when an entity appears. They join the
+  world's state hash and, from its fifth version, the simulation section
+  of saved games.
+- The game's systems run at four slots among the toolkit's systems: after
+  the commands, after movement and the pushing apart, after the damage,
+  and before the dead are removed. A game without systems leaves the
+  slots empty, so its worlds tick exactly as before.
+- A block of parameters or state is hashed and saved as its bytes, so a
+  reader or a system writes its fields into the block directly instead
+  of copying a structure whose padding holds whatever lay in memory.
+
+## Postponed
+
+- Lua behaviours for mods, which mirror the C components and systems,
+  come after the modding permissions, when a mod first needs them.
+
 ## Consequences
 
 - Making a game needs a C compiler and CMake, not only a text editor.

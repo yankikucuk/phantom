@@ -31,3 +31,7 @@ uint64_t gameCodeHash(const GameCode* code, const char* name) {
     stateHashBytes(&hash, name, strlen(name) + 1);
     return hash.value;
 }
+
+const SimulationCode* gameCodeSimulation(const GameCode* code) {
+    return code != NULL ? &code->simulation : NULL;
+}

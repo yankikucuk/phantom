@@ -90,6 +90,30 @@ static const char* computerOpponentOf(const PhantomGame* game) {
     return game->opponentCount > 0 ? game->opponents[0].name : "standard";
 }
 
+/*
+ * Checks the game's components and systems, as the definitions will lay
+ * them out, so a mistake shows at start rather than when a match loads.
+ */
+static int describesSimulation(const PhantomGame* game) {
+    if (game->componentCount < 0 || game->systemCount < 0) {
+        fprintf(stderr, "phantom: the game's components or systems are missing\n");
+        return 0;
+    }
+    SimulationCode code = {
+        .components = game->components,
+        .componentCount = (uint32_t)game->componentCount,
+        .systems = game->systems,
+        .systemCount = (uint32_t)game->systemCount,
+    };
+    ComponentLayout layout;
+    char error[256];
+    if (!gameComponentsLayOut(&code, &layout, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return 0;
+    }
+    return 1;
+}
+
 /* Checks the description, and writes what is wrong with it to the standard error. */
 static int describesGame(const PhantomGame* game) {
     if (game == NULL) {
@@ -109,7 +133,7 @@ static int describesGame(const PhantomGame* game) {
                         "a data folder and a default map\n");
         return 0;
     }
-    return describesMissions(game) && describesOpponents(game);
+    return describesMissions(game) && describesOpponents(game) && describesSimulation(game);
 }
 
 int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
@@ -129,6 +153,13 @@ int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
                 .missionCount = (uint32_t)game->missionCount,
                 .opponents = game->opponents,
                 .opponentCount = (uint32_t)game->opponentCount,
+                .simulation =
+                    {
+                        .components = game->components,
+                        .componentCount = (uint32_t)game->componentCount,
+                        .systems = game->systems,
+                        .systemCount = (uint32_t)game->systemCount,
+                    },
             },
         .computerOpponent = computerOpponentOf(game),
     };

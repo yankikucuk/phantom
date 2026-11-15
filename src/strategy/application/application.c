@@ -1097,10 +1097,11 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
     const MatchSettings* match = &settings->match;
     bool connected =
         settings->hostPort != 0
-            ? multiplayerHost(session, match->gameFolder, match->mapName, settings->hostPort,
-                              settings->playerName, error, sizeof error)
-            : multiplayerJoin(session, match->gameFolder, settings->joinAddress,
-                              settings->playerName, error, sizeof error);
+            ? multiplayerHost(session, match->gameFolder, gameCodeSimulation(match->code),
+                              match->mapName, settings->hostPort, settings->playerName, error,
+                              sizeof error)
+            : multiplayerJoin(session, match->gameFolder, gameCodeSimulation(match->code),
+                              settings->joinAddress, settings->playerName, error, sizeof error);
     if (!connected) {
         fprintf(stderr, "phantom: %s\n", error);
         return NULL;

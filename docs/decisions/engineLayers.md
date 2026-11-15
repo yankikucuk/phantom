@@ -37,8 +37,9 @@ toolkit.
 The engine serves real-time strategy games of every kind, not other
 genres. There is no general entity-component system in the engine: the
 strategy toolkit keeps its fixed set of components and systems in C, and a
-game turns them on and off through its definitions. Systems written in
-Lua are left for later. Names such as unit, harvester, ore or power must
+game turns them on and off through its definitions. A game adds
+components and systems of its own in C, as `engineSdk.md` describes;
+systems written in Lua are left for mods. Names such as unit, harvester, ore or power must
 not appear in the engine; they belong to the toolkit, and the concrete
 ones, such as ore and power plant, only to a game's content.
 
@@ -93,5 +94,6 @@ when the check fails. No include is excused.
 
 ## Postponed
 
-- Systems and components written in Lua.
+- Systems and components written in Lua, which mods would use
+  (`engineSdk.md`).
 - A dedicated server program built from the network layer alone.

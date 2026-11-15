@@ -49,7 +49,7 @@ enum {
     /* The sight system brings every player's view up to date once in this many ticks. */
     WORLD_SIGHT_INTERVAL = 5,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 4,
+    WORLD_STATE_VERSION = 5,
 };
 
 /* These are the states of a moving entity. */
@@ -355,6 +355,11 @@ typedef struct World {
     Harvester* harvesters;
     Factory* factories;
     Repair* repairs;
+    /*
+     * The states of the game's own components, one block of the layout's
+     * stride per entity slot, or NULL when the game has none.
+     */
+    uint8_t* gameStates;
     Fixed* pendingDamage;
     WorldPosition* pushes;
     /* The route requests form a ring of entity handles. */

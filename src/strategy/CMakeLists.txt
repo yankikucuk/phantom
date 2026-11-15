@@ -13,6 +13,8 @@ add_library(phantomSimulation STATIC
     simulation/commands.c
     simulation/factorySystem.c
     simulation/flowField.c
+    simulation/gameComponents.c
+    simulation/gameSystems.c
     simulation/grid.c
     simulation/harvestSystem.c
     simulation/movementSystem.c

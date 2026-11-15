@@ -170,10 +170,11 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
     char error[ERROR_CAPACITY];
     bool connected =
         settings->hostPort != 0
-            ? multiplayerHost(&session, settings->gameFolder, settings->mapName, settings->hostPort,
-                              settings->playerName, error, sizeof error)
-            : multiplayerJoin(&session, settings->gameFolder, settings->joinAddress,
-                              settings->playerName, error, sizeof error);
+            ? multiplayerHost(&session, settings->gameFolder, gameCodeSimulation(settings->code),
+                              settings->mapName, settings->hostPort, settings->playerName, error,
+                              sizeof error)
+            : multiplayerJoin(&session, settings->gameFolder, gameCodeSimulation(settings->code),
+                              settings->joinAddress, settings->playerName, error, sizeof error);
     if (!connected) {
         fprintf(stderr, "phantom: %s\n", error);
         return false;

@@ -15,12 +15,12 @@ enum {
 };
 
 /* Loads the game's definitions, which every machine must share. */
-static bool loadDefinitions(MultiplayerSession* session, const char* gameFolder, char* error,
-                            size_t errorCapacity) {
+static bool loadDefinitions(MultiplayerSession* session, const char* gameFolder,
+                            const SimulationCode* code, char* error, size_t errorCapacity) {
     snprintf(session->gameFolder, sizeof session->gameFolder, "%s", gameFolder);
     session->definitions = malloc(sizeof *session->definitions);
     return session->definitions != NULL &&
-           definitionsLoad(gameFolder, session->definitions, error, errorCapacity);
+           definitionsLoadWithCode(gameFolder, code, session->definitions, error, errorCapacity);
 }
 
 /* Reads this machine's copy of a map: its hash and number of players, or false without one. */
@@ -38,12 +38,13 @@ static bool readMap(const MultiplayerSession* session, const char* mapName, uint
     return loaded;
 }
 
-bool multiplayerHost(MultiplayerSession* session, const char* gameFolder, const char* mapName,
-                     uint16_t port, const char* playerName, char* error, size_t errorCapacity) {
+bool multiplayerHost(MultiplayerSession* session, const char* gameFolder,
+                     const SimulationCode* code, const char* mapName, uint16_t port,
+                     const char* playerName, char* error, size_t errorCapacity) {
     memset(session, 0, sizeof *session);
     uint64_t hash = 0;
     uint32_t players = 0;
-    if (!loadDefinitions(session, gameFolder, error, errorCapacity) ||
+    if (!loadDefinitions(session, gameFolder, code, error, errorCapacity) ||
         !readMap(session, mapName, &hash, &players, error, errorCapacity)) {
         multiplayerClose(session);
         return false;
@@ -64,8 +65,9 @@ bool multiplayerHost(MultiplayerSession* session, const char* gameFolder, const 
     return true;
 }
 
-bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder, const char* address,
-                     const char* playerName, char* error, size_t errorCapacity) {
+bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder,
+                     const SimulationCode* code, const char* address, const char* playerName,
+                     char* error, size_t errorCapacity) {
     memset(session, 0, sizeof *session);
     char host[HOST_CAPACITY];
     const char* colon = strrchr(address, ':');
@@ -79,7 +81,7 @@ bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder, const 
     }
     memcpy(host, address, hostLength);
     host[hostLength] = '\0';
-    if (!loadDefinitions(session, gameFolder, error, errorCapacity)) {
+    if (!loadDefinitions(session, gameFolder, code, error, errorCapacity)) {
         multiplayerClose(session);
         return false;
     }

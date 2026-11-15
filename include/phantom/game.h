@@ -1,5 +1,6 @@
 #pragma once
 
+#include "phantom/component.h"
 #include "phantom/export.h"
 #include "phantom/mission.h"
 #include "phantom/opponent.h"
@@ -60,6 +61,15 @@ typedef struct PhantomGame {
      * game has none in C.
      */
     const char* computerOpponent;
+    /*
+     * The game's own components, which definitions name by their tables,
+     * and the systems that run on their entities, as phantom/component.h
+     * describes. The arrays must live as long as phantomRun runs.
+     */
+    const PhantomComponentDefinition* components;
+    int componentCount;
+    const PhantomSystemDefinition* systems;
+    int systemCount;
 } PhantomGame;
 
 /*

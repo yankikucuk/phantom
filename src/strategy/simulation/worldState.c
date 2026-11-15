@@ -24,6 +24,11 @@
  *   routes      the queued route requests, the request being planned, the
  *               planner, the flow fields, the marks of the cluster map and
  *               the finder for searches inside one cluster
+ *   later       the projectiles in flight from the second version, the fog
+ *               of war from the third and the sight rules from the fourth
+ *   components  from the fifth version, the stride of the states of the
+ *               game's own components (u32) and, when it is not zero, every
+ *               live entity's block of states, in the order of the slots
  *
  * The cluster map's graphs are not written. They follow from the grid, so a
  * restore rebuilds them, which saves tens of megabytes on the largest maps.
@@ -545,6 +550,43 @@ static bool readSightRules(World* world, ByteReader* reader) {
     return true;
 }
 
+/* The states of the game's own components, written since the fifth version of the section. */
+static void writeGameStates(const World* world, ByteWriter* writer) {
+    uint32_t stride = world->definitions.componentLayout.stateStride;
+    byteWriteNumber(writer, stride, 4);
+    for (uint32_t index = 0; stride > 0 && index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) != NULL) {
+            byteWrite(writer, world->gameStates + (size_t)index * stride, stride);
+        }
+    }
+}
+
+/*
+ * Reads the states of the game's components, whose stride must be the
+ * game's; a section of an older version holds none, which fits only a
+ * game without states.
+ */
+static bool readGameStates(World* world, uint32_t version, ByteReader* reader) {
+    uint32_t stride = world->definitions.componentLayout.stateStride;
+    if (version < 5) {
+        return stride == 0;
+    }
+    if (byteReadNumber(reader, 4) != stride || reader->broken) {
+        return false;
+    }
+    for (uint32_t index = 0; stride > 0 && index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) == NULL) {
+            continue;
+        }
+        const uint8_t* block = byteRead(reader, stride);
+        if (block == NULL) {
+            return false;
+        }
+        memcpy(world->gameStates + (size_t)index * stride, block, stride);
+    }
+    return true;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -558,6 +600,7 @@ void worldSave(const World* world, ByteWriter* writer) {
     writeProjectiles(world, writer);
     writeVisibility(world, writer);
     writeSightRules(world, writer);
+    writeGameStates(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
@@ -591,5 +634,6 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
     world->heightsBlockSight = false;
     return readRoutes(world, reader) && (version < 2 || readProjectiles(world, reader)) &&
            (version < 3 || readVisibility(world, reader)) &&
-           (version < 4 || readSightRules(world, reader)) && byteReaderRemaining(reader) == 0;
+           (version < 4 || readSightRules(world, reader)) &&
+           readGameStates(world, version, reader) && byteReaderRemaining(reader) == 0;
 }

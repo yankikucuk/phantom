@@ -5,6 +5,7 @@
 #include "engine/data/fontDefinition.h"
 #include "engine/data/names.h"
 #include "engine/data/view.h"
+#include "strategy/simulation/gameComponents.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -253,6 +254,13 @@ typedef struct EntityDefinition {
     HarvesterDefinition harvester;
     RefineryDefinition refinery;
     FactoryDefinition factory;
+    /*
+     * The game's own components that the type has, one bit per component
+     * of the game's code, and their parameters, laid out as the
+     * definitions' component layout says.
+     */
+    uint32_t gameComponents;
+    uint8_t gameParameters[PHANTOM_MAX_PARAMETER_BYTES];
 } EntityDefinition;
 
 /*
@@ -294,4 +302,10 @@ typedef struct GameDefinitions {
     GameRules rules;
     uint32_t entityTypeCount;
     EntityDefinition entityTypes[DEFINITIONS_MAX_ENTITY_TYPES];
+    /*
+     * The game's components and systems in C, or NULL for a game without
+     * them, and where their parameters and states lie.
+     */
+    const SimulationCode* code;
+    ComponentLayout componentLayout;
 } GameDefinitions;

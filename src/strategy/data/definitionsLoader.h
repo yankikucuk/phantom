@@ -18,6 +18,14 @@ bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char*
                      size_t errorCapacity);
 
 /*
+ * Loads the definitions like definitionsLoad, and reads the tables of the
+ * game's own components, as gameComponents.h describes. The code may be
+ * NULL, and must outlive the definitions and every world made from them.
+ */
+bool definitionsLoadWithCode(const char* gameFolder, const SimulationCode* code,
+                             GameDefinitions* definitions, char* error, size_t errorCapacity);
+
+/*
  * Returns a hash of the converted definitions. Replays store it, so a
  * replay is never played against different definitions.
  */

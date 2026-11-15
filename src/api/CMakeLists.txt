@@ -7,11 +7,13 @@
 # The implementation is compiled once, so the internal tests can link the
 # same objects as the shared library together with the layers below.
 add_library(phantomApi OBJECT
+    component.c
     fixed.c
     game.c
     mission.c
     opponent.c
-    version.c)
+    version.c
+    world.c)
 set_target_properties(phantomApi PROPERTIES C_VISIBILITY_PRESET hidden)
 target_compile_definitions(phantomApi PUBLIC PHANTOM_BUILDING)
 target_link_libraries(phantomApi PUBLIC phantomPublicHeaders phantomApplication

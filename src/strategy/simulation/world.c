@@ -1,6 +1,7 @@
 #include "strategy/simulation/world.h"
 
 #include "engine/core/stateHash.h"
+#include "strategy/simulation/gameSystems.h"
 #include "strategy/simulation/systems.h"
 
 #include <stdalign.h>
@@ -25,9 +26,42 @@ typedef void (*System)(World* world);
  * clean-up, as entityModel.md describes, and last the sight, so every
  * player's view shows the world as the tick left it.
  */
+static void runSystemsAfterCommands(World* world) {
+    runGameSystems(world, PHANTOM_AFTER_COMMANDS);
+}
+
+static void runSystemsAfterMovement(World* world) {
+    runGameSystems(world, PHANTOM_AFTER_MOVEMENT);
+}
+
+static void runSystemsAfterCombat(World* world) {
+    runGameSystems(world, PHANTOM_AFTER_COMBAT);
+}
+
+static void runSystemsBeforeRemoval(World* world) {
+    runGameSystems(world, PHANTOM_BEFORE_REMOVAL);
+}
+
+/*
+ * The game's own systems run at four slots among them, as gameComponents.h
+ * describes; a game without systems leaves the slots empty.
+ */
 static const System SYSTEMS[] = {
-    applyCommands, findRoutes,       moveEntities, separateEntities,   fireWeapons, moveProjectiles,
-    applyDamage,   harvestResources, runFactories, removeDeadEntities, updateSight,
+    applyCommands,
+    runSystemsAfterCommands,
+    findRoutes,
+    moveEntities,
+    separateEntities,
+    runSystemsAfterMovement,
+    fireWeapons,
+    moveProjectiles,
+    applyDamage,
+    runSystemsAfterCombat,
+    harvestResources,
+    runFactories,
+    runSystemsBeforeRemoval,
+    removeDeadEntities,
+    updateSight,
 };
 
 /* Returns the bytes of every array that is sized by the number of entities. */
@@ -55,6 +89,7 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
            sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
+           (size_t)WORLD_MAX_ENTITIES * definitions->componentLayout.stateStride +
            SPARE_ALIGNMENTS * alignof(max_align_t);
 }
 
@@ -87,6 +122,16 @@ static bool createEntityArrays(World* world) {
            world->harvesters != NULL && world->factories != NULL && world->repairs != NULL &&
            world->pendingDamage != NULL && world->pushes != NULL && world->routeRequests != NULL &&
            world->neighbours.next != NULL && world->projectiles != NULL;
+}
+
+/* Takes the zeroed states of the game's components, when it has any. */
+static bool createGameStates(World* world) {
+    size_t size = (size_t)WORLD_MAX_ENTITIES * world->definitions.componentLayout.stateStride;
+    if (size == 0) {
+        return true;
+    }
+    world->gameStates = arenaAllocate(&world->arena, size, alignof(max_align_t));
+    return world->gameStates != NULL;
 }
 
 static bool createNeighbourGrid(World* world, uint32_t width, uint32_t height) {
@@ -157,7 +202,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
         createResourceFields(world) && createVisibility(world, cellCount) &&
-        createCellHeights(world, cellCount) &&
+        createCellHeights(world, cellCount) && createGameStates(world) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
         routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
         clusterMapCreate(&world->clusters, &world->arena, &world->grid, &world->routeFinder) &&
@@ -271,6 +316,7 @@ Handle worldSpawn(World* world, uint16_t entityType, uint8_t owner, WorldPositio
     world->factories[index] = (Factory){0};
     world->repairs[index] = (Repair){0};
     world->pendingDamage[index] = 0;
+    gameStartEntity(world, index);
     if (type->components & COMPONENT_BUILDING) {
         Footprint footprint = footprintOf(type, position);
         gridCoverCells(&world->grid, footprint.x, footprint.y, type->building.width,
@@ -520,6 +566,7 @@ static void hashEntity(StateHash* hash, const World* world, uint32_t index) {
     hashHarvester(hash, &world->harvesters[index]);
     hashFactory(hash, &world->factories[index]);
     hashRepair(hash, &world->repairs[index]);
+    hashGameStates(hash, world, index);
 }
 
 /* The fields' costs follow from their goals and the map, so their states are enough. */

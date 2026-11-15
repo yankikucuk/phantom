@@ -2,14 +2,15 @@
 
 #include "phantom/mission.h"
 #include "phantom/opponent.h"
+#include "strategy/simulation/gameComponents.h"
 
 #include <stdint.h>
 
 /*
  * The code that a game wrote in C and gave the engine in its description,
  * as docs/decisions/engineSdk.md decides: its name and version, which say
- * which build of the game a match was played with, its missions and its
- * computer opponents. A
+ * which build of the game a match was played with, its missions, its
+ * computer opponents and its own components and systems. A
  * match without code plays only what the game's data and its mods bring.
  */
 typedef struct GameCode {
@@ -19,7 +20,11 @@ typedef struct GameCode {
     uint32_t missionCount;
     const PhantomOpponentDefinition* opponents;
     uint32_t opponentCount;
+    SimulationCode simulation;
 } GameCode;
+
+/* Returns the components and systems of the code, or NULL when there is no code. */
+const SimulationCode* gameCodeSimulation(const GameCode* code);
 
 /* Finds the game's mission of the name, or returns NULL. The code may be NULL. */
 const PhantomMissionDefinition* gameCodeMission(const GameCode* code, const char* name);

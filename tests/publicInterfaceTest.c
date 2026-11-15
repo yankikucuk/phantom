@@ -62,6 +62,17 @@ static void testRefusedDescriptions(void) {
     PhantomGame mapless = complete;
     mapless.defaultMap = NULL;
     expect(phantomRun(&mapless, 1, arguments) != 0, "a game without a default map is refused");
+    PhantomSystemDefinition lost = {.name = "lost", .component = "nothing"};
+    PhantomGame broken = complete;
+    broken.systems = &lost;
+    broken.systemCount = 1;
+    expect(phantomRun(&broken, 1, arguments) != 0,
+           "a game whose system names no component is refused");
+    PhantomOpponentDefinition twice[] = {{.name = "same"}, {.name = "same"}};
+    PhantomGame doubled = complete;
+    doubled.opponents = twice;
+    doubled.opponentCount = 2;
+    expect(phantomRun(&doubled, 1, arguments) != 0, "two opponents of one name are refused");
 }
 
 int main(void) {

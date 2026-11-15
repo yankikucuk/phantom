@@ -2,6 +2,7 @@
 
 #include "engine/core/stateHash.h"
 #include "engine/data/loader.h"
+#include "strategy/data/componentParameters.h"
 #include "strategy/data/economyDefinitions.h"
 
 #include <stdio.h>
@@ -334,6 +335,44 @@ static bool readPlaceholder(Loader* loader, const char* place, EntityDefinition*
     return loaderFail(loader, "%s: placeholder must be body, disc or block", place);
 }
 
+/*
+ * Reads the tables of the game's own components that the entity type
+ * holds, each through its component's reader, into the type's block of
+ * parameters.
+ */
+static bool readGameComponents(Loader* loader, const GameDefinitions* definitions,
+                               const char* place, EntityDefinition* type) {
+    const SimulationCode* code = definitions->code;
+    for (uint32_t number = 0; code != NULL && number < code->componentCount; number++) {
+        const PhantomComponentDefinition* component = &code->components[number];
+        if (!scriptHasField(loader->script, component->name)) {
+            continue;
+        }
+        if (!loaderOpenTable(loader, place, component->name)) {
+            return false;
+        }
+        type->gameComponents |= 1U << number;
+        PhantomParameters reader = {.loader = loader,
+                                    .ticksPerSecond = definitions->ticksPerSecond};
+        snprintf(reader.place, sizeof reader.place, "%s.%s", place, component->name);
+        void* parameters =
+            type->gameParameters + definitions->componentLayout.parameterOffsets[number];
+        /* Nothing failed yet, so an error written from here on is the reader's. */
+        loader->error[0] = '\0';
+        bool valid =
+            component->readParameters == NULL || component->readParameters(&reader, parameters);
+        scriptClose(loader->script);
+        if (!valid) {
+            /* A reader that refused without saying why still names the table. */
+            if (loader->error[0] == '\0') {
+                loaderFail(loader, "%s: the values are not valid", reader.place);
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool readEntityElement(Loader* loader, const GameDefinitions* definitions, uint32_t position,
                               void* target) {
     EntityDefinition* type = target;
@@ -349,6 +388,7 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
     return loaderPositive(loader, place, "radius", &type->radius) &&
            readComponents(loader, definitions, place, type) &&
            economyReadComponents(loader, definitions, place, type) &&
+           readGameComponents(loader, definitions, place, type) &&
            readSprite(loader, place, type) && readLabel(loader, place, type) &&
            readPlaceholder(loader, place, type);
 }
@@ -591,7 +631,15 @@ static bool readEntityTypes(Loader* loader, GameDefinitions* definitions) {
 
 bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char* error,
                      size_t errorCapacity) {
-    *definitions = (GameDefinitions){0};
+    return definitionsLoadWithCode(gameFolder, NULL, definitions, error, errorCapacity);
+}
+
+bool definitionsLoadWithCode(const char* gameFolder, const SimulationCode* code,
+                             GameDefinitions* definitions, char* error, size_t errorCapacity) {
+    *definitions = (GameDefinitions){.code = code};
+    if (!gameComponentsLayOut(code, &definitions->componentLayout, error, errorCapacity)) {
+        return false;
+    }
     Loader loader;
     bool loaded =
         loaderBegin(&loader, error, errorCapacity) && readGame(&loader, gameFolder, definitions) &&
@@ -657,6 +705,28 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
 }
 
 /*
+ * The game's own components join the hash with their names, sizes and
+ * every type's parameters, only when the game has any, so the hashes of
+ * games without them stay as they were.
+ */
+static void hashGameComponents(StateHash* hash, const GameDefinitions* definitions) {
+    const SimulationCode* code = definitions->code;
+    if (code == NULL || code->componentCount == 0) {
+        return;
+    }
+    for (uint32_t number = 0; number < code->componentCount; number++) {
+        hashName(hash, code->components[number].name);
+        stateHashUint32(hash, (uint32_t)code->components[number].parametersSize);
+        stateHashUint32(hash, (uint32_t)code->components[number].stateSize);
+    }
+    for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
+        const EntityDefinition* type = &definitions->entityTypes[index];
+        stateHashUint32(hash, type->gameComponents);
+        stateHashBytes(hash, type->gameParameters, sizeof type->gameParameters);
+    }
+}
+
+/*
  * The hash covers everything that the simulation reads. The title, the
  * view settings, the fonts, the sprites, the labels, the placeholders and
  * the colours of resources only change how the game looks, so they are
@@ -692,6 +762,7 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
     for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
         hashEntityType(&hash, &definitions->entityTypes[index]);
     }
+    hashGameComponents(&hash, definitions);
     return hash.value;
 }
 
