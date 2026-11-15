@@ -208,6 +208,15 @@ static void testRefusals(void) {
     MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER, .loadPath = foreign};
     expectRefusal(&settings, "other game definitions");
 
+    /* A short replay of a new game, which the refusals and the replay below read. */
+    MatchSettings recording = {.gameFolder = PHANTOM_GAME_FOLDER,
+                               .mapName = "crossing",
+                               .seed = 1,
+                               .recordPath = PHANTOM_TEST_OUTPUT "/short.phr"};
+    Match* recorded = startMatch(&recording);
+    matchStep(recorded);
+    endMatch(recorded);
+
     settings.loadPath = original;
     settings.replayPath = PHANTOM_TEST_OUTPUT "/short.phr";
     expectRefusal(&settings, "brings its own start");
@@ -221,13 +230,6 @@ static void testRefusals(void) {
     settings = (MatchSettings){.gameFolder = PHANTOM_GAME_FOLDER, .loadPath = foreign};
     expectRefusal(&settings, "damaged");
 
-    MatchSettings recording = {.gameFolder = PHANTOM_GAME_FOLDER,
-                               .mapName = "crossing",
-                               .seed = 1,
-                               .recordPath = PHANTOM_TEST_OUTPUT "/short.phr"};
-    Match* recorded = startMatch(&recording);
-    matchStep(recorded);
-    endMatch(recorded);
     MatchSettings replaying = {.gameFolder = PHANTOM_GAME_FOLDER,
                                .replayPath = PHANTOM_TEST_OUTPUT "/short.phr"};
     Match* replay = startMatch(&replaying);
