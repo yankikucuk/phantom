@@ -58,3 +58,19 @@ the player's folder and is written after every mission that ended. The
 file format of decision 14 named a `.phc` package; a campaign is now a
 plain data file that a game or a mod brings, since packages of their own
 are what mods already are.
+
+### A3. The reference of the interfaces
+
+The reference is generated from the code, so it cannot drift from it
+(tooling, `tools/docs/makeReference.py`). `docs/reference/c.md` lists
+every declaration of the public headers with the comment above it, and
+`docs/reference/lua.md` gathers the listings that the Lua interfaces keep
+at the top of their sources: missions, computer opponents, behaviours,
+the manifest of mods and campaigns. The test `referenceCheck` fails when
+the written reference differs from what the code gives. The Lua
+interfaces have a version (`strategy/data/luaInterface.h`), which scripts
+read as `mission.interfaceVersion`, `opponent.interfaceVersion` and
+`behaviour.interfaceVersion`; a mod states the version it needs with
+`interface` in `mod.lua`, and the loader refuses a mod that needs a newer
+one. It grows by one whenever a Lua function is added or changes. The C
+interface keeps its semantic version (`phantom/version.h`).

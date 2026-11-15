@@ -14,6 +14,7 @@ build itself never runs them.
 | `video/makeTestVideo.sh` | Renders the test video of the proving ground in Blender and encodes it into WebM with ffmpeg |
 | `video/renderTestVideo.py` | The Blender script that films the test models for the test video |
 | `terrain/makeTestDecals.py` | Draws the test decals of the proving ground (road, crater, tracks) as PNG files with the standard library alone |
+| `docs/makeReference.py` | Writes `docs/reference/c.md` and `docs/reference/lua.md` from the public headers and the Lua interfaces; `--check` fails when they are stale, as the test `referenceCheck` runs it |
 | `audio/makeTestSounds.py` | Synthesizes the test sounds and music of the proving ground and writes them as FLAC masters with the `flac` program |
 
 ## Translating shaders

@@ -1,3 +1,4 @@
+#include "strategy/data/luaInterface.h"
 #include "strategy/mission/missionActions.h"
 #include "strategy/mission/missionInternal.h"
 
@@ -15,6 +16,7 @@
  *
  *   mission.state                         the table that saved games keep
  *   mission.ticksPerSecond                the tick rate of the game
+ *   mission.interfaceVersion              the version of the Lua interfaces (luaInterface.h)
  *   mission.tick()                        the number of the current tick
  *   mission.random(low, high)             a whole number from low to high
  *   mission.startTimer(name, seconds)     calls mission.onTimer(name) once
@@ -449,6 +451,7 @@ void missionOpenInterface(Mission* mission) {
     lua_newtable(state);
     lua_setfield(state, -2, "state");
     setField(state, "ticksPerSecond", mission->world->definitions.ticksPerSecond);
+    setField(state, "interfaceVersion", LUA_INTERFACE_VERSION);
     lua_pushvalue(state, -1);
     mission->missionTable = luaL_ref(state, LUA_REGISTRYINDEX);
     lua_setglobal(state, "mission");

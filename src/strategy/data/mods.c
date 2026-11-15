@@ -2,6 +2,7 @@
 
 #include "engine/data/loader.h"
 #include "phantom/game.h"
+#include "strategy/data/luaInterface.h"
 
 #include <miniz.h>
 
@@ -117,6 +118,22 @@ typedef struct Requirements {
     ModEntry names[MOD_MAX_ENTRIES];
 } Requirements;
 
+/* Reads the version of the Lua interfaces that the mod needs, which may not be newer than ours. */
+static bool readInterface(Loader* loader, Mod* mod) {
+    int64_t version = 1;
+    if (scriptHasField(loader->script, "interface") &&
+        !loaderInteger(loader, "mod", "interface", 1, INT32_MAX, &version)) {
+        return false;
+    }
+    if (version > LUA_INTERFACE_VERSION) {
+        return loaderFail(loader,
+                          "mod %s: it needs version %lld of the Lua interfaces, and this engine "
+                          "has version %d",
+                          mod->name, (long long)version, LUA_INTERFACE_VERSION);
+    }
+    return true;
+}
+
 static bool readManifest(const char* folder, Mod* mod, Requirements* requirements, char* error,
                          size_t errorCapacity) {
     Loader loader;
@@ -124,6 +141,7 @@ static bool readManifest(const char* folder, Mod* mod, Requirements* requirement
                  loaderRun(&loader, folder, "mod.lua") && loaderOpenGlobal(&loader, "mod") &&
                  loaderText(&loader, "mod", "name", mod->name, sizeof mod->name) &&
                  loaderText(&loader, "mod", "version", mod->version, sizeof mod->version) &&
+                 readInterface(&loader, mod) &&
                  readList(&loader, "requires", requirements->names, &requirements->count) &&
                  readList(&loader, "definitions", mod->definitions, &mod->definitionCount) &&
                  readList(&loader, "maps", mod->maps, &mod->mapCount) &&

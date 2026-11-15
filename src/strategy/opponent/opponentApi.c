@@ -1,3 +1,4 @@
+#include "strategy/data/luaInterface.h"
 #include "strategy/opponent/opponentActions.h"
 #include "strategy/opponent/opponentInternal.h"
 
@@ -19,6 +20,7 @@
  *   opponent.player                       the player it plays, counted from 1
  *   opponent.difficulty                   "easy", "normal" or "hard"
  *   opponent.ticksPerSecond               the tick rate of the game
+ *   opponent.interfaceVersion             the version of the Lua interfaces (luaInterface.h)
  *   opponent.tick()                       the number of the current tick
  *   opponent.random(low, high)            a whole number from low to high
  *
@@ -482,6 +484,7 @@ void opponentOpenInterface(Opponent* opponent) {
     setField(state, "player", opponent->player + 1);
     setTextField(state, "difficulty", opponentDifficultyName(opponent->difficulty));
     setField(state, "ticksPerSecond", opponent->world->definitions.ticksPerSecond);
+    setField(state, "interfaceVersion", LUA_INTERFACE_VERSION);
     lua_pushvalue(state, -1);
     opponent->opponentTable = luaL_ref(state, LUA_REGISTRYINDEX);
     lua_setglobal(state, "opponent");

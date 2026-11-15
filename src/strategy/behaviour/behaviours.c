@@ -5,6 +5,7 @@
 #include "engine/script/scriptState.h"
 #include "engine/script/stateValue.h"
 #include "strategy/data/componentParameters.h"
+#include "strategy/data/luaInterface.h"
 #include "strategy/simulation/gameSystems.h"
 #include "strategy/simulation/systems.h"
 
@@ -267,6 +268,7 @@ static void openInterface(Behaviours* behaviours) {
     lua_State* state = scriptLuaState(behaviours->script);
     lua_newtable(state);
     setFunctions(behaviours, BEHAVIOUR_FUNCTIONS);
+    setField(state, "interfaceVersion", LUA_INTERFACE_VERSION);
     lua_setglobal(state, "behaviour");
     lua_newtable(state);
     setFunctions(behaviours, WORLD_FUNCTIONS);

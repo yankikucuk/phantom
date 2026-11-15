@@ -153,6 +153,14 @@ add_test(NAME publicCheckDetectsInternalIncludes
             -P "${PROJECT_SOURCE_DIR}/cmake/publicCheck.cmake")
 set_tests_properties(publicCheckDetectsInternalIncludes PROPERTIES WILL_FAIL TRUE)
 
+# The reference of the C and Lua interfaces in docs/reference is generated
+# from the code, and must be generated anew whenever the code changes.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME referenceCheck
+        COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/tools/docs/makeReference.py" --check)
+endif()
+
 # The committed shader translations must belong to the current sources. The
 # second test runs the check on a fixture whose source has changed since its
 # manifest was written, and passes only if the check fails.

@@ -15,6 +15,7 @@
  *   mod = {
  *       name = "heavyTanks",                -- letters and digits
  *       version = "1.0.0",
+ *       interface = 1,                      -- the Lua interfaces it needs (luaInterface.h)
  *       requires = { "otherMod" },          -- mods that must load before it
  *       definitions = { "tanks.lua" },      -- run after the game's, in the same state
  *       maps = { "dunes" },                 -- maps/<name>/ or maps/<name>.phx

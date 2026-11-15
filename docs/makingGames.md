@@ -4,7 +4,7 @@ Phantom is shipped as a kit. A game is a project of its own: a small C
 program that describes the game to the engine, the game's own code, and a
 folder of data. This guide walks through it; `engineSdk.md` explains the
 decisions behind it, and the headers in `include/phantom` document every
-function.
+function; `docs/reference/c.md` and `docs/reference/lua.md` gather them.
 
 ## 1. Install the kit
 

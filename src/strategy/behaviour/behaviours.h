@@ -36,7 +36,8 @@
  *   world.heal(id, points)           heals at once, up to the type's maximum
  *   world.damage(id, points)         damages with the rest of the tick's damage
  *
- * Places are whole cells and health whole points. The Lua state is not in
+ * behaviour.interfaceVersion tells the version of the Lua interfaces
+ * (luaInterface.h). Places are whole cells and health whole points. The Lua state is not in
  * the world's hash; what the behaviours do to the world is.
  */
 typedef struct Behaviours Behaviours;

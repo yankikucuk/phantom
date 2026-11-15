@@ -108,6 +108,8 @@ static void testPermissions(void) {
     CHECK(refused(siege, 1, PHANTOM_MOD_MAPS, "changes missions"));
     const char* const missing[] = {MODS "/missingFile"};
     CHECK(refused(missing, 1, ALL_PARTS, "a file that mod.lua lists is missing"));
+    const char* const tooNew[] = {MODS "/tooNew"};
+    CHECK(refused(tooNew, 1, ALL_PARTS, "it needs version 99 of the Lua interfaces"));
 }
 
 /* The siege's map comes from its mod, and so does its Lua mission, which blue wins. */

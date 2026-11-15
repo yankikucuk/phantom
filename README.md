@@ -69,7 +69,9 @@ cmake --build build && build/myGame
 ```
 
 `docs/makingGames.md` walks through the kit, the template, the game's
-description, its data, its code and its mods. Players give a game mods
+description, its data, its code and its mods. `docs/reference/c.md` and
+`docs/reference/lua.md` list every function of the C interface and of the
+Lua interfaces of mods, generated from the code. Players give a game mods
 with `--mod <folder or file.phm>`, where the game allows them.
 
 ## Requirements
