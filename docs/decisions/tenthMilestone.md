@@ -98,6 +98,48 @@ definitions hash only when a building sets it, and the intro and
 `battleMusic` stay out of it, so other games keep their hashes and their
 replays.
 
+## The review
+
+After the six tracks were merged, five reviewers read the engine, the
+simulation with its data and scripts, the rest of the toolkit with the
+programs, the network with the public interface and the build, and the
+documentation, each finding bugs with evidence, dead code and slow
+spots, and the lead closed what they left. Every fix came with a test
+that failed before it wherever one could be written. What changed for a
+maker of games:
+
+| Part | Layer | Where |
+|---|---|---|
+| Several platforms may live at once; SDL shuts down after the last | Engine | `engine/platform/platform.c` |
+| `PHANTOM_USER_FOLDER` names the player's folder; every test has its own | Engine, tests | `engine/platform/platform.c`, `tests/CMakeLists.txt` |
+| Jobs on several cores (`platformRunInParallel`), used to decode sprite pages and ground textures | Engine | `engine/platform/parallel.c` |
+| The sprite batch grows up to about a million quads instead of dropping them | Engine | `engine/render/spriteBatch.c` |
+| One `randomBetween` for missions, opponents, behaviours and `phantomWorldRandom` | Engine | `engine/core/random.c` |
+| Handle and pool accessors inline | Engine | `engine/core/handle.h`, `pool.h` |
+| A relay keeps a turn going when the players' commands overflow it, refuses slots beyond the lobby and reads the greeting of other protocol versions | Network | `network/netRelay.c`, `netProtocol.c` |
+| Servers and discovery may listen on port 0 (`netServerPort`, `netDiscoveryPort`) | Network | `network/netServer.c`, `netDiscovery.c` |
+| The build's commit is written on every build, not only on configure | Build | `cmake/buildStamp.cmake` |
+| `floatCheck` also refuses the headers, types and built-ins of floating point | Build | `cmake/floatCheck.cmake` |
+
+The bugs worth knowing, besides those: on the largest map every resource
+field was drawn every frame, which filled the batch so that the sidebar
+went undrawn; a replay's change of viewer did not reach the minimap or
+the audio; the window kept the state of one match into the next (the
+local player, a stall, seen cut-scenes); undo during a drag in the editor
+left strokes that could not be undone; Blender's failed renders were
+taken for done; random ranges and mission areas overflowed at their
+widest; and a crossfade into no music cut the old piece off.
+
+Measured gains, with every replay and test hash unchanged:
+
+| Measure | Before the review | After |
+|---|---|---|
+| Average tick, 512 by 512 map, four opponents | 0.60 ms | 0.12 ms |
+| 256 harvesters searching at once | 7.1 to 7.9 ms | 1.2 to 1.7 ms |
+| Renderer's processor time per frame, largest map | 28.5 ms | 0.8 ms |
+| Loading both views' sprite sheets | 174 ms | 104 ms |
+| Replaying, per tick without a stored hash | one world hash | none |
+
 ## What stays open
 
 The owner set these aside in decision 66, and they stay open:

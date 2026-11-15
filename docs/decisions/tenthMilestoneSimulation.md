@@ -235,8 +235,11 @@ on 18 cores, so times varied between runs; the ranges are the runs made.
 | Starting the match, loading the save | 180 to 270 ms, 340 to 410 ms | 170 to 280 ms, 330 to 700 ms |
 | Saved game at tick 1200 | | 43 KB with 14328 cells of ore, 207 KB with 122764, written in 31 to 86 ms |
 
-Most of a search's remaining cost is the two walks over the 4096 entity
-slots that set and clear the claims, not the fields.
+Most of a search's remaining cost was then the two walks over the 4096
+entity slots that set and clear the claims, not the fields. The review
+that followed (see `tenthMilestone.md`, the review) walks the list of
+harvesters instead, and 256 harvesters now find their fields in about
+1.2 ms.
 
 ## 4. Units walk while they wait for their route
 
@@ -324,8 +327,6 @@ runs.
   may walk the wrong way first. Its route then leads it back.
 - A unit whose plan is under way stands until the plan ends, usually one
   tick and at most as long as one plan takes within the budget.
-- The search for the nearest field still walks the 4096 entity slots twice
-  for the claims; that is now most of its cost.
 - Power that follows health scales makers only; consumers always use
   their whole power, as decided.
 - Missions do not hear `onBuildingFinished` for buildings they create.
