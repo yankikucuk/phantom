@@ -1,0 +1,60 @@
+# The ninth milestone: from a kit to finished games
+
+## Context
+
+With the engine shipped as a kit, the owner asked for every open item to
+be done, groups A to F of the review that followed the eighth milestone,
+and for each to be placed where it belongs: the engine's core services,
+the network, or the toolkit of strategy games (decision 60 of the
+project). The criterion is the one of the radar building: a part belongs
+to the core when any game needs it and it names nothing of the genre; to
+the toolkit when it is particular to strategy games or works on the
+toolkit's systems; to the network when it carries or orders what machines
+exchange. This note records what each item became and where it lives.
+
+## A. Finished games
+
+### A1. The front end and the menus over a match
+
+| Part | Layer | Where |
+|---|---|---|
+| Drawing screens of panels without a map | Engine | `engine/ui/screenRenderer.c` |
+| Menu columns, titles, the veil over a game, the settings screen | Engine | `engine/ui/menus.c` |
+| The whole keyboard: letters, digits, F1 to F12, Control, Alt, Page Up and Down | Engine | `engine/platform/platform.c` |
+| The main menu, skirmish setup, missions, campaigns, saved games, multiplayer | Toolkit | `strategy/application/frontEnd.c` |
+| The maps a game can play, with their titles, players and missions | Toolkit | `strategy/data/mapList.c` |
+| The game menu (F10) and the screen at the end of a mission | Toolkit | `strategy/application/gameMenu.c` |
+
+A game's program opens on the main menu when its command line names
+nothing to play; a command line that names a map, a mission, a saved game,
+a replay, a multiplayer game, opponents, a tick limit, a video or a
+picture to draw still starts that at once, so tools and tests keep their
+way. After every match the player comes back to the menus. The skirmish
+screen lists the maps that are no missions, lets every side after the
+player's be open or a computer opponent of a difficulty, cycling through
+the game's opponents, and turns the fog of war on and off. The saved
+games are listed from the player's folder, the newest first, with the
+map, the time played and the date. The multiplayer screen hosts on a port
+or joins an address under the player's name, into the lobby that already
+existed. F10 opens the game menu over a match, which pauses a game played
+alone: resume, save, the settings, leave the match, quit. When a mission
+ends, a screen tells victory or defeat with the objectives as they ended,
+and offers to go on in a campaign after a victory. The front end is
+driven frame by frame (`frontEndFrame`), so `frontEndTest` clicks through
+it on an offscreen window, and `gameMenuTest` clicks the menus over a
+match without fonts or a window.
+
+### A2. Campaigns
+
+Campaigns belong to the toolkit (`strategy/data/campaign.c`). A campaign
+is a Lua table in `campaigns/<name>.lua` of the game or of a mod, found
+through the content folders, which names its missions and, for each, the
+mission that a victory leads to and the one that a defeat leads to;
+without a mission for defeat, the same mission is played again, and
+without one for victory the campaign ends. The loader refuses a campaign
+whose start or links name none of its missions. The player's progress,
+the next mission and the missions won, lies in `campaign-<name>.lua` in
+the player's folder and is written after every mission that ended. The
+file format of decision 14 named a `.phc` package; a campaign is now a
+plain data file that a game or a mod brings, since packages of their own
+are what mods already are.

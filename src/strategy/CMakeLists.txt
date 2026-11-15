@@ -55,8 +55,10 @@ target_link_libraries(phantomOpponent PUBLIC phantomScript phantomSimulation
 # packages of maps.
 add_library(phantomData STATIC
     data/audioDefinitions.c
+    data/campaign.c
     data/definitionsLoader.c
     data/economyDefinitions.c
+    data/mapList.c
     data/mapLoader.c
     data/mapPackage.c
     data/mods.c)
@@ -141,6 +143,8 @@ target_link_libraries(phantomArt PUBLIC phantomArtTools phantomData phantomRende
 add_library(phantomApplication STATIC
     application/application.c
     application/dedicatedServer.c
+    application/frontEnd.c
+    application/gameMenu.c
     application/headlessMultiplayer.c
     application/lobbyScreen.c)
 target_link_libraries(phantomApplication PUBLIC phantomInterface phantomMatch phantomMultiplayer

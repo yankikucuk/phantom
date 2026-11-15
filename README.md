@@ -233,6 +233,10 @@ program, which CTest starts from `tests/game`, where its data lies.
 
 ## Playing the slice
 
+Started without options, a game opens on its main menu: skirmish,
+missions, campaigns, saved games, multiplayer, settings. F10 opens the
+game menu over a match. Options that name what to play start it at once.
+
 The engine itself has no game. Its test game, in `tests/game`, is a program
 made like any game made with the engine; run it from its folder, because
 it finds its data in `tests/game/data`:
@@ -687,6 +691,7 @@ The decisions below are listed in the order in which they were made.
 28. [The minimap](docs/decisions/minimap.md)
 29. [The layers of the engine](docs/decisions/engineLayers.md)
 30. [The engine as a kit for making games](docs/decisions/engineSdk.md)
+31. [The ninth milestone: from a kit to finished games](docs/decisions/ninthMilestone.md)
 
 ## Layout
 

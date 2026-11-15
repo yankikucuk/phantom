@@ -26,10 +26,13 @@
 #include "engine/terrain/terrainSet.h"
 #include "engine/video/videoPlayer.h"
 #include "strategy/application/dedicatedServer.h"
+#include "strategy/application/frontEnd.h"
+#include "strategy/application/gameMenu.h"
 #include "strategy/application/headlessMultiplayer.h"
 #include "strategy/application/lobbyScreen.h"
 #include "strategy/audio/gameAudio.h"
 #include "strategy/data/audioDefinitions.h"
+#include "strategy/data/campaign.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/interface/interface.h"
 #include "strategy/match/match.h"
@@ -48,11 +51,6 @@
 
 /* The settings that a run can change. Zero ticks means no limit. */
 typedef struct Settings {
-    bool headless;
-    uint32_t tickLimit;
-    /* The view replaces the game's own choice when it is set. */
-    bool viewChosen;
-    ViewProjection view;
     /* A headless run draws its last tick into this PNG file when it is set. */
     const char* dumpPath;
     /*
@@ -61,27 +59,40 @@ typedef struct Settings {
      * asks for.
      */
     const char* savePath;
-    /* In a headless multiplayer game, the host asks every machine to save at this tick. */
-    uint32_t saveTick;
     /* This video plays as a cut-scene before the game, when it is set. */
     const char* videoPath;
+    /* The address of a multiplayer game to join, and the player's name in it. */
+    const char* joinAddress;
+    const char* playerName;
+    /* The game's opponent for the lobby's slots and for players who leave. */
+    const char* computerOpponent;
+    /* The game's name, which the window's title shows. */
+    const char* gameName;
+    /* The mods of --mod, folders or .phm files, in their load order. */
+    const char* modPaths[MODS_MAX];
+    /* The folders of the game and its mods, where every asset is found. */
+    ContentFolders content;
+    MatchSettings match;
+    uint32_t tickLimit;
+    /* The view replaces the game's own choice when viewChosen is set. */
+    ViewProjection view;
+    /* In a headless multiplayer game, the host asks every machine to save at this tick. */
+    uint32_t saveTick;
+    uint32_t modCount;
+    /* In a headless multiplayer game, this computer opponent plays the local player. */
+    MatchOpponent autopilot;
     /* A multiplayer game is hosted on this port when it is not zero, or joined at the address. */
     uint16_t hostPort;
     /* The program runs as the dedicated server of a game on this port when it is not zero. */
     uint16_t serverPort;
-    const char* joinAddress;
-    const char* playerName;
-    /* In a headless multiplayer game, this computer opponent plays the local player. */
+    bool headless;
+    bool viewChosen;
     bool autopiloted;
-    MatchOpponent autopilot;
-    /* The game's opponent for the lobby's slots and for players who leave. */
-    const char* computerOpponent;
-    /* The mods of --mod, folders or .phm files, in their load order. */
-    const char* modPaths[MODS_MAX];
-    uint32_t modCount;
-    /* The folders of the game and its mods, where every asset is found. */
-    ContentFolders content;
-    MatchSettings match;
+    /*
+     * Whether the command line chose what to play. Without a choice the
+     * window opens on the front end's menus.
+     */
+    bool startChosen;
 } Settings;
 
 /* The settings of a run that changes nothing; the game gives the folder and the map. */
@@ -210,6 +221,7 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
     match->mapName = game->defaultMap;
     match->code = &game->code;
     settings->computerOpponent = game->computerOpponent;
+    settings->gameName = game->name;
     for (int index = 1; index < argumentCount; index++) {
         const char* option = arguments[index];
         const char* value = index + 1 < argumentCount ? arguments[index + 1] : "";
@@ -256,6 +268,11 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
         }
         index++;
     }
+    settings->startChosen = match->mapName != game->defaultMap || match->missionName != NULL ||
+                            match->loadPath != NULL || match->replayPath != NULL ||
+                            settings->hostPort != 0 || settings->joinAddress != NULL ||
+                            match->opponentCount > 0 || settings->tickLimit != 0 ||
+                            settings->videoPath != NULL || settings->dumpPath != NULL;
     return true;
 }
 
@@ -499,51 +516,64 @@ static int runHeadless(const Settings* settings) {
 typedef struct Screen {
     Platform* platform;
     Renderer* renderer;
-    Camera camera;
-    Interface interface;
-    PlatformInput input;
     WorldSnapshot* previous;
     WorldSnapshot* current;
-    /* The player's folder for the game, where quick saves and autosaves go, or empty for none. */
-    char saveFolder[PATH_CAPACITY];
-    /* This counts the autosaves of the session, which take the files in turn. */
-    uint32_t autosaveCount;
     /* The sound of the match, or NULL when the game has none or it could not be loaded. */
     GameAudio* audio;
-    /* The music that the mission chose last, which the audio plays. */
-    char missionMusic[MISSION_KEY_CAPACITY];
-    /* The player's settings, read when the match starts. */
-    GameSettings playerSettings;
     /* The cut-scene that holds the game, and the video in a panel over the map, or NULL. */
     VideoPlayer* cutscene;
     VideoPlayer* panelVideo;
-    /* The last videos that the mission asked for, by tick and name, so each plays once. */
-    uint32_t seenCutsceneTick;
-    char seenCutscene[MISSION_KEY_CAPACITY];
-    uint32_t seenPanelVideoTick;
-    char seenPanelVideo[MISSION_KEY_CAPACITY];
-    /* The player whose interface the window shows: the first, or the slot of a multiplayer game. */
-    uint8_t localPlayer;
     /* The network of a multiplayer game, or NULL for a game alone. */
     MultiplayerSession* session;
+    /*
+     * The local player's view under the fog of war, published from the
+     * world after every tick, or not shown when showsFog is false, as
+     * without the fog or while a replay plays.
+     */
+    uint8_t* visibilityCells;
+    VisibilityView visibility;
+    /* The menu over the match, its widgets and the panel they draw into with the interface's. */
+    WidgetContext menuWidgets;
+    PanelList menuPanel;
+    Interface interface;
+    /* This counts the autosaves of the session, which take the files in turn. */
+    uint32_t autosaveCount;
+    /* The last videos that the mission asked for, by tick and name, so each plays once. */
+    uint32_t seenCutsceneTick;
+    uint32_t seenPanelVideoTick;
     /* What the window has told the player about the network already. */
+    uint32_t replacementsShown;
+    uint32_t savesShown;
+    GameMenu menu;
+    GameMenuChoice menuChoice;
+    /* The player's settings, read when the match starts. */
+    GameSettings playerSettings;
+    Camera camera;
+    PlatformInput input;
+    /* The player whose interface the window shows: the first, or the slot of a multiplayer game. */
+    uint8_t localPlayer;
     bool desyncShown;
     bool lostShown;
     bool stalled;
-    uint32_t replacementsShown;
-    /*
-     * The local player's view under the fog of war, published from the
-     * world after every tick, or not shown when the player sees everything,
-     * as without the fog or while a replay plays.
-     */
     bool showsFog;
-    uint8_t* visibilityCells;
-    VisibilityView visibility;
+    bool waitingShown;
+    /* How the last match ended for the player: left for the menus, the game quit, or won. */
+    bool leave;
+    bool quit;
+    bool continueCampaign;
+    /* Whether the match is a mission of a campaign, and whether the player won the last mission. */
+    bool inCampaign;
+    bool missionWon;
+    bool missionDecided;
+    /* The music that the mission chose last, which the audio plays. */
+    char missionMusic[MISSION_KEY_CAPACITY];
+    char seenCutscene[MISSION_KEY_CAPACITY];
+    char seenPanelVideo[MISSION_KEY_CAPACITY];
+    /* The player's folder for the game, where quick saves and autosaves go, or empty for none. */
+    char saveFolder[PATH_CAPACITY];
     /* Where a multiplayer game is saved when the host asks, and the file for a joiner's game. */
     char multiplayerSavePath[PATH_CAPACITY];
     char multiplayerScratchPath[PATH_CAPACITY];
-    uint32_t savesShown;
-    bool waitingShown;
 } Screen;
 
 /* The sound queued for the sound card is heard this long after the mixer has taken it. */
@@ -833,6 +863,42 @@ static void updateAudio(Screen* screen) {
  * Draws one frame. The map fills the window left of the sidebar, so the
  * camera's view is that area, and the sidebar covers the rest.
  */
+/* Tells whether the screen at the end of a mission covers the game. */
+static bool showsEnd(const Match* match) {
+    return matchMissionOver(match) && !match->replaying;
+}
+
+/*
+ * Adds the game menu or the end of the mission over the interface's panel,
+ * and keeps what the player chose for the main loop.
+ */
+static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel, float width,
+                          float height) {
+    PanelList* list = &screen->menuPanel;
+    list->count = 0;
+    for (uint32_t number = 0; number < panel->count && number < PANEL_MAX_ITEMS; number++) {
+        list->items[list->count++] = panel->items[number];
+    }
+    const Fonts* fonts = rendererFonts(screen->renderer);
+    widgetsBegin(&screen->menuWidgets, list, fonts, &screen->input);
+    if (screen->menu.page != GAME_MENU_CLOSED) {
+        screen->menuChoice = gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width,
+                                              height, &screen->playerSettings, !match->replaying);
+    } else {
+        screen->menuChoice =
+            gameMenuDescribeEnd(&screen->menuWidgets, fonts, width, height,
+                                matchMissionStatus(match), screen->localPlayer, screen->inCampaign);
+    }
+    if (widgetsEnd(&screen->menuWidgets)) {
+        if (widgetsWantText(&screen->menuWidgets)) {
+            platformStartTextInput(screen->platform);
+        } else {
+            platformStopTextInput(screen->platform);
+        }
+    }
+    *panel = (RenderPanel){list->items, list->count};
+}
+
 static void drawFrame(Match* match, Screen* screen, float blend, float seconds) {
     int width = 0;
     int height = 0;
@@ -865,11 +931,18 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         panelVideo = viewOfVideo(screen->panelVideo);
         view.panelVideo = &panelVideo;
     }
-    interfaceUpdate(&screen->interface, &screen->input, &screen->camera, &view, seconds);
+    /* While a menu covers the game, the interface hears nothing of the mouse and the keys. */
+    bool covered = screen->menu.page != GAME_MENU_CLOSED || showsEnd(match);
+    PlatformInput quiet = {.mouseX = -1.0F, .mouseY = -1.0F};
+    interfaceUpdate(&screen->interface, covered ? &quiet : &screen->input, &screen->camera, &view,
+                    seconds);
     RenderOverlay overlay;
     interfaceOverlay(&screen->interface, &overlay);
     RenderPanel panel;
     interfacePanel(&screen->interface, &panel);
+    if (covered) {
+        describeMenus(match, screen, &panel, (float)width, (float)height);
+    }
     RenderScene scene = {&match->definitions,
                          &match->map,
                          screen->previous,
@@ -978,6 +1051,45 @@ static void reportNetwork(Match* match, Screen* screen) {
     }
 }
 
+/*
+ * Acts on what the player chose in a menu over the match. It returns false
+ * when the match ends: the player leaves it, quits the game or goes on in
+ * the campaign.
+ */
+static bool actOnMenu(const Match* match, Screen* screen) {
+    GameMenuChoice choice = screen->menuChoice;
+    screen->menuChoice = GAME_MENU_NOTHING;
+    switch (choice) {
+    case GAME_MENU_SAVE:
+        screen->interface.quickSaveAsked = true;
+        return true;
+    case GAME_MENU_SETTINGS_CHANGED:
+        if (screen->saveFolder[0] != '\0') {
+            settingsWrite(screen->saveFolder, &screen->playerSettings);
+        }
+        if (screen->audio != NULL) {
+            gameAudioSetVolumes(screen->audio, &screen->playerSettings);
+        }
+        return true;
+    case GAME_MENU_LEAVE:
+        screen->leave = true;
+        break;
+    case GAME_MENU_QUIT:
+        screen->quit = true;
+        break;
+    case GAME_MENU_CONTINUE:
+        screen->continueCampaign = true;
+        break;
+    default:
+        return true;
+    }
+    const MissionStatus* status = matchMissionStatus(match);
+    screen->missionDecided = status != NULL && status->over;
+    screen->missionWon =
+        screen->missionDecided && status->outcomes[screen->localPlayer] == MISSION_WON;
+    return false;
+}
+
 static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings) {
     worldPublish(&match->world, screen->previous);
     worldPublish(&match->world, screen->current);
@@ -985,7 +1097,12 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
     uint64_t accumulator = 0;
     uint64_t lastTime = platformNanoseconds();
     bool reported = false;
+    screen->menu.page = GAME_MENU_CLOSED;
+    screen->menuChoice = GAME_MENU_NOTHING;
     while (platformPollEvents(screen->platform, &screen->input)) {
+        if (screen->input.keysPressed[PLATFORM_KEY_F10] && !showsEnd(match)) {
+            gameMenuToggle(&screen->menu);
+        }
         uint64_t now = platformNanoseconds();
         uint64_t elapsed = now - lastTime;
         lastTime = now;
@@ -993,8 +1110,12 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
         if (accumulator > MAX_TICKS_PER_FRAME * tickLength) {
             accumulator = MAX_TICKS_PER_FRAME * tickLength;
         }
-        /* A cut-scene holds the game: no tick runs and no time is saved up for later. */
-        if (screen->cutscene != NULL) {
+        /*
+         * A cut-scene holds the game, and so does the game menu when the
+         * player plays alone: no tick runs and no time is saved up for later.
+         */
+        bool paused = screen->menu.page != GAME_MENU_CLOSED && screen->session == NULL;
+        if (screen->cutscene != NULL || paused) {
             accumulator = 0;
         }
         if (screen->session != NULL) {
@@ -1026,11 +1147,15 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
         }
         drawFrame(match, screen, blend, (float)elapsed / (float)NANOSECONDS_PER_SECOND);
         advanceVideos(screen, (double)elapsed / (double)NANOSECONDS_PER_SECOND);
+        if (!actOnMenu(match, screen)) {
+            return NULL;
+        }
         Match* loaded = handleSaveKeys(match, screen, settings);
         if (loaded != NULL) {
             return loaded;
         }
     }
+    screen->quit = true;
     return NULL;
 }
 
@@ -1175,65 +1300,219 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
     return game;
 }
 
-static int runWindowed(const Settings* settings) {
-    Screen screen = {0};
-    screen.previous = malloc(sizeof(WorldSnapshot));
-    screen.current = malloc(sizeof(WorldSnapshot));
-    screen.platform = platformCreate("Phantom", 1280, 720);
-    bool ready = screen.previous != NULL && screen.current != NULL && screen.platform != NULL;
+/*
+ * Plays the matches that the settings start, one after another while the
+ * player loads saved games in them, in the window of the screen. It
+ * returns false when a match could not start or a recording could not be
+ * written; the screen says how the last match ended.
+ */
+static bool playMatches(Screen* screen, const Settings* settings) {
+    screen->leave = false;
+    screen->continueCampaign = false;
+    screen->missionDecided = false;
     MultiplayerSession session = {0};
     bool multiplayer = settings->hostPort != 0 || settings->joinAddress != NULL;
-    Match* match = NULL;
-    if (ready) {
-        match = multiplayer ? startMultiplayer(&screen, settings, &session)
-                            : startMatch(&settings->match);
-    }
+    Match* match =
+        multiplayer ? startMultiplayer(screen, settings, &session) : startMatch(&settings->match);
     if (match == NULL) {
-        if (screen.platform != NULL) {
-            platformDestroy(screen.platform);
-        }
-        free(screen.previous);
-        free(screen.current);
-        return EXIT_FAILURE;
+        return false;
     }
+    bool ready = true;
     bool written = true;
     /* The video of the command line plays once, before the first match. */
     const char* videoPath = settings->videoPath;
     while (match != NULL) {
         Match* next = NULL;
-        if (ready && beginScreen(match, &screen, settings)) {
+        if (ready && beginScreen(match, screen, settings)) {
             if (videoPath != NULL) {
-                startCommandLineVideo(&screen, videoPath);
+                startCommandLineVideo(screen, videoPath);
                 videoPath = NULL;
             }
-            next = runMainLoop(match, &screen, settings);
+            next = runMainLoop(match, screen, settings);
         } else {
             ready = false;
         }
         /* The renderer's textures and buffers belong to the platform's device, so it goes first. */
-        if (screen.renderer != NULL) {
-            rendererDestroy(screen.renderer);
-            screen.renderer = NULL;
+        if (screen->renderer != NULL) {
+            rendererDestroy(screen->renderer);
+            screen->renderer = NULL;
         }
-        free(screen.visibilityCells);
-        screen.visibilityCells = NULL;
-        screen.showsFog = false;
-        stopVideo(&screen, &screen.cutscene);
-        stopVideo(&screen, &screen.panelVideo);
-        gameAudioDestroy(screen.audio);
-        screen.audio = NULL;
+        free(screen->visibilityCells);
+        screen->visibilityCells = NULL;
+        screen->showsFog = false;
+        stopVideo(screen, &screen->cutscene);
+        stopVideo(screen, &screen->panelVideo);
+        gameAudioDestroy(screen->audio);
+        screen->audio = NULL;
         written &= endMatch(match);
         match = next;
     }
-    if (screen.session != NULL) {
-        multiplayerClose(screen.session);
+    if (screen->session != NULL) {
+        multiplayerClose(screen->session);
+        screen->session = NULL;
+    }
+    return ready && written;
+}
+
+/* The game's opponents for skirmishes: its own in C, then the mods', or the default one. */
+static void listOpponents(const Settings* settings, FrontEndSetup* setup) {
+    const GameCode* code = settings->match.code;
+    for (uint32_t number = 0; code != NULL && number < code->opponentCount &&
+                              setup->opponentCount < FRONT_END_MAX_OPPONENT_NAMES;
+         number++) {
+        setup->opponentNames[setup->opponentCount++] = code->opponents[number].name;
+    }
+    const ModSet* mods = settings->match.mods;
+    for (uint32_t number = 0; mods != NULL && number < mods->count; number++) {
+        const Mod* mod = &mods->mods[number];
+        for (uint32_t opponent = 0;
+             opponent < mod->opponentCount && setup->opponentCount < FRONT_END_MAX_OPPONENT_NAMES;
+             opponent++) {
+            setup->opponentNames[setup->opponentCount++] = mod->opponents[opponent];
+        }
+    }
+    if (setup->opponentCount == 0) {
+        setup->opponentNames[setup->opponentCount++] = settings->computerOpponent;
+    }
+}
+
+/* Everything the front end shows that lives as long as the run. */
+typedef struct FrontEndState {
+    GameDefinitions definitions;
+    char saveFolder[PATH_CAPACITY];
+    GameSettings playerSettings;
+    CampaignList campaigns;
+} FrontEndState;
+
+/*
+ * Shows the front end and writes what the player chose. It returns false
+ * when the game's definitions cannot be read, which the menus need.
+ */
+static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState* state,
+                        FrontEndResult* result) {
+    char error[MATCH_ERROR_CAPACITY];
+    if (!definitionsLoadForGame(settings->match.gameFolder,
+                                gameCodeSimulation(settings->match.code), settings->match.mods,
+                                &state->definitions, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    if (!platformUserFolder(state->definitions.title, state->saveFolder,
+                            sizeof state->saveFolder)) {
+        state->saveFolder[0] = '\0';
+    }
+    state->playerSettings = settingsDefaults();
+    if (state->saveFolder[0] != '\0' &&
+        !settingsLoad(state->saveFolder, &state->playerSettings, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s; the default settings are used\n", error);
+    }
+    campaignList(&settings->content, &state->campaigns);
+    FrontEndSetup setup = {
+        .platform = screen->platform,
+        .definitions = &state->definitions,
+        .gameFolder = settings->match.gameFolder,
+        .content = &settings->content,
+        .saveFolder = state->saveFolder,
+        .settings = &state->playerSettings,
+        .campaignCount = state->campaigns.count,
+    };
+    for (uint32_t number = 0; number < state->campaigns.count; number++) {
+        setup.campaignNames[number] = state->campaigns.names[number];
+        setup.campaignTitles[number] = state->campaigns.titles[number];
+    }
+    listOpponents(settings, &setup);
+    frontEndRun(&setup, result);
+    return true;
+}
+
+/*
+ * Plays a campaign from the player's progress: each mission in turn, as
+ * long as the player goes on from the end of the last one, writing the
+ * progress after every mission that ended.
+ */
+static bool playCampaign(Screen* screen, const Settings* settings, const FrontEndState* state,
+                         const char* name) {
+    static Campaign campaign;
+    char error[MATCH_ERROR_CAPACITY];
+    if (!campaignLoad(&settings->content, name, &campaign, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    CampaignProgress progress;
+    campaignProgressLoad(&campaign, state->saveFolder, &progress);
+    if (progress.current[0] == '\0') {
+        snprintf(progress.current, sizeof progress.current, "%s", campaign.start);
+    }
+    bool played = true;
+    screen->inCampaign = true;
+    do {
+        Settings mission = *settings;
+        mission.match.mapName = NULL;
+        mission.match.missionName = progress.current;
+        mission.match.opponentCount = 0;
+        played = playMatches(screen, &mission);
+        if (screen->missionDecided) {
+            campaignAdvance(&campaign, &progress, screen->missionWon);
+            campaignProgressWrite(&campaign, state->saveFolder, &progress);
+        }
+    } while (played && screen->continueCampaign && progress.current[0] != '\0' && !screen->quit);
+    screen->inCampaign = false;
+    return played;
+}
+
+/* Turns the front end's choice into the settings of a run. */
+static Settings chosenSettings(const Settings* settings, const FrontEndResult* result) {
+    Settings chosen = *settings;
+    chosen.startChosen = true;
+    if (result->choice == FRONT_END_PLAY) {
+        chosen.match = result->match;
+        chosen.match.code = settings->match.code;
+        chosen.match.mods = settings->match.mods;
+    } else if (result->choice == FRONT_END_HOST || result->choice == FRONT_END_JOIN) {
+        chosen.hostPort = result->choice == FRONT_END_HOST ? result->port : 0;
+        chosen.joinAddress = result->choice == FRONT_END_JOIN ? result->address : NULL;
+        chosen.playerName = result->playerName;
+    }
+    return chosen;
+}
+
+/*
+ * Runs the game in a window: the matches that the command line chose, or
+ * the front end's menus and whatever the player chooses in them, back to
+ * the menus after every match until the player quits.
+ */
+static int runWindowed(const Settings* settings) {
+    Screen screen = {0};
+    screen.previous = malloc(sizeof(WorldSnapshot));
+    screen.current = malloc(sizeof(WorldSnapshot));
+    screen.platform = platformCreate(settings->gameName, 1280, 720);
+    bool ready = screen.previous != NULL && screen.current != NULL && screen.platform != NULL;
+    bool played = ready;
+    bool menus = ready && !settings->startChosen;
+    if (ready && settings->startChosen) {
+        played = playMatches(&screen, settings);
+        menus = played && screen.leave && !screen.quit;
+    }
+    static FrontEndState state;
+    while (menus && !screen.quit) {
+        static FrontEndResult result;
+        if (!runFrontEnd(&screen, settings, &state, &result) || result.choice == FRONT_END_QUIT) {
+            break;
+        }
+        Settings chosen = chosenSettings(settings, &result);
+        bool ended = result.choice == FRONT_END_CAMPAIGN
+                         ? playCampaign(&screen, &chosen, &state, result.campaign)
+                         : playMatches(&screen, &chosen);
+        if (!ended) {
+            fprintf(stderr, "phantom: the game could not be played; back to the menus\n");
+        }
     }
     if (screen.platform != NULL) {
         platformDestroy(screen.platform);
     }
     free(screen.previous);
     free(screen.current);
-    return ready && written ? EXIT_SUCCESS : EXIT_FAILURE;
+    return ready && played ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 /* A headless multiplayer game needs an autopilot to play the local player. */

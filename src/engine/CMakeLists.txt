@@ -125,7 +125,9 @@ endif()
 # Interface widgets for tool panels, the builder that fits and wraps the
 # texts of panels, and the panel of a cinematic video.
 add_library(phantomUi STATIC
+    ui/menus.c
     ui/panelBuilder.c
+    ui/screenRenderer.c
     ui/videoPanel.c
     ui/widgets.c)
 target_link_libraries(phantomUi PUBLIC phantomRender PRIVATE phantomWarnings)
