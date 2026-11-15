@@ -105,8 +105,20 @@ typedef struct EditorTools {
 /* Sets the tools to their first settings. */
 void editorToolsCreate(EditorTools* tools);
 
-/* Takes the title and names of a map that was just opened into the panel's fields. */
+/*
+ * Takes the title and names of a map that was just opened into the panel's
+ * fields, with the first player chosen, and keeps the chosen material and
+ * decal only when the map's terrain set has them.
+ */
 void editorToolsTakeMap(EditorTools* tools, const EditorDocument* document);
+
+/*
+ * Takes the title and the chosen player's name back from the map after an
+ * undo or a redo changed them, and chooses the last player when the chosen
+ * one is gone. Otherwise the fields would keep the old texts and write
+ * them back into the map, as a new step, when they lose the keyboard.
+ */
+void editorToolsFollowMap(EditorTools* tools, const EditorDocument* document);
 
 /* Writes the status line, as printf does. */
 void editorToolsSay(EditorTools* tools, const char* format, ...);

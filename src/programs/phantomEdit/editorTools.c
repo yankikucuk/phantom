@@ -82,11 +82,19 @@ void editorToolsCreate(EditorTools* tools) {
 }
 
 void editorToolsTakeMap(EditorTools* tools, const EditorDocument* document) {
+    tools->player = 0;
+    tools->material = tools->material < document->set.materialCount ? tools->material : 0;
+    tools->decal = tools->decal < document->set.decalCount ? tools->decal : 0;
+    editorToolsFollowMap(tools, document);
+}
+
+void editorToolsFollowMap(EditorTools* tools, const EditorDocument* document) {
     const GameMap* map = &document->map;
     snprintf(tools->title, sizeof tools->title, "%s", map->title);
-    tools->player = 0;
-    snprintf(tools->playerName, sizeof tools->playerName, "%s", map->players[0].name);
-    tools->material = tools->material < document->set.materialCount ? tools->material : 0;
+    if (tools->player >= map->playerCount && map->playerCount > 0) {
+        tools->player = (uint8_t)(map->playerCount - 1);
+    }
+    snprintf(tools->playerName, sizeof tools->playerName, "%s", map->players[tools->player].name);
 }
 
 void editorToolsSay(EditorTools* tools, const char* format, ...) {

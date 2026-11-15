@@ -419,6 +419,24 @@ static bool mayDiscard(Editor* editor) {
     return false;
 }
 
+/*
+ * Ends the stroke of the brush or the road being laid, if one is open, as
+ * one step of the history. An undo or a redo while the button is held ends
+ * it first; the history would otherwise record no more of the stroke, and
+ * the road being laid would go on from the end of an earlier one.
+ */
+static void endStroke(Editor* editor) {
+    if (!editor->stroking) {
+        return;
+    }
+    if (editor->layingRoad) {
+        editorFinishRoad(&editor->document);
+        editor->layingRoad = false;
+    }
+    editorEndStroke(&editor->document);
+    editor->stroking = false;
+}
+
 static void runCommand(Editor* editor, EditorCommand command) {
     if (editor->dialog != PENDING_NONE || command == EDITOR_COMMAND_NONE) {
         return;
@@ -445,12 +463,16 @@ static void runCommand(Editor* editor, EditorCommand command) {
         askForFile(editor, PENDING_SAVE);
         break;
     case EDITOR_COMMAND_UNDO:
+        endStroke(editor);
         editorToolsSay(&editor->tools,
                        editorUndo(&editor->document) ? "Undone" : "Nothing to undo");
+        editorToolsFollowMap(&editor->tools, &editor->document);
         break;
     case EDITOR_COMMAND_REDO:
+        endStroke(editor);
         editorToolsSay(&editor->tools,
                        editorRedo(&editor->document) ? "Redone" : "Nothing to redo");
+        editorToolsFollowMap(&editor->tools, &editor->document);
         break;
     case EDITOR_COMMAND_NONE:
         break;
@@ -753,13 +775,8 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
     } else if (tool == EDITOR_TOOL_PROP && overMap) {
         usePropTool(editor, x, y);
     }
-    if (editor->stroking && (input->leftReleased || !input->leftDown)) {
-        if (editor->layingRoad) {
-            editorFinishRoad(&editor->document);
-            editor->layingRoad = false;
-        }
-        editorEndStroke(&editor->document);
-        editor->stroking = false;
+    if (input->leftReleased || !input->leftDown) {
+        endStroke(editor);
     }
     if (overMap && isBrush(tool)) {
         float diameter = editor->tools.radius * 2.0F;
