@@ -231,7 +231,8 @@ static void testSaveAndRestore(Match* match) {
 /*
  * Under the fog of war red sees only the enemies near its own units, has
  * explored its own corner but not blue's, and cannot ask about an enemy it
- * does not see.
+ * does not see. A cell 2^32 columns beyond one it sees lies off the map,
+ * so it is neither seen nor explored.
  */
 static const char* const FOGGY_QUESTIONS =
     "function opponent.onThink()\n"
@@ -240,6 +241,8 @@ static const char* const FOGGY_QUESTIONS =
     "  local mine = world.myUnits()\n"
     "  assert(world.explored(mine[1].x, mine[1].y) and world.seen(mine[1].x, mine[1].y))\n"
     "  assert(not world.explored(2, 16) and not world.seen(2, 16))\n"
+    "  local far = mine[1].x + 4294967296\n"
+    "  assert(not world.explored(far, mine[1].y) and not world.seen(far, mine[1].y))\n"
     "end\n";
 
 static void testFog(void) {

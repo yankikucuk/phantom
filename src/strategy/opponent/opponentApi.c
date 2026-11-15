@@ -164,23 +164,32 @@ static int worldMapSize(lua_State* state) {
     return 2;
 }
 
+/*
+ * Reads a coordinate of a cell from the argument. One beyond 32 bits lies
+ * far off the map, so it becomes -1, which lies off the map too, rather
+ * than the cell that its lower 32 bits would name.
+ */
+static int32_t checkCoordinate(lua_State* state, int argument) {
+    lua_Integer value = luaL_checkinteger(state, argument);
+    return value < INT32_MIN || value > INT32_MAX ? -1 : (int32_t)value;
+}
+
 /* Under the fog of war, whether the player has ever seen the cell; without it, always. */
 static int worldExplored(lua_State* state) {
     const Opponent* opponent = opponentOf(state);
-    lua_Integer x = luaL_checkinteger(state, 1);
-    lua_Integer y = luaL_checkinteger(state, 2);
-    lua_pushboolean(state, worldCellExplored(opponentWorld(opponent), opponentPlayer(opponent),
-                                             (int32_t)x, (int32_t)y));
+    int32_t x = checkCoordinate(state, 1);
+    int32_t y = checkCoordinate(state, 2);
+    lua_pushboolean(state,
+                    worldCellExplored(opponentWorld(opponent), opponentPlayer(opponent), x, y));
     return 1;
 }
 
 /* Under the fog of war, whether the player sees the cell now; without it, always. */
 static int worldSeen(lua_State* state) {
     const Opponent* opponent = opponentOf(state);
-    lua_Integer x = luaL_checkinteger(state, 1);
-    lua_Integer y = luaL_checkinteger(state, 2);
-    lua_pushboolean(state, worldCellSeen(opponentWorld(opponent), opponentPlayer(opponent),
-                                         (int32_t)x, (int32_t)y));
+    int32_t x = checkCoordinate(state, 1);
+    int32_t y = checkCoordinate(state, 2);
+    lua_pushboolean(state, worldCellSeen(opponentWorld(opponent), opponentPlayer(opponent), x, y));
     return 1;
 }
 
