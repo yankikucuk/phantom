@@ -169,6 +169,30 @@ PHANTOM_API size_t phantomMissionCreateUnits(PhantomMission* mission, int player
                                              int x, int y, int count, int degrees, uint32_t* ids,
                                              size_t capacity);
 
+/*
+ * How phantomMissionCreateBuilding puts a building on the map. A building
+ * under construction rises from the ground as if a player had placed it
+ * and brings its free unit; otherwise it stands at once, as the buildings
+ * of a map do at the start. With checkRules the cells must be buildable
+ * and the building must lie within the placement distance of one of the
+ * player's buildings; without it only the map, other buildings, resources
+ * and units on the ground can refuse the place.
+ */
+typedef struct PhantomBuildingOptions {
+    bool underConstruction;
+    bool checkRules;
+} PhantomBuildingOptions;
+
+/*
+ * Creates a building of the type for the player whose footprint has its
+ * south-western cell at the cell, as world.createBuildings does in Lua.
+ * It returns the new building's id, or 0 when the place is refused or an
+ * argument is wrong (the latter is reported as other refusals are).
+ */
+PHANTOM_API uint32_t phantomMissionCreateBuilding(PhantomMission* mission, int player,
+                                                  const char* type, int x, int y,
+                                                  PhantomBuildingOptions options);
+
 /* Sends the units to the middle of the cell, or makes them attack the target. */
 PHANTOM_API bool phantomMissionMove(PhantomMission* mission, const uint32_t* ids, size_t count,
                                     int x, int y);

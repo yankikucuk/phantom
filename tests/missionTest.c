@@ -342,6 +342,91 @@ static void testQueriesAndActions(void) {
     closeStage(stage);
 }
 
+static const char* const BUILDING_SCRIPT =
+    "local function one(ids)\n"
+    "    assert(#ids <= 1)\n"
+    "    return ids[1]\n"
+    "end\n"
+    "function mission.onStart()\n"
+    "    assert(mission.interfaceVersion == 3)\n"
+    "    local checked = { checkRules = true }\n"
+    "    assert(one(world.createBuildings(1, 'plant', 15, 15, checked)) == nil)\n"
+    "    local near = one(world.createBuildings(1, 'plant', 8, 4, checked))\n"
+    "    assert(near ~= nil and world.unit(near).type == 'plant' and world.unit(near).building)\n"
+    "    assert(world.unit(near).x == 9 and world.unit(near).y == 5)\n"
+    "    assert(one(world.createBuildings(1, 'plant', 26, 2, checked)) == nil)\n"
+    "    local onRock = one(world.createBuildings(1, 'plant', 26, 2))\n"
+    "    local far = one(world.createBuildings(1, 'plant', 15, 15))\n"
+    "    assert(onRock ~= nil and far ~= nil)\n"
+    "    assert(one(world.createBuildings(2, 'plant', 5, 5)) == nil)\n"
+    "    assert(one(world.createBuildings(2, 'plant', 16, 16)) == nil)\n"
+    "    assert(one(world.createBuildings(1, 'plant', 31, 31)) == nil)\n"
+    "    assert(one(world.createBuildings(1, 'plant', 4, 19)) == nil)\n"
+    "    world.createUnits(2, 'dummy', 20, 20, 1)\n"
+    "    assert(one(world.createBuildings(1, 'plant', 20, 20)) == nil)\n"
+    "    assert(not pcall(world.createBuildings, 1, 'dummy', 10, 10))\n"
+    "    assert(not pcall(world.createBuildings, 1, 'plant', 32, 10))\n"
+    "    assert(not pcall(world.createBuildings, 3, 'plant', 10, 10))\n"
+    "    assert(not pcall(world.createBuildings, 1, 'plant', 10, 10, 5))\n"
+    "    mission.state.standing = one(world.createBuildings(2, 'refinery', 20, 26))\n"
+    "end\n"
+    "function mission.onUnitDestroyed(unit)\n"
+    "    local rising = { underConstruction = true }\n"
+    "    mission.state.rising = one(world.createBuildings(1, 'refinery', 12, 12, rising))\n"
+    "end\n"
+    "function mission.onBuildingFinished(building)\n"
+    "    mission.setObjective('heard', 'A building was heard of')\n"
+    "end\n";
+
+/* Counts the living entities of the type. */
+static uint32_t countOfType(const World* world, uint16_t type) {
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        Handle entity = poolHandleAt(&world->entities, index);
+        count += worldEntity(world, entity) != NULL && world->entityTypes[index] == type;
+    }
+    return count;
+}
+
+/*
+ * Missions create buildings with and without the rules of placement; the
+ * map, other buildings, fields and units refuse a place in any case. A
+ * finished building stands at once without an event or a free unit, while
+ * one under construction reports that it was finished, which raises it in
+ * the renderer, and brings its harvester; the mission that created it does
+ * not hear of it. The plants count for their owner's power at once.
+ */
+static void testCreateBuildings(void) {
+    Stage* stage = openStage(BUILDING_SCRIPT);
+    World* world = &stage->world;
+    checkNoErrors(stage);
+    CHECK(countOfType(world, TEST_PLANT) == 3 && countOfType(world, TEST_REFINERY) == 1);
+    CHECK(world->players[0].powerMade == 60 && world->players[1].powerUsed == 10);
+    CHECK(countOfType(world, TEST_HARVESTER) == 0);
+    Handle dummy = HANDLE_NONE;
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        Handle entity = poolHandleAt(&world->entities, index);
+        if (worldEntity(world, entity) != NULL && world->entityTypes[index] == TEST_DUMMY) {
+            dummy = entity;
+        }
+    }
+    world->pendingDamage[handleIndex(dummy)] = 1000 * FIXED_ONE;
+    step(stage, 1);
+    checkNoErrors(stage);
+    CHECK(countOfType(world, TEST_REFINERY) == 2 && countOfType(world, TEST_HARVESTER) == 1);
+    bool risen = false;
+    for (uint32_t number = 0; number < world->eventCount; number++) {
+        const WorldEvent* event = &world->events[number];
+        risen |= event->kind == WORLD_EVENT_BUILDING_FINISHED && event->entityType == TEST_REFINERY;
+    }
+    CHECK(risen);
+    uint8_t state = 0;
+    CHECK(objectiveText(stage, "heard", &state) == NULL);
+    step(stage, 1);
+    CHECK(objectiveText(stage, "heard", &state) == NULL);
+    closeStage(stage);
+}
+
 static const char* const RANDOM_SCRIPT = "function mission.onStart()\n"
                                          "    local rolls = {}\n"
                                          "    for i = 1, 20 do rolls[i] = mission.random(1, 6) "
@@ -562,6 +647,7 @@ int main(void) {
     testBudgetAndMemory();
     testEvents();
     testQueriesAndActions();
+    testCreateBuildings();
     testRandomNumbers();
     testStateRoundTrip();
     testStateRefusesFunctions();

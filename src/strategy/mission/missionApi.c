@@ -52,6 +52,12 @@
  *                                         name, which the map editor placed, or nil
  *   world.createUnits(player, type, x, y, count, facing)
  *                                         new units near the cell; returns their ids
+ *   world.createBuildings(player, type, x, y, options)
+ *                                         a new building whose south-western cell is the
+ *                                         cell; returns a list with its id, empty when the
+ *                                         place is taken. options.underConstruction raises it
+ *                                         from the ground as if placed, with its free unit;
+ *                                         options.checkRules keeps the rules of placement
  *   world.move(units, x, y)               sends the units to the middle of the cell
  *   world.attack(units, target)           makes the units attack the target
  *
@@ -358,6 +364,37 @@ static int worldCreateUnits(lua_State* state) {
     return 1;
 }
 
+/* Reads a boolean field of the options table at the argument, which is false when missing. */
+static bool readOption(lua_State* state, int argument, const char* key) {
+    if (lua_isnoneornil(state, argument)) {
+        return false;
+    }
+    lua_getfield(state, argument, key);
+    bool value = lua_toboolean(state, -1);
+    lua_pop(state, 1);
+    return value;
+}
+
+static int worldCreateBuildings(lua_State* state) {
+    Mission* mission = missionOf(state);
+    lua_Integer player = luaL_checkinteger(state, 1);
+    const char* type = luaL_checkstring(state, 2);
+    lua_Integer x = luaL_checkinteger(state, 3);
+    lua_Integer y = luaL_checkinteger(state, 4);
+    if (!lua_isnoneornil(state, 5)) {
+        luaL_checktype(state, 5, LUA_TTABLE);
+    }
+    BuildingCreation creation = {
+        .underConstruction = readOption(state, 5, "underConstruction"),
+        .keepRules = readOption(state, 5, "checkRules"),
+    };
+    lua_newtable(state);
+    LuaList list = {state, mission, 0};
+    refuseUnless(state, missionCreateBuildings(mission, player, type, x, y, creation,
+                                               (MissionVisitor){appendId, &list}));
+    return 1;
+}
+
 /*
  * Reads a list of unit ids into a buffer that the state owns, so it is
  * freed even when an action raises an error. An entry that is not an id
@@ -439,6 +476,7 @@ static const luaL_Reg WORLD_FUNCTIONS[] = {
     {"cell", worldCell},
     {"area", worldArea},
     {"createUnits", worldCreateUnits},
+    {"createBuildings", worldCreateBuildings},
     {"move", worldMove},
     {"attack", worldAttack},
     {NULL, NULL},

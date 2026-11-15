@@ -245,11 +245,15 @@ static bool wasInside(const MissionArea* area, uint32_t index) {
 /*
  * Handles the removals and the finished buildings in the order in which
  * they happened. A removed entity's slot leaves every area, so a unit that
- * later takes the slot enters anew.
+ * later takes the slot enters anew. Only the events of the world's tick
+ * are handled: a building that a handler creates under construction adds
+ * an event, which the mission does not hear of, as it does not of the
+ * buildings that its timers create, since the script has their ids.
  */
 static void handleWorldEvents(Mission* mission) {
     const World* world = mission->world;
-    for (uint32_t number = 0; number < world->eventCount; number++) {
+    uint32_t eventCount = world->eventCount;
+    for (uint32_t number = 0; number < eventCount; number++) {
         const WorldEvent* event = &world->events[number];
         HandlerCall call = {.mission = mission, .event = event};
         if (event->kind == WORLD_EVENT_REMOVED) {

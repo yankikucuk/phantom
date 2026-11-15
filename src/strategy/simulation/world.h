@@ -525,6 +525,33 @@ bool visibilitySeesEntity(const VisibilityView* view, const EntityDefinition* ty
 bool worldCanPlace(const World* world, uint8_t player, uint16_t entityType, WorldPosition position);
 
 /*
+ * How worldCreateBuilding puts a building on the map. A building under
+ * construction appears as a placed one does: it reports that it was
+ * finished, so the renderer raises it from the ground and the audio plays
+ * the placing sound, and it brings its free unit. A building that is not
+ * under construction stands at once, as the buildings of a map do at the
+ * start, without an event and without a free unit. When the rules are
+ * kept, the cells must be buildable and the building must lie within the
+ * placement distance of one of its owner's buildings, as for a player.
+ */
+typedef struct BuildingCreation {
+    bool underConstruction;
+    bool keepRules;
+} BuildingCreation;
+
+/*
+ * Creates a building of the entity type for the owner whose footprint has
+ * its south-western cell at (x, y), for missions that build outside the
+ * factories, and returns its handle. Whatever the rules, the footprint
+ * must lie on the map and its cells must hold no building, no resource
+ * left and no unit on the ground, because a building there would trap
+ * units or bury a field. It returns HANDLE_NONE when the type is no
+ * building, the place is refused or the world is full. Nothing is paid.
+ */
+Handle worldCreateBuilding(World* world, uint16_t entityType, uint8_t owner, int32_t x, int32_t y,
+                           BuildingCreation creation);
+
+/*
  * Adds an entity of the given type for a player and returns its handle, or
  * HANDLE_NONE when the world is full or an argument is out of range.
  */

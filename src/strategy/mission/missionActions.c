@@ -534,6 +534,29 @@ const char* missionCreateUnits(Mission* mission, int64_t player, const char* typ
     return NULL;
 }
 
+const char* missionCreateBuildings(Mission* mission, int64_t player, const char* type, int64_t x,
+                                   int64_t y, BuildingCreation creation, MissionVisitor visitor) {
+    World* world = mission->world;
+    if (!isPlayer(mission, player)) {
+        return NOT_A_PLAYER;
+    }
+    int32_t typeIndex = missionFindType(mission, type);
+    if (typeIndex < 0 ||
+        !(world->definitions.entityTypes[typeIndex].components & COMPONENT_BUILDING)) {
+        return "the type must name a building";
+    }
+    if (!isCell(mission, x, y)) {
+        return NOT_A_CELL;
+    }
+    Handle building = worldCreateBuilding(world, (uint16_t)typeIndex, (uint8_t)(player - 1),
+                                          (int32_t)x, (int32_t)y, creation);
+    if (!handleIsNone(building)) {
+        MissionUnit description = missionDescribe(mission, handleIndex(building));
+        hand(visitor, &description);
+    }
+    return NULL;
+}
+
 /*
  * Applies the order to the units of the ids, as one command per owner and
  * per COMMAND_MAX_ENTITIES units, because a command may only name the

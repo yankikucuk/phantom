@@ -92,16 +92,40 @@ static int32_t fieldInCell(const ResourceFields* fields, uint32_t cell) {
     return low < fields->count && fields->cells[low] == cell ? (int32_t)low : -1;
 }
 
-/* Tells whether a cell lies on the map, may be built on and holds no building or resource. */
-static bool cellIsBuildable(const World* world, int32_t x, int32_t y) {
+/*
+ * Tells whether a cell lies on the map and holds no building and no
+ * resource, which every building needs, whatever the rules of placement.
+ */
+static bool cellIsFree(const World* world, int32_t x, int32_t y) {
     const Grid* grid = &world->grid;
     uint32_t cell = gridCell(grid, x, y);
-    if (cell == GRID_OUTSIDE || grid->buildingCover[cell] != 0 ||
-        !world->definitions.terrainClasses[grid->terrain[cell]].buildable) {
+    if (cell == GRID_OUTSIDE || grid->buildingCover[cell] != 0) {
         return false;
     }
     int32_t field = fieldInCell(&world->resources, cell);
     return field < 0 || world->resources.amounts[field] == 0;
+}
+
+/* Tells whether a cell is free and its terrain may be built on. */
+static bool cellIsBuildable(const World* world, int32_t x, int32_t y) {
+    if (!cellIsFree(world, x, y)) {
+        return false;
+    }
+    uint8_t terrainClass = world->grid.terrain[gridCell(&world->grid, x, y)];
+    return world->definitions.terrainClasses[terrainClass].buildable;
+}
+
+/* Tells whether every cell of the footprint is free, and buildable when the rules are kept. */
+static bool footprintIsOpen(const World* world, Footprint footprint, bool keepRules) {
+    for (int32_t y = footprint.y; y < footprint.y + footprint.height; y++) {
+        for (int32_t x = footprint.x; x < footprint.x + footprint.width; x++) {
+            bool open = keepRules ? cellIsBuildable(world, x, y) : cellIsFree(world, x, y);
+            if (!open) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 static bool insideFootprint(Footprint footprint, WorldPosition position) {
@@ -112,11 +136,13 @@ static bool insideFootprint(Footprint footprint, WorldPosition position) {
 }
 
 /*
- * Tells whether no unit stands on the ground in the footprint, and whether
- * a building of the player lies within the placement distance of it.
+ * Tells whether no unit stands on the ground in the footprint, and, when
+ * the rules are kept, whether a building of the player lies within the
+ * placement distance of it.
  */
-static bool isFreeAndNearOwnBuilding(const World* world, uint8_t player, Footprint footprint) {
-    bool near = false;
+static bool isFreeAndNearOwnBuilding(const World* world, uint8_t player, Footprint footprint,
+                                     bool keepRules) {
+    bool near = !keepRules;
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
         if (record == NULL) {
@@ -127,7 +153,7 @@ static bool isFreeAndNearOwnBuilding(const World* world, uint8_t player, Footpri
             insideFootprint(footprint, world->positions[index])) {
             return false;
         }
-        if ((record->components & COMPONENT_BUILDING) && !record->dying &&
+        if (keepRules && (record->components & COMPONENT_BUILDING) && !record->dying &&
             world->owners[index] == player) {
             Footprint other = footprintOf(typeOf(world, index), world->positions[index]);
             near |= footprintGap(footprint, other) <=
@@ -147,14 +173,41 @@ bool worldCanPlace(const World* world, uint8_t player, uint16_t entityType,
         return false;
     }
     Footprint footprint = footprintOf(type, position);
-    for (int32_t y = footprint.y; y < footprint.y + footprint.height; y++) {
-        for (int32_t x = footprint.x; x < footprint.x + footprint.width; x++) {
-            if (!cellIsBuildable(world, x, y)) {
-                return false;
-            }
+    return footprintIsOpen(world, footprint, true) &&
+           isFreeAndNearOwnBuilding(world, player, footprint, true);
+}
+
+/* Returns the centre of a footprint, where the building that covers it stands. */
+static WorldPosition centreOf(Footprint footprint) {
+    return (WorldPosition){
+        fixedFromInt(footprint.x) + fixedFromRatio(footprint.width, 2),
+        fixedFromInt(footprint.y) + fixedFromRatio(footprint.height, 2),
+        0,
+    };
+}
+
+/*
+ * Puts a building of the type on the footprint for the player. A building
+ * that is placed, as opposed to one that stands from the start, reports
+ * that it was finished, which lets the renderer raise it from the ground,
+ * and brings its free unit along. Returns HANDLE_NONE when the world is full.
+ */
+static Handle putBuilding(World* world, uint16_t entityType, uint8_t player, Footprint footprint,
+                          bool placed) {
+    const EntityDefinition* type = &world->definitions.entityTypes[entityType];
+    WorldPosition centre = centreOf(footprint);
+    Handle building = worldSpawn(world, entityType, player, centre, 0);
+    if (handleIsNone(building)) {
+        return HANDLE_NONE;
+    }
+    if (placed) {
+        recordEvent(world, WORLD_EVENT_BUILDING_FINISHED, handleIndex(building));
+        if (type->building.hasFreeUnit) {
+            spawnBeside(world, handleIndex(building), type->building.freeUnit, centre);
         }
     }
-    return isFreeAndNearOwnBuilding(world, player, footprint);
+    summarizePlayers(world);
+    return building;
 }
 
 /*
@@ -176,21 +229,26 @@ static void applyPlace(World* world, const Command* command) {
     }
     const EntityDefinition* type = &world->definitions.entityTypes[command->parameter];
     Footprint footprint = footprintOf(type, command->targetPosition);
-    WorldPosition centre = {
-        fixedFromInt(footprint.x) + fixedFromRatio(footprint.width, 2),
-        fixedFromInt(footprint.y) + fixedFromRatio(footprint.height, 2),
-        0,
-    };
-    Handle building = worldSpawn(world, command->parameter, command->player, centre, 0);
-    if (handleIsNone(building)) {
-        return;
+    if (!handleIsNone(putBuilding(world, command->parameter, command->player, footprint, true))) {
+        factoryRemoveOrder(factory, 0);
     }
-    factoryRemoveOrder(factory, 0);
-    recordEvent(world, WORLD_EVENT_BUILDING_FINISHED, handleIndex(building));
-    if (type->building.hasFreeUnit) {
-        spawnBeside(world, handleIndex(building), type->building.freeUnit, centre);
+}
+
+Handle worldCreateBuilding(World* world, uint16_t entityType, uint8_t owner, int32_t x, int32_t y,
+                           BuildingCreation creation) {
+    if (entityType >= world->definitions.entityTypeCount || owner >= world->playerCount) {
+        return HANDLE_NONE;
     }
-    summarizePlayers(world);
+    const EntityDefinition* type = &world->definitions.entityTypes[entityType];
+    if (!(type->components & COMPONENT_BUILDING)) {
+        return HANDLE_NONE;
+    }
+    Footprint footprint = {x, y, type->building.width, type->building.height};
+    if (!footprintIsOpen(world, footprint, creation.keepRules) ||
+        !isFreeAndNearOwnBuilding(world, owner, footprint, creation.keepRules)) {
+        return HANDLE_NONE;
+    }
+    return putBuilding(world, entityType, owner, footprint, creation.underConstruction);
 }
 
 /* Returns the slot of a numbered entity of the command when it is a building that can be built. */

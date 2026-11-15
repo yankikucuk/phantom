@@ -244,6 +244,17 @@ size_t phantomMissionCreateUnits(PhantomMission* mission, int player, const char
     return created ? array.count : 0;
 }
 
+uint32_t phantomMissionCreateBuilding(PhantomMission* mission, int player, const char* type, int x,
+                                      int y, PhantomBuildingOptions options) {
+    uint32_t id = 0;
+    IdArray array = {&id, 1, 0};
+    BuildingCreation creation = {options.underConstruction, options.checkRules};
+    done(mission, "phantomMissionCreateBuilding",
+         missionCreateBuildings(runtimeOf(mission), player, type, x, y, creation,
+                                (MissionVisitor){collectId, &array}));
+    return id;
+}
+
 bool phantomMissionMove(PhantomMission* mission, const uint32_t* ids, size_t count, int x, int y) {
     if ((ids == NULL && count > 0) || count > WORLD_MAX_ENTITIES) {
         return done(mission, "phantomMissionMove", "the ids are missing or too many");

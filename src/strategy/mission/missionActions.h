@@ -122,6 +122,16 @@ const char* missionCreateUnits(Mission* mission, int64_t player, const char* typ
                                int64_t y, int64_t count, int64_t degrees, MissionVisitor visitor);
 
 /*
+ * Creates a building of a type for a player whose footprint has its
+ * south-western cell at the cell, finished or under construction, and
+ * with or without the rules of placement (worldCreateBuilding). It hands
+ * over the new building, or nothing when the place is refused, which is
+ * no error.
+ */
+const char* missionCreateBuildings(Mission* mission, int64_t player, const char* type, int64_t x,
+                                   int64_t y, BuildingCreation creation, MissionVisitor visitor);
+
+/*
  * Sends the units of the ids to the middle of the cell, or makes them
  * attack the target, as one command per owner and per COMMAND_MAX_ENTITIES
  * units. Ids of dead units are left out.

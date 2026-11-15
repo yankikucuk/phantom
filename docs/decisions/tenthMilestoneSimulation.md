@@ -62,3 +62,72 @@ with the game's own components. `productionTest` checks the share at
 full health, at 65.5, at the last fraction of a point and without the
 flag; it fails when the share is not applied. `definitionsTest` checks
 that the test game loads the flag and that the flag joins the hash.
+
+## 2. Missions create buildings
+
+| Part | Layer | Where |
+|---|---|---|
+| Creating a building outside the factories (`worldCreateBuilding`) | Toolkit | `strategy/simulation/buildCommands.c`, `strategy/simulation/world.h` |
+| The mission action and `world.createBuildings` in Lua | Toolkit | `strategy/mission/missionActions.c`, `strategy/mission/missionApi.c` |
+| `phantomMissionCreateBuilding` for missions in C | Public interface | `include/phantom/mission.h`, `api/mission.c` |
+| Version 3 of the Lua interfaces | Toolkit | `strategy/data/luaInterface.h` |
+
+A mission creates a building with
+
+    local ids = world.createBuildings(1, "refinery", 40, 12,
+        { underConstruction = true, checkRules = true })
+
+The cell names the south-western cell of the footprint, which is how a
+map's author counts cells and needs no knowledge of how the toolkit
+centres a footprint. The call returns a list, as `world.createUnits`
+does: the new building's id, or nothing when the place is refused. A
+refused place is no error, because a mission often cannot know whether a
+unit has walked onto the spot; a wrong argument (no such player, a type
+that is not a building, a cell off the map, options that are not a
+table) raises one, as the other actions do.
+
+The simulation has no construction state: a building is finished in its
+factory and appears whole when it is placed, and the rise of the ninth
+milestone's C4 is drawn by the renderer from the event of a placed
+building. So the two ways of appearing are the two the toolkit already
+had. A building under construction appears as a placed one does: it
+reports that it was finished, so the renderer raises it from the ground
+and the audio plays the placing sound, and it brings its free unit, as a
+refinery its harvester. Without the option it stands at once, as the
+buildings of a map do at the start, without an event and without a free
+unit. Both count for their owner's power and tech tree at once. A
+mission does not hear `onBuildingFinished` for the buildings it creates
+itself: the script already holds their ids, and before this change a
+handler that created one would have been called again from within the
+same pass over the events, while a timer that created one would not
+have been, which no author could rely on. The mission now handles only
+the events that the world's tick reported.
+
+With `checkRules` the place must satisfy what a player's placement must:
+buildable terrain and the placement distance from one of the owner's
+buildings. Without it, the default, missions build where they please, as
+`world.createUnits` already ignores production. Some things refuse a
+place whatever the options: a footprint that leaves the map, another
+building, a resource that is left in a cell and a unit on the ground. A
+building on top of a unit would trap it, and one on a field would bury
+resources that harvesters still head for; both would break the
+simulation rather than a rule of the game. Flying units never refuse a
+place, as for players. Nothing is paid, as for units.
+
+The C interface mirrors Lua, as `engineSdk.md` asks:
+`phantomMissionCreateBuilding` takes a `PhantomBuildingOptions` and
+returns the id, or 0. It creates one building, so it returns an id rather
+than filling an array. Adding a function raised the Lua interface to
+version 3; mods that state version 2 keep working, and the reference was
+regenerated.
+
+Computer opponents and behaviours were left as they are. Opponents build
+through production and the place command, like a player, so they stay
+fair; a behaviour acts on its own entity. Neither has a use for buildings
+from nowhere that the owner named.
+
+`missionTest` checks every refusal, both rule modes, the two ways of
+appearing, the free unit, the power of the new plants and that the
+mission does not hear of its own buildings; the last check fails when
+the mission walks the events that its handlers add. `nativeMissionTest`
+checks the C function, its event and its refusal as an error.

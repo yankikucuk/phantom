@@ -186,6 +186,31 @@ static void testQuestions(void) {
     closeStage(stage);
 }
 
+/*
+ * Buildings come as they do through world.createBuildings: next to the
+ * yard with the rules, anywhere free without them, never on the ore, and a
+ * name that is no building is refused as an error.
+ */
+static void testCreateBuilding(void) {
+    Stage* stage = openStage();
+    PhantomMission* mission = (PhantomMission*)stage->mission;
+    PhantomBuildingOptions rules = {.checkRules = true};
+    CHECK(phantomMissionCreateBuilding(mission, 1, "plant", 15, 15, rules) == 0);
+    uint32_t near = phantomMissionCreateBuilding(mission, 1, "plant", 8, 4, rules);
+    PhantomUnit unit;
+    CHECK(near != 0 && phantomMissionUnit(mission, near, &unit) && unit.building);
+    PhantomBuildingOptions rising = {.underConstruction = true};
+    CHECK(phantomMissionCreateBuilding(mission, 2, "refinery", 15, 15, rising) != 0);
+    CHECK(stage->world.eventCount == 1 &&
+          stage->world.events[0].kind == WORLD_EVENT_BUILDING_FINISHED);
+    CHECK(phantomMissionCreateBuilding(mission, 1, "plant", 4, 19, (PhantomBuildingOptions){0}) ==
+          0);
+    CHECK(missionErrorCount(stage->mission) == 0);
+    CHECK(phantomMissionCreateBuilding(mission, 1, "shooter", 10, 10, rules) == 0);
+    CHECK(missionErrorCount(stage->mission) == 1);
+    closeStage(stage);
+}
+
 /* A refused call does nothing and becomes the mission's latest error; the handler goes on. */
 static void testRefusalsBecomeErrors(void) {
     Stage* stage = openStage();
@@ -245,6 +270,7 @@ static void testStateIsSaved(void) {
 int main(void) {
     testEventsReachTheHandlers();
     testQuestions();
+    testCreateBuilding();
     testRefusalsBecomeErrors();
     testStateIsSaved();
     return EXIT_SUCCESS;

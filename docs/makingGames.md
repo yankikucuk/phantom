@@ -118,9 +118,10 @@ let `phantomCheckDeterminism` watch it.
 
 - **Missions** (`phantom/mission.h`) react to events: the start, timers
   and intervals, units destroyed, buildings finished and units entering
-  watched areas. They ask about the world, create units, give orders,
-  show messages and objectives, play sounds, music and videos, and decide
-  who wins.
+  watched areas. They ask about the world, create units and buildings
+  (finished, or rising as if placed, with or without the rules of
+  placement), give orders, show messages and objectives, play sounds,
+  music and videos, and decide who wins.
 - **Computer opponents** (`phantom/opponent.h`) think every half second.
   They see only what their player sees and act only through orders,
   which go through the same checks as a human player's.

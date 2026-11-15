@@ -10,7 +10,8 @@
  * of the interfaces, docs/reference/lua.md, is generated from the code.
  *
  * Version 2 added world.attackMove for computer opponents.
+ * Version 3 added world.createBuildings for missions.
  */
 enum {
-    LUA_INTERFACE_VERSION = 2,
+    LUA_INTERFACE_VERSION = 3,
 };
