@@ -75,7 +75,7 @@ static FrontEndSetup setupOf(void) {
 }
 
 /* Starts a front end, lets the test click through it, and ends it. */
-static FrontEnd* open(const FrontEndSetup* setup, FrontEndResult* result) {
+static FrontEnd* openFrontEnd(const FrontEndSetup* setup, FrontEndResult* result) {
     FrontEnd* front = frontEndCreate(setup, result);
     CHECK(front != NULL);
     PlatformInput nothing = {0};
@@ -86,7 +86,7 @@ static FrontEnd* open(const FrontEndSetup* setup, FrontEndResult* result) {
 static void testSkirmishAndMission(void) {
     FrontEndSetup setup = setupOf();
     static FrontEndResult result;
-    FrontEnd* front = open(&setup, &result);
+    FrontEnd* front = openFrontEnd(&setup, &result);
     CHECK(!clickMain(front, 0));
     /* The skirmish screen is kept as a picture in the test output, for people to look at. */
     PlatformInput still = {.mouseX = 1.0F, .mouseY = 1.0F, .mouseInWindow = true};
@@ -102,7 +102,7 @@ static void testSkirmishAndMission(void) {
     CHECK(result.match.opponents[0].difficulty == OPPONENT_NORMAL);
     frontEndDestroy(front);
 
-    front = open(&setup, &result);
+    front = openFrontEnd(&setup, &result);
     CHECK(!clickMain(front, 1));
     CHECK(clickAction(front));
     CHECK(result.choice == FRONT_END_PLAY && result.match.missionName != NULL);
@@ -113,7 +113,7 @@ static void testSkirmishAndMission(void) {
 static void testLoadSettingsCampaignAndQuit(void) {
     FrontEndSetup setup = setupOf();
     static FrontEndResult result;
-    FrontEnd* front = open(&setup, &result);
+    FrontEnd* front = openFrontEnd(&setup, &result);
     /* The player's folder holds no saved game, so Load does nothing. */
     CHECK(!clickMain(front, 3));
     CHECK(!clickAction(front));
@@ -134,7 +134,7 @@ static void testLoadSettingsCampaignAndQuit(void) {
     CHECK(result.choice == FRONT_END_CAMPAIGN && strcmp(result.campaign, "ridge") == 0);
     frontEndDestroy(front);
 
-    front = open(&setup, &result);
+    front = openFrontEnd(&setup, &result);
     CHECK(clickMain(front, MAIN_ROWS - 1));
     CHECK(result.choice == FRONT_END_QUIT);
     frontEndDestroy(front);
