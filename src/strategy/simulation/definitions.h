@@ -198,11 +198,18 @@ typedef struct TurretDefinition {
  * appears beside the building once it has been placed. A building that
  * provides the minimap gives its owner the minimap while it stands and
  * operates, once a game has such a building at all.
+ *
+ * When power follows health, a building that makes power makes only the
+ * share of it that its health is of its maximum, rounded down, so a
+ * damaged plant gives less and a plant at full health gives all of it.
+ * Without the flag, as before, a standing plant makes its whole power.
+ * Buildings that use power always use all of it.
  */
 typedef struct BuildingDefinition {
     uint8_t width;
     uint8_t height;
     int32_t power;
+    bool powerFollowsHealth;
     bool needsPower;
     bool hasFreeUnit;
     uint16_t freeUnit;

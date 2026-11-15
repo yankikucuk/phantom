@@ -184,6 +184,33 @@ static void testPowerShortage(void) {
 }
 
 /*
+ * A plant whose power follows its health makes the share of its 20 power
+ * that its health is of 100, rounded down: 20 at full health, 13 at 65.5,
+ * none at the last fraction of a point. The barracks still use all 30.
+ * Without the flag a damaged plant makes its whole power, as before.
+ */
+static void testPowerFollowsHealth(void) {
+    Base base;
+    createBase(&base, true);
+    World* world = &base.world;
+    worldSpawn(world, TEST_BARRACKS, 0, testPosition(14, 5), 0);
+    uint32_t plant = handleIndex(base.plant);
+    world->healths[plant] = 65 * FIXED_ONE + FIXED_ONE / 2;
+    tickTimes(world, 1);
+    CHECK(world->players[0].powerMade == 20 && world->players[0].powerUsed == 30);
+    world->definitions.entityTypes[TEST_PLANT].building.powerFollowsHealth = true;
+    tickTimes(world, 1);
+    CHECK(world->players[0].powerMade == 13 && world->players[0].powerUsed == 30);
+    world->healths[plant] = 1;
+    tickTimes(world, 1);
+    CHECK(world->players[0].powerMade == 0);
+    world->healths[plant] = 100 * FIXED_ONE;
+    tickTimes(world, 1);
+    CHECK(world->players[0].powerMade == 20);
+    worldDestroy(world);
+}
+
+/*
  * A finished dummy leaves its barracks for a free cell beside it and walks
  * to the rally point, and the next one appears in another cell.
  */
@@ -596,6 +623,7 @@ int main(void) {
     testQueueLimit();
     testTechTree();
     testPowerShortage();
+    testPowerFollowsHealth();
     testUnitsLeaveForTheRallyPoint();
     testPlacementRules();
     testFreeUnit();

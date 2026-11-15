@@ -240,7 +240,8 @@ static bool readBuild(Loader* loader, const GameDefinitions* definitions, const 
 
 /*
  * Reads the optional power of a building, which is positive when it makes
- * power, and whether the building needs power to operate.
+ * power, whether the power it makes follows its health, and whether the
+ * building needs power to operate.
  */
 static bool readPower(Loader* loader, const char* place, BuildingDefinition* building) {
     if (!loaderOpenTable(loader, place, "building")) {
@@ -249,6 +250,8 @@ static bool readPower(Loader* loader, const char* place, BuildingDefinition* bui
     int64_t power = 0;
     bool valid = (!scriptHasField(loader->script, "power") ||
                   loaderInteger(loader, place, "power", -LARGEST_POWER, LARGEST_POWER, &power)) &&
+                 loaderOptionalBoolean(loader, place, "powerFollowsHealth", false,
+                                       &building->powerFollowsHealth) &&
                  loaderOptionalBoolean(loader, place, "needsPower", false, &building->needsPower);
     scriptClose(loader->script);
     building->power = (int32_t)power;
@@ -396,6 +399,11 @@ void economyHashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, type->building.needsPower);
     stateHashUint32(hash, type->building.hasFreeUnit);
     stateHashUint32(hash, type->building.freeUnit);
+    /* Only a building whose power follows its health adds to the hash, so other games keep theirs.
+     */
+    if (type->building.powerFollowsHealth) {
+        stateHashUint32(hash, type->building.powerFollowsHealth);
+    }
     stateHashUint32(hash, type->harvester.resource);
     stateHashUint32(hash, type->harvester.capacity);
     stateHashUint32(hash, (uint32_t)type->harvester.gatherPerTick);

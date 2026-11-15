@@ -151,6 +151,8 @@ static void testEconomy(void) {
     CHECK(yard->components & COMPONENT_FACTORY && yard->factory.queueLength == 5);
     CHECK(yard->buildable && yard->build.producers == 0);
     CHECK(findType(&definitions, "powerPlant")->building.power == 100);
+    CHECK(findType(&definitions, "powerPlant")->building.powerFollowsHealth);
+    CHECK(!refinery->building.powerFollowsHealth);
     const EntityDefinition* rifleman = findType(&definitions, "rifleman");
     CHECK(rifleman->build.producers == setOf(&definitions, "barracks"));
     CHECK(rifleman->build.prerequisites == 0 && rifleman->build.ticks == 120);
@@ -169,6 +171,11 @@ static void testHashIsStable(void) {
     CHECK(definitionsHash(&first) != definitionsHash(&second));
     second = first;
     second.rules.sellShare++;
+    CHECK(definitionsHash(&first) != definitionsHash(&second));
+    /* Power that follows health joins the hash, but only where a building turns it on. */
+    second = first;
+    second.entityTypes[definitionsFindEntityType(&first, "powerPlant")]
+        .building.powerFollowsHealth = false;
     CHECK(definitionsHash(&first) != definitionsHash(&second));
 }
 

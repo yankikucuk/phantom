@@ -77,7 +77,9 @@ hold no logic, so balancing a game needs no new build.
   the units and buildings with the toolkit's components (movement,
   weapon, turret, health, sight, building, harvester, refinery, factory,
   power, and `minimapProvider`, which makes the minimap depend on owning
-  such a building) and the game's own.
+  such a building) and the game's own. A building that says
+  `powerFollowsHealth = true` makes only the share of its power that its
+  health is of its maximum, so damaged plants give less.
 - `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
   them as `.phx` packages. A map that names `mission = "name"` is played
   as that mission.

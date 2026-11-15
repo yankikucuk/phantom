@@ -23,6 +23,30 @@ static const EntityDefinition* typeOf(const World* world, uint32_t index) {
     return &world->definitions.entityTypes[world->entityTypes[index]];
 }
 
+/*
+ * Returns the power that a standing building makes, or the negative power
+ * it uses. A maker whose power follows its health makes the share of its
+ * power that its health is of its maximum, rounded down in 64-bit integers,
+ * so the result is the same on every machine and never exceeds the full
+ * power; a type without a maximum health makes all of it.
+ */
+static int32_t powerOf(const World* world, uint32_t index) {
+    const EntityDefinition* type = typeOf(world, index);
+    int32_t power = type->building.power;
+    Fixed maximum = type->health.maximum;
+    if (power <= 0 || !type->building.powerFollowsHealth || maximum <= 0) {
+        return power;
+    }
+    Fixed health = world->healths[index];
+    if (health <= 0) {
+        return 0;
+    }
+    if (health >= maximum) {
+        return power;
+    }
+    return (int32_t)((int64_t)power * health / maximum);
+}
+
 void summarizePlayers(World* world) {
     for (uint32_t player = 0; player < world->playerCount; player++) {
         PlayerEconomy* economy = &world->players[player];
@@ -36,7 +60,7 @@ void summarizePlayers(World* world) {
             continue;
         }
         PlayerEconomy* economy = &world->players[world->owners[index]];
-        int32_t power = typeOf(world, index)->building.power;
+        int32_t power = powerOf(world, index);
         if (power > 0) {
             economy->powerMade += power;
         } else {
