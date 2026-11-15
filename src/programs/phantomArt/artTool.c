@@ -497,11 +497,17 @@ static bool startTask(const ArtWork* work, RenderTask* task, uint32_t jobs) {
     uint32_t threads = childProcessCoreCount() / jobs;
     char threadText[16];
     snprintf(threadText, sizeof threadText, "%u", jobs > 1 && threads > 0 ? threads : 0);
+    /*
+     * Blender exits with 0 when the script raises an exception, unless
+     * --python-exit-code says otherwise, which must come before --python.
+     */
     const char* arguments[] = {work->settings.blender,
                                "--background",
                                "--factory-startup",
                                "--threads",
                                threadText,
+                               "--python-exit-code",
+                               "1",
                                "--python",
                                script,
                                "--",
