@@ -1,0 +1,150 @@
+# The engine as a kit for making games
+
+## Context
+
+Phantom began as the engine of one game, with that game's content in the
+same repository and its missions and computer opponents written in Lua.
+The owner decided that Phantom is a game engine product: whoever
+downloads it makes their own games with what it offers, in their own
+projects and repositories. Games are written in C. Lua is no longer a way
+of making a game; it is the way players modify a game that already
+exists, and only where the game's maker allows it.
+
+This replaces the roles that `luaScripting.md` gave Lua for missions and
+computer opponents, and the line of `engineLayers.md` that kept a game's
+content inside this repository. Everything else in those notes stands:
+the layers, the deterministic Lua mode, the sandbox and the mod packages.
+
+## Decision
+
+### What is shipped
+
+The engine is shipped as a kit, the same on macOS, Windows and Linux:
+
+| Part | What it is |
+|---|---|
+| The library `phantom` | The engine, network and strategy layers, built as one shared library. Only the functions of the public interface are exported; every other symbol stays inside the library. |
+| The public headers | `include/phantom/`, one header per area and `phantom/phantom.h`, which includes them all. A game includes nothing else of the engine. |
+| The tools | `phantomEdit`, `phantomArt` and `phantomPack`, which work on a game's data folder and need none of its code. |
+| The CMake package | `find_package(Phantom CONFIG)` gives the target `Phantom::phantom`, the tools as imported programs and the function `phantomAddGame`, which builds a game's program and copies the library beside it. |
+| A project template | A small game project that builds and runs as it is, which a maker copies to start. |
+
+A shared library keeps the engine's internal names out of the game's
+link, so a game may name its own functions freely. The deterministic
+rules do not depend on how the library is linked.
+
+### The public interface
+
+- Public names carry the prefix `phantom` for functions and `Phantom` for
+  types and constants (`phantomRun`, `PhantomGame`, `PHANTOM_VERSION`).
+  Internal names keep the shorter style of the rest of the code.
+- Engine objects are opaque to a game. A game asks for and changes what it
+  needs through functions, so the layout of the engine's arrays can change
+  without breaking games.
+- The interface is versioned by semantic versioning. A game is compiled
+  against a major version and states it in its description; the engine
+  refuses a game of another major version at start. Minor versions only
+  add.
+- Fixed-point numbers, angles and the deterministic random numbers are
+  part of the public interface, since a game's simulation code needs
+  them. Their functions are inline in the headers.
+
+### A game describes itself and calls the engine
+
+A game's program is small. Its `main` fills a `PhantomGame` and calls
+`phantomRun(&game, argc, argv)`, which reads the standard command line
+and runs everything else: the window or the headless mode, the lobby,
+matches, saves, replays, multiplayer and the main loop. The description
+holds:
+
+- the game's name and version, and the folder of its data;
+- the missions, the computer opponents, the components and the systems the
+  game defines in C;
+- the parts of the game that mods may change.
+
+The name and version of the game enter the definitions hash, so two
+machines with different builds of a game never play together, since the
+hash cannot see the game's code.
+
+### Game logic in C
+
+- **Missions.** A mission is a set of callbacks that react to the events
+  the Lua missions knew (start, interval, timer, destroyed, area entered,
+  building finished) and act through the same queries and actions. A map
+  names its mission in `map.lua` (`mission = "foothold"`).
+- **Computer opponents.** An opponent is a callback that thinks at the
+  same moments as before and may only give commands.
+- **Components and systems.** A game may give entities components of its
+  own, which a definition names and fills from its Lua table. A system of
+  the game runs in one of a few fixed slots of the tick, such as after the
+  commands, after movement, after combat and before dead entities are
+  removed, and visits entities in id order.
+- **State.** Every piece of game state that the engine keeps for a
+  mission, an opponent or a component is a block of plain bytes of a size
+  the game states. The engine owns the memory, saves the bytes as they are
+  and hashes them, so the game never writes save code. Such a block may
+  not hold pointers. All supported machines are little-endian.
+- **Determinism.** A game's simulation code follows the engine's rules:
+  no floating point, randomness only from the engine's generator, no
+  dependence on memory addresses or the clock. The CMake package offers a
+  check that scans the folders a game names as its simulation code for
+  floating point, like the engine's own check.
+
+### Modding
+
+The description says which parts mods may change: definitions, maps,
+missions, computer opponents and behaviours of entities. Nothing is open
+unless the game opens it. When modding is closed, the engine refuses
+every `.phm` package and loads the game's data only from its own folder
+or package. When a part is open, a mod changes it in Lua, in the
+deterministic and sandboxed mode `luaScripting.md` describes; the Lua
+interfaces for missions, opponents and behaviours mirror the C ones. The
+permissions live in the game's code rather than in a data file, so a mod
+cannot open what the game keeps closed. Active mods enter the definitions
+hash as before.
+
+### Data stays data
+
+Definitions, map metadata, terrain sets, model recipes and the game's
+settings stay Lua tables in the game's project. They hold no logic, they
+are read once in a sandboxed state while the game loads, and they let a
+maker change the balance of a game without building it again.
+
+### The games beside the engine
+
+The proving ground leaves this repository and becomes the first real
+game, in a repository of its own that keeps its history and builds
+against an installed kit. This repository keeps a small test game in
+`tests/game/`, with the content the tests need and a program that uses
+only the public interface. Building it in every test run proves that the
+public interface is enough to make a game. A further test builds an
+outside project against the installed kit.
+
+## Order of the work
+
+1. This note.
+2. The public interface's skeleton: the shared library, the export
+   macro, hidden internal symbols, and a layer rule that code outside the
+   engine may include only `phantom/` headers.
+3. `phantomRun` and the game description: the main loop moves from the
+   program into the toolkit.
+4. Game logic in C: missions, opponents, components and systems, and the
+   byte blocks of their state in saves and hashes.
+5. The modding permissions.
+6. The test game in `tests/game/`.
+7. Installing, the CMake package, the outside-project test and the
+   project template.
+8. The proving ground moves to its own repository, with its mission and
+   opponent rewritten in C.
+9. The documentation for makers of games.
+
+## Consequences
+
+- Making a game needs a C compiler and CMake, not only a text editor.
+  Balancing a game still needs only its data files.
+- The Lua mission and opponent runtimes stay, as the way mods add
+  missions and opponents. The test game keeps a Lua mission and a Lua
+  opponent in a test mod so that this path stays tested.
+- A dedicated server can no longer be one program for every game, since
+  each game's logic is its own code; it becomes a mode of each game's
+  program, or a second program built from the same game.

@@ -314,6 +314,18 @@ game into a slot the computer took, catching up from the game a playing
 machine sends. The choices are in
 `docs/decisions/seventhMilestoneSecondPart.md`.
 
+## The eighth milestone: the engine as a kit
+
+Phantom becomes a kit that anyone can download to make their own games, in
+their own projects: one shared library with a public interface under
+`include/phantom/`, the tools, a CMake package and a project template.
+Games are written in C and describe themselves to the engine, which runs
+the main loop, matches, saves, replays and multiplayer; Lua is only for
+mods, where a game allows them. The proving ground moves to a repository
+of its own, and a small test game here proves that the public interface
+is enough. The choices and the order of the work are in
+`docs/decisions/engineSdk.md`.
+
 ## Platforms
 
 Windows builds are produced by cross-compiling on a Mac with Clang and

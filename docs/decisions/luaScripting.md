@@ -1,5 +1,10 @@
 # Lua scripting for missions, mods and the computer opponent
 
+> **Changed later.** Games are written in C and Lua is only for mods, where a
+> game allows them (`engineSdk.md`). Missions and computer opponents are
+> the game's C code; the Lua runtimes described here remain as the way
+> mods add them.
+
 ## The roles of Lua
 
 Lua has four roles in Phantom. It describes the game definitions, which

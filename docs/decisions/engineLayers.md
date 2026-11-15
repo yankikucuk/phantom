@@ -23,6 +23,9 @@ left the details to be decided along these rules.
 | Programs | `src/programs/` | The executables, which tie the layers together: `phantom`, `phantomEdit`, `phantomArt` and `phantomPack` | Everything |
 | Content | `games/<name>/` | A game's definitions, scripts, maps, art and sound, as data | Nothing in C |
 
+Games later moved out of this repository into their own projects, which
+use only the public interface (`engineSdk.md`).
+
 A layer depends only on the layers before it in the table. The network
 sits apart from the strategy toolkit so that the same lockstep and relay
 can serve another simulation, or run as a dedicated server, without the
