@@ -19,6 +19,15 @@
  * state hash.
  */
 
+/*
+ * Returns the middle of the cell at the coordinate in fixed point. Cells of
+ * a map lie far below the limit at which fixedFromInt saturates, so the
+ * plain product is the same number without a call for every cell.
+ */
+static int64_t cellMiddle(int32_t coordinate) {
+    return (int64_t)coordinate * FIXED_ONE + FIXED_ONE / 2;
+}
+
 static uint32_t cellCountOf(const World* world) {
     return world->grid.width * world->grid.height;
 }
@@ -51,8 +60,8 @@ static bool lineOfSight(const World* world, WorldPosition eye, Fixed eyeHeight, 
         return true;
     }
     uint32_t width = world->grid.width;
-    int64_t deltaX = (int64_t)fixedFromInt(targetX) + FIXED_ONE / 2 - eye.x;
-    int64_t deltaY = (int64_t)fixedFromInt(targetY) + FIXED_ONE / 2 - eye.y;
+    int64_t deltaX = cellMiddle(targetX) - eye.x;
+    int64_t deltaY = cellMiddle(targetY) - eye.y;
     int64_t targetHeight = world->cellHeights[(size_t)targetY * width + (size_t)targetX];
     int64_t rise = targetHeight - eyeHeight;
     for (int64_t step = 1; step < steps; step++) {
@@ -87,32 +96,41 @@ static void see(World* world, uint32_t index, Fixed range) {
     right = right >= (int32_t)world->grid.width ? (int32_t)world->grid.width - 1 : right;
     top = top >= (int32_t)world->grid.height ? (int32_t)world->grid.height - 1 : top;
     int64_t reach = (int64_t)range * range;
+    /*
+     * The width and the count live in locals: the cells are bytes, which
+     * may alias anything, so every store would otherwise reload the world.
+     */
+    size_t width = world->grid.width;
+    uint32_t explored = world->exploredCounts[player];
     for (int32_t y = bottom; y <= top; y++) {
-        int64_t apartY = (int64_t)fixedFromInt(y) + FIXED_ONE / 2 - position.y;
+        int64_t apartY = cellMiddle(y) - position.y;
         for (int32_t x = left; x <= right; x++) {
-            int64_t apartX = (int64_t)fixedFromInt(x) + FIXED_ONE / 2 - position.x;
+            int64_t apartX = cellMiddle(x) - position.x;
             if (apartX * apartX + apartY * apartY > reach) {
                 continue;
             }
             if (hillsHide && !lineOfSight(world, position, eyeHeight, x, y)) {
                 continue;
             }
-            uint8_t* cell = &view[(size_t)y * world->grid.width + (size_t)x];
+            uint8_t* cell = &view[(size_t)y * width + (size_t)x];
             if (!(*cell & VISIBILITY_EXPLORED)) {
-                world->exploredCounts[player]++;
+                explored++;
             }
             *cell |= VISIBILITY_SEEN | VISIBILITY_EXPLORED;
         }
     }
+    world->exploredCounts[player] = explored;
 }
 
 void refreshSight(World* world) {
     if (!world->fogOfWar) {
         return;
     }
+    /* A local pointer lets the loop run over many cells at once, as a reload per byte cannot. */
+    uint8_t* visibility = world->visibility;
     uint32_t cells = cellCountOf(world) * world->playerCount;
     for (uint32_t cell = 0; cell < cells; cell++) {
-        world->visibility[cell] &= (uint8_t)~VISIBILITY_SEEN;
+        visibility[cell] &= (uint8_t)~VISIBILITY_SEEN;
     }
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
