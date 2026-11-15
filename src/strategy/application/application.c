@@ -1471,10 +1471,34 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
  * returns false when a match could not start or a recording could not be
  * written; the screen says how the last match ended.
  */
+/*
+ * Forgets what the screen kept of the matches played before, as the
+ * window lives on from match to match: the player whose eyes a replay or
+ * a multiplayer slot chose, the videos seen, the network's notices, a
+ * stalled game and the chat, whose lines a new session counts from zero.
+ * A quick load within the matches keeps them, as it goes on with the same
+ * game.
+ */
+static void forgetEarlierMatches(Screen* screen) {
+    screen->localPlayer = LOCAL_PLAYER;
+    screen->seenCutsceneTick = 0;
+    screen->seenPanelVideoTick = 0;
+    screen->seenCutscene[0] = '\0';
+    screen->seenPanelVideo[0] = '\0';
+    screen->replacementsShown = 0;
+    screen->savesShown = 0;
+    screen->desyncShown = false;
+    screen->lostShown = false;
+    screen->stalled = false;
+    screen->waitingShown = false;
+    screen->chat = (ChatPanel){0};
+}
+
 static bool playMatches(Screen* screen, const Settings* settings) {
     screen->leave = false;
     screen->continueCampaign = false;
     screen->missionDecided = false;
+    forgetEarlierMatches(screen);
     MultiplayerSession session = {0};
     bool multiplayer = settings->hostPort != 0 || settings->joinAddress != NULL;
     Match* match =
