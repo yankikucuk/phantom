@@ -671,7 +671,7 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/engine/script` | The Lua host and its sandbox, and the values that scripts keep in saved games; the only code that uses the Lua interface |
 | `src/engine/data` | Reading Lua tables into C values, the player's settings, the capacities of names, and the definitions of the view and the fonts |
 | `src/engine/terrain` | Terrain sets, material weights, the fixed-point heights of the ground, and props |
-| `src/engine/render` | The camera for both views, the ground renderer of the terrain and its decals, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
+| `src/engine/render` | The camera for both views, the ground renderer of the terrain and its decals, the panel renderer of boxes, texts and videos, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
 | `src/engine/ui` | The widgets of tool panels, the panel builder that fits and wraps text, and the panel of a cinematic video |
 | `src/engine/sound` | Decoding sounds, streaming music and the mixer |
 | `src/engine/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |

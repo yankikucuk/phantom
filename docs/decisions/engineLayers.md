@@ -66,9 +66,13 @@ when the check fails. No include is excused.
   ground renderer, `engine/render/groundRenderer.c`, uploads the terrain
   with its blended materials and keeps it fresh after editing, lays the
   terrain set's decals on the hills, and gives every cell a colour for
-  minimaps; it was moved out of the scene renderer after the rest of the
-  layering. The scene renderer, which draws what stands on the ground,
-  the fog of war, the marks and the panels, is the toolkit's.
+  minimaps. The engine's panel renderer, `engine/render/panelRenderer.c`,
+  owns the fonts and their glyph atlas and draws boxes, texts and videos,
+  answering that it does not know a toolkit's kinds. Both were moved out
+  of the scene renderer after the rest of the layering. The scene
+  renderer, which draws what stands on the ground, the fog of war, the
+  marks, the icons and the minimap, is the toolkit's, and draws through
+  the two.
 - **Scripts.** The Lua host and its sandbox are the engine's; the mission
   and opponent interfaces are the toolkit's.
 - **Interface.** Widgets, the panel builder and the video panel are the
@@ -85,7 +89,5 @@ when the check fails. No include is excused.
 
 ## Postponed
 
-- Moving the drawing of the panel's boxes, texts and videos out of the
-  scene renderer into the engine.
 - Systems and components written in Lua.
 - A dedicated server program built from the network layer alone.

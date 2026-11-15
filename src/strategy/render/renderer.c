@@ -146,14 +146,10 @@ struct Renderer {
     uint8_t* fieldTypes;
     uint16_t* fieldStarts;
     uint32_t mapWidth;
-    /*
-     * The fonts, the texture of their glyph atlas and a mask without any
-     * owner's colour for it. The texture is uploaded again whenever the
-     * fonts are rasterised anew, for a new size or a new pixel density.
-     */
-    Fonts* fonts;
-    GraphicsTexture* fontAtlas;
-    GraphicsTexture* fontMask;
+    /* The engine's drawing of panels, which owns the fonts and their glyph atlas. */
+    PanelRenderer* panels;
+    /* A mask that marks nothing, for pictures without a player's colour, such as the minimap. */
+    GraphicsTexture* blankMask;
     /*
      * The decal that every entity type's projectile leaves where it lands,
      * or -1 for none, and the projectile's splash radius, which sizes it.
@@ -300,19 +296,11 @@ static bool listFields(Renderer* renderer, const GameMap* map) {
  */
 static bool loadFonts(Renderer* renderer, const GameDefinitions* definitions,
                       const char* gameFolder) {
-    char error[PATH_CAPACITY];
-    renderer->fonts = fontsLoad(definitions->fonts, gameFolder, error, sizeof error);
-    if (renderer->fonts == NULL) {
-        fprintf(stderr, "phantom: %s\n", error);
-        return false;
-    }
-    if (!fontsAvailable(renderer->fonts)) {
-        fprintf(stderr, "phantom: the game names no fonts, so no text is drawn\n");
-    }
+    renderer->panels = panelRendererCreate(renderer->platform, definitions->fonts, gameFolder);
     uint8_t nothing[4] = {0, 0, 0, 0};
     GraphicsImage mask = {nothing, 1, 1};
-    renderer->fontMask = graphicsCreateTexture(renderer->platform, &mask);
-    return renderer->fontMask != NULL;
+    renderer->blankMask = graphicsCreateTexture(renderer->platform, &mask);
+    return renderer->panels != NULL && renderer->blankMask != NULL;
 }
 
 /* Finds the decal that every entity type's projectile leaves, warning about those the set lacks. */
@@ -371,9 +359,8 @@ void rendererDestroy(Renderer* renderer) {
     groundRendererDestroy(renderer->groundRenderer);
     graphicsDestroyTexture(renderer->platform, renderer->atlasColors);
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
-    graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
-    graphicsDestroyTexture(renderer->platform, renderer->fontMask);
-    fontsDestroy(renderer->fonts);
+    panelRendererDestroy(renderer->panels);
+    graphicsDestroyTexture(renderer->platform, renderer->blankMask);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
     free(renderer->minimapImage.pixels);
@@ -399,7 +386,7 @@ bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCell
 }
 
 const Fonts* rendererFonts(const Renderer* renderer) {
-    return renderer->fonts;
+    return panelRendererFonts(renderer->panels);
 }
 
 static Color playerColor(const GameMap* map, uint8_t player) {
@@ -1469,53 +1456,16 @@ static void drawOverlay(Renderer* renderer, const Camera* camera, const RenderOv
 
 /* Returns the size of the words that mark entities on the map: the text role's smallest. */
 static uint32_t markSize(const Renderer* renderer) {
-    return fontsSmallest(renderer->fonts, FONT_ROLE_TEXT);
+    return fontsSmallest(panelRendererFonts(renderer->panels), FONT_ROLE_TEXT);
 }
 
 /*
- * Draws a text item as one quad per visible glyph of the font atlas, with
- * its first line's baseline below the top of the item by the ascent.
- */
-static void drawText(Renderer* renderer, const PanelItem* item) {
-    FontRole role = (FontRole)item->font;
-    float baseline = item->top + fontsAscent(renderer->fonts, role, item->fontSize);
-    FontQuad quads[PANEL_TEXT_CAPACITY];
-    uint32_t count = fontsLayout(renderer->fonts, role, item->fontSize, item->text, item->left,
-                                 baseline, quads, PANEL_TEXT_CAPACITY);
-    spriteBatchUseTextures(&renderer->batch, renderer->fontAtlas, renderer->fontMask);
-    for (uint32_t index = 0; index < count; index++) {
-        const FontQuad* quad = &quads[index];
-        AtlasRegion region = {quad->atlasLeft, quad->atlasTop, quad->atlasRight, quad->atlasBottom};
-        spriteBatchAddRectangle(&renderer->batch, quad->left, quad->top, quad->right - quad->left,
-                                quad->bottom - quad->top, region, item->color, WHITE);
-    }
-}
-
-/*
- * Makes sure that the font atlas holds every size that the panel writes
- * in, at the pixel density of the display, and uploads it again when it
- * had to be rasterised anew. This happens when a size appears for the
- * first time or the window moves to a display of another density, never
- * on an ordinary frame.
+ * Makes sure that the glyph atlas holds every size that the panel and the
+ * marks write in, at the pixel density of the display.
  */
 static void prepareFonts(Renderer* renderer, const RenderScene* scene) {
-    const RenderPanel* panel = scene->panel;
-    if (!fontsAvailable(renderer->fonts)) {
-        return;
-    }
-    fontsRequest(renderer->fonts, FONT_ROLE_TEXT, markSize(renderer));
-    for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
-        const PanelItem* item = &panel->items[number];
-        if (item->kind == PANEL_TEXT) {
-            fontsRequest(renderer->fonts, (FontRole)item->font, item->fontSize);
-        }
-    }
-    if (!fontsNeedBake(renderer->fonts, renderer->density) ||
-        !fontsBake(renderer->fonts, renderer->density)) {
-        return;
-    }
-    graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
-    renderer->fontAtlas = graphicsCreateTexture(renderer->platform, fontsAtlas(renderer->fonts));
+    panelRendererRequest(renderer->panels, FONT_ROLE_TEXT, markSize(renderer));
+    panelRendererPrepare(renderer->panels, scene->panel, renderer->density);
 }
 
 /*
@@ -1523,12 +1473,13 @@ static void prepareFonts(Renderer* renderer, const RenderScene* scene) {
  * screen, which is how entities on the map are marked.
  */
 static void drawMark(Renderer* renderer, const char* word, ScreenPoint centre, Color color) {
-    if (renderer->fontAtlas == NULL) {
+    if (!panelRendererCanWrite(renderer->panels)) {
         return;
     }
+    const Fonts* fonts = panelRendererFonts(renderer->panels);
     uint32_t size = markSize(renderer);
-    float width = fontsTextWidth(renderer->fonts, FONT_ROLE_TEXT, size, word);
-    float height = fontsLineHeight(renderer->fonts, FONT_ROLE_TEXT, size);
+    float width = fontsTextWidth(fonts, FONT_ROLE_TEXT, size, word);
+    float height = fontsLineHeight(fonts, FONT_ROLE_TEXT, size);
     PanelItem item = {.kind = PANEL_TEXT,
                       .left = centre.x - width / 2.0F,
                       .top = centre.y - height / 2.0F,
@@ -1540,7 +1491,7 @@ static void drawMark(Renderer* renderer, const char* word, ScreenPoint centre, C
     spriteBatchAddRectangle(&renderer->batch, item.left - MARK_PADDING, item.top,
                             width + 2.0F * MARK_PADDING, height, renderer->atlas.plain, MARK_BACK,
                             WHITE);
-    drawText(renderer, &item);
+    panelRendererDrawItem(renderer->panels, &renderer->batch, &item);
 }
 
 /* Returns the entity as it is drawn in this frame, or NULL when it is not drawn. */
@@ -1750,7 +1701,7 @@ static void drawMinimap(Renderer* renderer, const Camera* camera, const RenderSc
         renderer->minimapTick = scene->current->tick;
         renderer->minimapDrawn = true;
     }
-    spriteBatchUseTextures(&renderer->batch, renderer->minimapTexture, renderer->fontMask);
+    spriteBatchUseTextures(&renderer->batch, renderer->minimapTexture, renderer->blankMask);
     AtlasRegion whole = {0.0F, 0.0F, 1.0F, 1.0F};
     spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width, item->height,
                             whole, WHITE, WHITE);
@@ -1787,22 +1738,8 @@ static void drawPanel(Renderer* renderer, const Camera* camera, const RenderScen
             drawIcon(renderer, scene, item);
             continue;
         }
-        if (item->kind == PANEL_VIDEO) {
-            if (item->video != NULL) {
-                spriteBatchUseVideo(&renderer->batch, item->video);
-                AtlasRegion whole = {0.0F, 0.0F, 1.0F, 1.0F};
-                spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,
-                                        item->height, whole, item->color, WHITE);
-            }
-            continue;
-        }
-        if (item->kind == PANEL_BOX) {
-            usePlaceholderAtlas(renderer);
-            spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width,
-                                    item->height, renderer->atlas.plain, item->color, WHITE);
-        } else if (renderer->fontAtlas != NULL) {
-            drawText(renderer, item);
-        }
+        /* Boxes, texts and videos are the engine's to draw. */
+        (void)panelRendererDrawItem(renderer->panels, &renderer->batch, item);
     }
 }
 

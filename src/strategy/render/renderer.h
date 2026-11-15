@@ -6,6 +6,7 @@
 #include "engine/render/fonts.h"
 #include "engine/render/groundRenderer.h"
 #include "engine/render/panel.h"
+#include "engine/render/panelRenderer.h"
 #include "engine/render/spriteBatch.h"
 #include "engine/terrain/terrainSet.h"
 #include "strategy/data/mapLoader.h"

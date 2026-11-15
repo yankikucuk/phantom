@@ -110,6 +110,7 @@ add_library(phantomRender STATIC
     render/camera.c
     render/fonts.c
     render/groundRenderer.c
+    render/panelRenderer.c
     render/spriteBatch.c
     render/spriteIndex.c
     render/spriteSheet.c
