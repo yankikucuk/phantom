@@ -1,6 +1,6 @@
 -- The foothold is the test mission of the proving ground. Its folder holds
 -- the map and the script mission.lua, which makes it a mission rather than
--- a skirmish map; `phantom --mission foothold` plays it.
+-- a skirmish map; `testGame --mission foothold` plays it.
 --
 -- A ridge of rock runs from north to south through the middle of the map,
 -- with cliffs inside it and an open pass in the middle. The blue base lies

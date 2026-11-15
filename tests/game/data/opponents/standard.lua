@@ -10,7 +10,7 @@
 -- constants, read from the definitions once, so they need no saving.
 --
 -- The engine calls opponent.onThink() every half second; the Lua interface
--- is listed at the top of src/script/opponentApi.c.
+-- is listed at the top of src/strategy/opponent/opponentApi.c.
 
 local RESOURCE = "ore"
 

@@ -65,8 +65,9 @@ audio = {
         underAttack = "assets/sounds/cannot.flac",
     },
 
-    -- The pieces of music by name. A game starts with the first piece and
-    -- repeats it, and a mission can change it with mission.playMusic(name).
+    -- The pieces of music by name. A game without battleMusic starts with
+    -- the first piece and repeats it; with it, the calmest level's piece
+    -- plays first. A mission can change it with mission.playMusic(name).
     music = {
         { name = "proving", file = "assets/music/proving.flac" },
         { name = "provingBattle", file = "assets/music/provingBattle.flac" },

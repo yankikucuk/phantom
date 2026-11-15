@@ -1,7 +1,7 @@
 -- The crossing is the test map of the proving ground. A ridge of rock
 -- runs from north to south through the middle of the map, and cliffs sit
--- inside it. Infantry can climb over the rock, while vehicles have to use
--- the open pass in the middle, while tanks may crawl over the rock. Each
+-- inside it. Infantry can climb over the rock and tanks crawl slowly over
+-- it, while scouts have to use the open pass in the middle. Each
 -- player starts with an outpost, eight riflemen, three scouts and two
 -- tanks, and with a construction yard, a refinery and a harvester in the
 -- corner behind its army. Every side has two fields of ore of its own,
