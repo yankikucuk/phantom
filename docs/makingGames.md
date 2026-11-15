@@ -20,7 +20,7 @@ cmake --install build/default --prefix ~/Developer/sdk/phantom
 |---|---|
 | `lib/libphantom.*` | The engine as one shared library; on Windows `bin/libphantom.dll` and `lib/libphantom.dll.a` |
 | `include/phantom/` | The public headers, the only ones a game includes |
-| `bin/phantomEdit`, `bin/phantomArt`, `bin/phantomPack` | The map editor, the sprite renderer and packer, and the sound packer |
+| `bin/phantomEdit`, `bin/phantomArt`, `bin/phantomPack` | The map editor, the sprite renderer and packer, and the packaging tool of sounds, sprite pages and mods |
 | `lib/cmake/Phantom/` | The CMake package |
 | `share/phantom/template/` | The project template |
 | `share/phantom/blender/` | The Blender scripts that `phantomArt` runs |

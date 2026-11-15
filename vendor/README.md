@@ -48,8 +48,8 @@ changes are repeated.
 
 ## Lua 5.5.1
 
-Lua runs the game definitions, the mission scripts and, later, the
-computer opponent. It is built as a static library by
+Lua runs the game definitions, the mission scripts, the computer
+opponents and the behaviours of mods. It is built as a static library by
 `vendor/lua/CMakeLists.txt`, which belongs to Phantom because Lua itself
 ships only a Makefile.
 
@@ -96,14 +96,15 @@ The host has to observe three rules for a deterministic state:
 - The libraries are opened before the flag is set, because opening the
   math library creates `math.pi` and `math.huge`. Those two values stay
   readable afterwards, but any arithmetic on them raises the error. The
-  script host in `src/script` removes them from the states that run in
-  the simulation.
+  script host in `src/engine/script` removes them from the states that
+  run in the simulation.
 - The state is created with `lua_newstate` and a fixed hash seed instead
   of `luaL_newstate`, which picks a random seed and would make the order
   of `pairs` differ between runs.
 - `math.random` keeps its own randomly seeded generator, so the script
   host removes it, together with `math.randomseed`, from every state.
-  Mission scripts will receive the engine's generator when they arrive.
+  Scripts take their random numbers from the engine's generator instead,
+  through `mission.random`, `opponent.random` and `world.random`.
 
 The test `tests/luaDeterministicTest.c` checks that integer code still
 runs, that each kind of float creation listed above is rejected, that the
@@ -161,7 +162,7 @@ The header is unchanged.
 
 These four libraries of the Xiph.Org Foundation play and write the Opus
 sound of released games, as `docs/decisions/audio.md` decides, and libopus
-will also decode the sound of cinematic videos. libopus decodes and
+also decodes the sound of cinematic videos. libopus decodes and
 encodes Opus, libogg reads the pages of Ogg files, opusfile decodes whole
 Ogg Opus files on top of both, and libopusenc writes them for the packaging
 tool. Each is built as a static library by a small build file of Phantom's

@@ -7,7 +7,7 @@ build itself never runs them.
 |---|---|
 | `format.sh` | Formats `src/`, `include/`, `tests/`, `fuzz/` and `templates/` with clang-format, or only reports with `--check` |
 | `tidy.sh` | Runs clang-tidy over `src/` and `tests/`, using a configured build folder |
-| `sineTable.sh` | Prints the sine table that `src/core/angle.c` contains |
+| `sineTable.sh` | Prints the sine table that `src/engine/core/angle.c` contains |
 | `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
 | `blender/renderSprites.py` | Renders the sprite frames of one model in Blender; the art tool `phantomArt` runs it |
 | `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
@@ -75,12 +75,15 @@ The scripts in `blender/` run inside Blender 5.3, started without a window
 by `phantomArt render`, as the main README describes. `renderSprites.py`
 reads a job file that the art tool writes, imports the model script that
 the job names, and renders every part, facing and animation frame of the
-model in both camera views with Cycles on the processor. It turns the
+model in each camera view that the job names, the game's view or both,
+with Cycles on the processor. It empties a view's folder first, turns the
 passes of every render into the colour, mask, shadow, normal and emissive
 layers of a frame and writes them as PNG files, together with a
-`layout.txt` that gives the render size, the anchor and the selection
-bounds of every facing. It uses only Blender's own Python modules, among
-them OpenImageIO and NumPy, so no add-on is needed.
+`layout.txt` that gives the render size, the anchor, the selection bounds
+and the pivots of turning parts for every facing. It uses only Blender's
+own Python modules, among them OpenImageIO and NumPy, so no add-on is
+needed. `phantomArt` runs several Blenders at once, one model each, and
+`docs/decisions/tenthMilestoneArt.md` explains the pivots and the jobs.
 
 `modelKit.py` gives the model scripts their building blocks: boxes,
 cylinders and spheres, plain materials, glowing materials and the house
