@@ -53,7 +53,9 @@ runs into an endless loop cannot freeze the game.
 
 A mod is a package with the `.phm` extension. Its manifest gives the
 name and version of the mod, the mods it depends on and its place in the
-loading order. A mod can change game definitions and add assets and
+loading order. (Built later as `engineSdk.md` describes: the manifest is
+`mod.lua`, a package may also be a plain folder, and the load order is
+the order in which the player gives the mods.) A mod can change game definitions and add assets and
 scripts. The active mods are part of the hash of the game definitions,
 so saved games, replays and multiplayer matches require the same mods.
 

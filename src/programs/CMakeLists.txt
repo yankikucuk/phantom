@@ -18,4 +18,4 @@ target_link_libraries(phantomArtTool PRIVATE phantomArt phantomWarnings)
 # The packaging tool of a game's sounds.
 add_executable(phantomPackTool phantomPack/packTool.c)
 set_target_properties(phantomPackTool PROPERTIES OUTPUT_NAME phantomPack)
-target_link_libraries(phantomPackTool PRIVATE phantomPack phantomWarnings)
+target_link_libraries(phantomPackTool PRIVATE phantomPack phantomData phantomWarnings)

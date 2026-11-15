@@ -5,6 +5,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapDescription.h"
 #include "strategy/data/mapPackage.h"
+#include "strategy/data/mods.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -468,6 +469,8 @@ static bool readMap(Loader* loader, const GameDefinitions* definitions, GameMap*
 bool mapLoad(const char* gameFolder, const char* mapName, const GameDefinitions* definitions,
              GameMap* map, char* error, size_t errorCapacity) {
     *map = (GameMap){0};
+    /* A map that a mod brings is found in the mod's folder. */
+    gameFolder = modsMapSource(definitions->mods, gameFolder, mapName);
     char packagePath[PATH_CAPACITY];
     snprintf(packagePath, sizeof packagePath, "%s/maps/%s.phx", gameFolder, mapName);
     if (mapPackageExists(packagePath)) {

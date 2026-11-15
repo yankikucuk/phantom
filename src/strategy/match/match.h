@@ -2,6 +2,7 @@
 
 #include "engine/save/saveFile.h"
 #include "strategy/data/mapLoader.h"
+#include "strategy/data/mods.h"
 #include "strategy/match/gameCode.h"
 #include "strategy/mission/mission.h"
 #include "strategy/opponent/opponent.h"
@@ -44,6 +45,8 @@ typedef struct MatchSettings {
     const char* gameFolder;
     /* The game's code, such as its missions in C, or NULL for a game of data alone. */
     const GameCode* code;
+    /* The mods of the run, which must outlive the match, or NULL for none. */
+    const ModSet* mods;
     /* This names the map to play, but a replay names its own map, which wins. */
     const char* mapName;
     /*
@@ -85,8 +88,9 @@ typedef struct MatchSettings {
  * relay's turns fill the queue.
  */
 typedef struct Match {
-    /* The game's code, which the match's missions and opponents come from. */
+    /* The game's code, which the match's missions and opponents come from, and the mods. */
     const GameCode* code;
+    const ModSet* mods;
     GameDefinitions definitions;
     GameMap map;
     World world;

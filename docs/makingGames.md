@@ -110,12 +110,30 @@ structure whose padding holds stray bytes.
 
 ## 6. Let players mod the game
 
-Where the game opens a part with `modding`, players may change it in Lua,
-in the engine's deterministic sandbox: a `mission.lua` beside a map adds
-a scripted mission, and `opponents/<name>.lua` a scripted opponent. The
-game's own code always wins over a script of the same name. Mod packages
-that change definitions and maps are planned (`engineSdk.md`,
-"Postponed").
+Where the game opens a part with `modding`, players may change it with
+mods: folders, or `.phm` files that `phantomPack mod` packs, given to the
+game's program with `--mod`, in their load order. A mod's `mod.lua`
+lists what it brings:
+
+```lua
+mod = {
+    name = "heavyTanks",
+    version = "1.0.0",
+    requires = { "otherMod" },         -- must be given before this one
+    definitions = { "tanks.lua" },     -- run after the game's files, in the same state
+    maps = { "dunes" },                -- maps/dunes/ or maps/dunes.phx
+    opponents = { "rusher" },          -- opponents/rusher.lua
+    behaviours = { "regeneration.lua" } -- behaviours/regeneration.lua
+}
+```
+
+Scripts run in the engine's deterministic sandbox: a `mission.lua`
+beside a map adds a scripted mission, a Lua opponent plays like the C
+ones, and behaviours give entities Lua components. The game's own code
+always wins over a script of the same name. A mod that changes a part
+the game keeps closed is refused with the reason. Active mods enter the
+definitions hash, so saved games, replays and multiplayer games need the
+same mods on every machine.
 
 ## 7. Examples
 

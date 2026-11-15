@@ -177,6 +177,24 @@ behaviours are kept in the description for the package loader. A match
 without the game's code, which only the engine's own tests start, keeps
 every part open.
 
+Later the package loader came (decision 58 of the project,
+`strategy/data/mods.c`). A mod is a folder whose `mod.lua` names it, its
+version, the mods it requires, and everything it brings: definition
+files, maps, Lua opponents and Lua behaviours. A `.phm` file is that
+folder packed as a zip (`phantomPack mod <folder> <file.phm>`), which the
+engine unpacks into the player's folder for the game, under a name made
+of the file's hash. Players give mods with `--mod`, in their load order;
+a requirement must come earlier. The loader refuses a mod that changes a
+part the game keeps closed, a map with a `mission.lua` counting as
+missions, and every mod of a game that opens nothing. A mod's definition
+files run after the game's in the same loading state, so they change the
+game's tables; its maps and opponents are found from the last mod back to
+the game, after the game's own C opponents. The mods' names, versions and
+the bytes of every file they bring join the definitions hash, so saved
+games, replays and multiplayer need the same mods. A mod cannot yet bring
+assets such as textures, sounds or sprites; a mod's map uses a terrain
+set of the game.
+
 ## Where it stands
 
 All nine steps are done. The proving ground lives in a repository of
@@ -188,10 +206,7 @@ of games.
 
 ## Postponed
 
-- The loader of mod packages: manifests, dependencies, loading order,
-  definitions and maps changed by mods, and the refusal of every package
-  when modding is closed.
-
+- Assets in mods: textures, sounds, sprites and terrain sets.
 - Lua behaviours for mods, which mirror the C components and systems,
   come after the modding permissions, when a mod first needs them.
 

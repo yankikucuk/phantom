@@ -1,5 +1,7 @@
 #pragma once
 
+#include "strategy/data/mods.h"
+
 #include "network/netClient.h"
 #include "network/netServer.h"
 #include "strategy/simulation/definitions.h"
@@ -41,19 +43,19 @@ typedef struct MultiplayerSession {
 /*
  * Hosts a game of the map on the port, with as many slots as the map has
  * players, and joins it under the player's name. The game's components and
- * systems, which may be NULL, enter the hash of its definitions, which
- * every machine must share. It returns false and
+ * systems and the mods, which may be NULL, enter the hash of its
+ * definitions, which every machine must share. It returns false and
  * writes the reason when the game or the map cannot be read or the port
  * cannot be opened.
  */
 bool multiplayerHost(MultiplayerSession* session, const char* gameFolder,
-                     const SimulationCode* code, const char* mapName, uint16_t port,
-                     const char* playerName, char* error, size_t errorCapacity);
+                     const SimulationCode* code, const ModSet* mods, const char* mapName,
+                     uint16_t port, const char* playerName, char* error, size_t errorCapacity);
 
 /* Joins the game at the address, written as host:port, under the player's name. */
 bool multiplayerJoin(MultiplayerSession* session, const char* gameFolder,
-                     const SimulationCode* code, const char* address, const char* playerName,
-                     char* error, size_t errorCapacity);
+                     const SimulationCode* code, const ModSet* mods, const char* address,
+                     const char* playerName, char* error, size_t errorCapacity);
 
 /* Answers what waits on the network, the relay's side first, and checks a newly named map. */
 void multiplayerUpdate(MultiplayerSession* session);

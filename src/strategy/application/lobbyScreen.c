@@ -166,7 +166,8 @@ bool lobbyScreenRun(Platform* platform, MultiplayerSession* session,
     stage.panel = malloc(sizeof *stage.panel);
     char error[ERROR_CAPACITY];
     bool ready = stage.definitions != NULL && stage.snapshot != NULL && stage.panel != NULL &&
-                 definitionsLoad(settings->gameFolder, stage.definitions, error, sizeof error);
+                 definitionsLoadForGame(settings->gameFolder, NULL, settings->mods,
+                                        stage.definitions, error, sizeof error);
     bool started = false;
     if (ready) {
         showMap(&stage, platform, settings->gameFolder, settings->firstMap);

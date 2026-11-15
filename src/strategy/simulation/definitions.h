@@ -316,4 +316,10 @@ typedef struct GameDefinitions {
      * minimap only while owning one; without one, every player always has it.
      */
     bool minimapNeedsProvider;
+    /*
+     * The mods whose definition files ran, or NULL, which the maps are also
+     * looked for in, and the hash of the mods, which joins the definitions'.
+     */
+    const struct ModSet* mods;
+    uint64_t modsHash;
 } GameDefinitions;

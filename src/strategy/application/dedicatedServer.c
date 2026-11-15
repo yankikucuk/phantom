@@ -22,8 +22,8 @@ static bool readHashes(const DedicatedServerSettings* settings, uint64_t* defini
     GameMap* gameMap = malloc(sizeof *gameMap);
     bool read =
         loaded != NULL && gameMap != NULL &&
-        definitionsLoadWithCode(settings->gameFolder, gameCodeSimulation(settings->code), loaded,
-                                error, sizeof error) &&
+        definitionsLoadForGame(settings->gameFolder, gameCodeSimulation(settings->code),
+                               settings->mods, loaded, error, sizeof error) &&
         mapLoad(settings->gameFolder, settings->mapName, loaded, gameMap, error, sizeof error);
     if (read) {
         *definitions = definitionsHash(loaded);

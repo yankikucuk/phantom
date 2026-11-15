@@ -76,6 +76,9 @@ typedef struct Settings {
     MatchOpponent autopilot;
     /* The game's opponent for the lobby's slots and for players who leave. */
     const char* computerOpponent;
+    /* The mods of --mod, folders or .phm files, in their load order. */
+    const char* modPaths[MODS_MAX];
+    uint32_t modCount;
     MatchSettings match;
 } Settings;
 
@@ -129,6 +132,7 @@ static void printUsage(const char* program) {
                     "               [--host port | --join host:port | --server port]\n"
                     "               [--name player]\n"
                     "               [--autopilot script[:easy|normal|hard]] [--save-at tick]\n"
+                    "               [--mod folder|file.phm] ...\n"
                     "               [--no-fog]\n"
                     "               [--dump file.png]\n");
 }
@@ -230,6 +234,9 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
             settings->hostPort = (uint16_t)number;
         } else if (strcmp(option, "--server") == 0 && parseNumber(value, UINT16_MAX, &number)) {
             settings->serverPort = (uint16_t)number;
+        } else if (strcmp(option, "--mod") == 0 && value[0] != '\0' &&
+                   settings->modCount < MODS_MAX) {
+            settings->modPaths[settings->modCount++] = value;
         } else if (strcmp(option, "--autopilot") == 0 && parseScript(value, &settings->autopilot)) {
             settings->autopiloted = true;
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
@@ -871,8 +878,10 @@ static Match* quickLoad(const Settings* settings, Screen* screen) {
         interfaceShowNotice(&screen->interface, "There is no folder for saved games");
         return NULL;
     }
-    MatchSettings loading = {
-        .gameFolder = settings->match.gameFolder, .code = settings->match.code, .loadPath = path};
+    MatchSettings loading = {.gameFolder = settings->match.gameFolder,
+                             .code = settings->match.code,
+                             .mods = settings->match.mods,
+                             .loadPath = path};
     Match* loaded = startMatch(&loading);
     if (loaded == NULL) {
         interfaceShowNotice(&screen->interface, "The quick save could not be loaded");
@@ -1107,10 +1116,11 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
     bool connected =
         settings->hostPort != 0
             ? multiplayerHost(session, match->gameFolder, gameCodeSimulation(match->code),
-                              match->mapName, settings->hostPort, settings->playerName, error,
-                              sizeof error)
+                              match->mods, match->mapName, settings->hostPort, settings->playerName,
+                              error, sizeof error)
             : multiplayerJoin(session, match->gameFolder, gameCodeSimulation(match->code),
-                              settings->joinAddress, settings->playerName, error, sizeof error);
+                              match->mods, settings->joinAddress, settings->playerName, error,
+                              sizeof error);
     if (!connected) {
         fprintf(stderr, "phantom: %s\n", error);
         return NULL;
@@ -1122,8 +1132,8 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
         multiplayerClose(session);
         return NULL;
     }
-    LobbySettings lobby = {match->gameFolder, match->mapName, settings->computerOpponent,
-                           match->seed};
+    LobbySettings lobby = {match->gameFolder, match->mods, match->mapName,
+                           settings->computerOpponent, match->seed};
     if (!lobbyScreenRun(screen->platform, session, &lobby)) {
         multiplayerClose(session);
         return NULL;
@@ -1138,6 +1148,7 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
     bool prepared =
         multiplayerMatchSettings(&session->client, match->gameFolder, statePath, &started);
     started.code = match->code;
+    started.mods = match->mods;
     Match* game = prepared ? startMatch(&started) : NULL;
     if (game == NULL) {
         multiplayerClose(session);
@@ -1218,6 +1229,7 @@ static int runHeadlessMultiplayer(const Settings* settings) {
     HeadlessMultiplayerSettings multiplayer = {
         .gameFolder = settings->match.gameFolder,
         .code = settings->match.code,
+        .mods = settings->match.mods,
         .mapName = settings->match.mapName,
         .hostPort = settings->hostPort,
         .joinAddress = settings->joinAddress,
@@ -1245,6 +1257,7 @@ static int runServer(const Settings* settings) {
     DedicatedServerSettings server = {
         .gameFolder = settings->match.gameFolder,
         .code = settings->match.code,
+        .mods = settings->match.mods,
         .mapName = settings->match.mapName,
         .port = settings->serverPort,
         .seed = settings->match.seed,
@@ -1255,10 +1268,43 @@ static int runServer(const Settings* settings) {
     return dedicatedServerRun(&server) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+/*
+ * Loads the mods of the command line, unpacking .phm files into the
+ * player's folder for the game, and allowing the parts the game opens.
+ */
+static bool loadMods(const ApplicationGame* game, Settings* settings, ModSet* mods) {
+    if (settings->modCount == 0) {
+        return true;
+    }
+    char folder[PATH_CAPACITY];
+    if (!platformUserFolder(game->name, folder, sizeof folder)) {
+        return false;
+    }
+    char unpackFolder[PATH_CAPACITY + 8];
+    snprintf(unpackFolder, sizeof unpackFolder, "%smods", folder);
+    char error[MATCH_ERROR_CAPACITY];
+    if (!modsLoad(mods, settings->modPaths, settings->modCount, unpackFolder, game->code.modding,
+                  error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    for (uint32_t number = 0; number < mods->count; number++) {
+        fprintf(stderr, "phantom: mod %s %s\n", mods->mods[number].name,
+                mods->mods[number].version);
+    }
+    settings->match.mods = mods;
+    return true;
+}
+
 int applicationRun(const ApplicationGame* game, int argumentCount, char** arguments) {
     Settings settings;
     if (!parseSettings(game, argumentCount, arguments, &settings)) {
         printUsage(argumentCount > 0 ? arguments[0] : game->name);
+        return EXIT_FAILURE;
+    }
+    /* The mods are large and live for the whole run. */
+    static ModSet mods;
+    if (!loadMods(game, &settings, &mods)) {
         return EXIT_FAILURE;
     }
     bool multiplayer = settings.hostPort != 0 || settings.joinAddress != NULL;

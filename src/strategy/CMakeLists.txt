@@ -58,7 +58,8 @@ add_library(phantomData STATIC
     data/definitionsLoader.c
     data/economyDefinitions.c
     data/mapLoader.c
-    data/mapPackage.c)
+    data/mapPackage.c
+    data/mods.c)
 target_link_libraries(phantomData PUBLIC phantomEngineData phantomTerrain phantomSimulation
     PRIVATE miniz phantomWarnings)
 

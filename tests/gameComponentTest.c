@@ -113,7 +113,7 @@ static GameDefinitions* loadDefinitions(const SimulationCode* code) {
     GameDefinitions* definitions = calloc(1, sizeof *definitions);
     CHECK(definitions != NULL);
     char error[512];
-    bool loaded = definitionsLoadWithCode(GAME, code, definitions, error, sizeof error);
+    bool loaded = definitionsLoadForGame(GAME, code, NULL, definitions, error, sizeof error);
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
     }
@@ -182,8 +182,8 @@ static void testParametersAreRead(void) {
     char error[512];
     GameDefinitions* refused = calloc(1, sizeof *refused);
     CHECK(refused != NULL);
-    CHECK(!definitionsLoadWithCode(PHANTOM_FIXTURE_FOLDER "/minimapOnUnit", &CODE, refused, error,
-                                   sizeof error));
+    CHECK(!definitionsLoadForGame(PHANTOM_FIXTURE_FOLDER "/minimapOnUnit", &CODE, NULL, refused,
+                                  error, sizeof error));
     CHECK(strstr(error, "only a building can provide the minimap") != NULL);
     free(refused);
 
@@ -271,7 +271,7 @@ static void expectRefused(const SimulationCode* code, const char* expected) {
     GameDefinitions* definitions = calloc(1, sizeof *definitions);
     CHECK(definitions != NULL);
     char error[512];
-    CHECK(!definitionsLoadWithCode(GAME, code, definitions, error, sizeof error));
+    CHECK(!definitionsLoadForGame(GAME, code, NULL, definitions, error, sizeof error));
     if (strstr(error, expected) == NULL) {
         fprintf(stderr, "gameComponentTest: unexpected error: %s\n", error);
     }

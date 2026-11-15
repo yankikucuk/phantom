@@ -56,6 +56,7 @@ phantomTest(savedGameTest phantomMatch)
 phantomTest(worldQueriesTest phantomMatch)
 phantomTest(opponentTest phantomMatch)
 phantomTest(opponentRunTest phantomMatch)
+phantomTest(modsTest phantomMatch)
 phantomTest(nativeOpponentTest phantomApi phantomMatch)
 phantomTest(gameComponentTest phantomApi phantomData)
 phantomTest(audioTest phantomSound opusenc)
@@ -227,6 +228,16 @@ add_test(NAME headlessMission COMMAND testGame --headless --mission foothold --t
     WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessMission PROPERTIES
     PASS_REGULAR_EXPRESSION "tick 300 hash 0x[0-9a-f]+\nmission: undecided")
+
+# Mods given on the command line load in their order: the first changes the
+# definitions, and the second brings the map that the run plays as a
+# mission. The run reports every mod it loaded.
+add_test(NAME headlessMods
+    COMMAND testGame --headless --mod "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/mods/heavyTanks"
+            --mod "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/mods/siege" --mission siege --ticks 90
+    WORKING_DIRECTORY "${testGameFolder}")
+set_tests_properties(headlessMods PROPERTIES
+    PASS_REGULAR_EXPRESSION "mod heavyTanks 1.0.0.*mod siege 0.2.0.*mission: player 1 won")
 
 # A headless run plays the mission that the test game wrote in C, which the
 # map outpost names, until the blue player has held out and won.

@@ -69,7 +69,8 @@ cmake --build build && build/myGame
 ```
 
 `docs/makingGames.md` walks through the kit, the template, the game's
-description, its data, its code and its mods.
+description, its data, its code and its mods. Players give a game mods
+with `--mod <folder or file.phm>`, where the game allows them.
 
 ## Requirements
 
@@ -342,6 +343,7 @@ giving orders work the same way in both views.
 | `--game folder` | Loads the game's data from this folder instead of the one the game's description names |
 | `--map name` | Plays the map in the game's `maps` folder with this name, which defaults to `crossing` |
 | `--mission name` | Plays the map with this name as a mission: the game's mission in C that its `map.lua` names, or else the `mission.lua` in its folder when the game lets mods add missions |
+| `--mod folder` or `--mod file.phm` | Loads a mod, where the game allows it; mods load in the order given |
 | `--view front` or `--view isometric` | Shows the game in this view instead of the one its `game.lua` chooses |
 | `--record file.phr` | Records the game into a replay file |
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/platform/platform.h"
+#include "strategy/data/mods.h"
 #include "strategy/multiplayer/multiplayerSession.h"
 
 #include <stdbool.h>
@@ -14,6 +15,8 @@
 
 typedef struct LobbySettings {
     const char* gameFolder;
+    /* The mods of the run, whose maps the lobby shows too, or NULL. */
+    const ModSet* mods;
     /* The map shown until the relay names the lobby's map. */
     const char* firstMap;
     /* The script that plays the computer slots the host sets up. */

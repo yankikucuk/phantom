@@ -82,6 +82,8 @@ static bool createScriptedMission(Match* match, const char* gameFolder, const ch
                  mapName);
         return false;
     }
+    /* A map that a mod brings keeps its mission beside it in the mod. */
+    gameFolder = modsMapSource(match->mods, gameFolder, mapName);
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
     char* source = mapReadFile(gameFolder, mapName, "mission.lua");
@@ -157,7 +159,7 @@ static Opponent* createScriptedOpponent(Match* match, const char* gameFolder,
         return NULL;
     }
     char path[PATH_CAPACITY];
-    snprintf(path, sizeof path, "%s/opponents/%s.lua", gameFolder, settings->script);
+    modsOpponentPath(match->mods, gameFolder, settings->script, path, sizeof path);
     char* source = readText(path);
     if (source == NULL) {
         snprintf(match->error, sizeof match->error, "%s cannot be read", path);
@@ -538,8 +540,8 @@ const SaveSection* matchLoadedSection(const Match* match, const char tag[4]) {
 }
 
 static bool loadGame(Match* match, const char* gameFolder, const char* mapName) {
-    if (!definitionsLoadWithCode(gameFolder, gameCodeSimulation(match->code), &match->definitions,
-                                 match->error, sizeof match->error)) {
+    if (!definitionsLoadForGame(gameFolder, gameCodeSimulation(match->code), match->mods,
+                                &match->definitions, match->error, sizeof match->error)) {
         return false;
     }
     return mapLoad(gameFolder, mapName, &match->definitions, &match->map, match->error,
@@ -636,6 +638,7 @@ static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
 bool matchStart(Match* match, const MatchSettings* settings) {
     *match = (Match){0};
     match->code = settings->code;
+    match->mods = settings->mods;
     StartPlan plan = {
         .mapName = settings->missionName != NULL ? settings->missionName : settings->mapName,
         .seed = settings->seed,

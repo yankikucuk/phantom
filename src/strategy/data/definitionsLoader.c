@@ -641,18 +641,37 @@ static bool readEntityTypes(Loader* loader, GameDefinitions* definitions) {
 
 bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char* error,
                      size_t errorCapacity) {
-    return definitionsLoadWithCode(gameFolder, NULL, definitions, error, errorCapacity);
+    return definitionsLoadForGame(gameFolder, NULL, NULL, definitions, error, errorCapacity);
 }
 
-bool definitionsLoadWithCode(const char* gameFolder, const SimulationCode* code,
-                             GameDefinitions* definitions, char* error, size_t errorCapacity) {
+/* Runs the definition files of every mod, in the order of the mods. */
+static bool runModFiles(Loader* loader, const ModSet* mods) {
+    bool valid = true;
+    for (uint32_t number = 0; valid && mods != NULL && number < mods->count; number++) {
+        const Mod* mod = &mods->mods[number];
+        for (uint32_t file = 0; valid && file < mod->definitionCount; file++) {
+            valid = loaderRun(loader, mod->folder, mod->definitions[file]);
+        }
+    }
+    return valid;
+}
+
+bool definitionsLoadForGame(const char* gameFolder, const SimulationCode* code, const ModSet* mods,
+                            GameDefinitions* definitions, char* error, size_t errorCapacity) {
     *definitions = (GameDefinitions){.code = code};
+    if (mods != NULL && mods->count > 0) {
+        definitions->mods = mods;
+        StateHash hash = stateHashBegin();
+        modsHash(&hash, mods);
+        definitions->modsHash = hash.value;
+    }
     if (!gameComponentsLayOut(code, &definitions->componentLayout, error, errorCapacity)) {
         return false;
     }
     Loader loader;
     bool loaded =
         loaderBegin(&loader, error, errorCapacity) && readGame(&loader, gameFolder, definitions) &&
+        runModFiles(&loader, mods) &&
         readList(&loader, definitions, "terrainClasses", DEFINITIONS_MAX_TERRAIN_CLASSES,
                  &definitions->terrainClassCount, definitions->terrainClasses, sizeof(TerrainClass),
                  readTerrainElement) &&
@@ -782,6 +801,10 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
      * in it are different games; it joins only when a game uses it, so the
      * hashes of the others stay as they were.
      */
+    /* Active mods join the hash, so only machines with the same mods play together. */
+    if (definitions->modsHash != 0) {
+        stateHashUint64(&hash, definitions->modsHash);
+    }
     if (definitions->minimapNeedsProvider) {
         for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
             stateHashUint32(&hash, definitions->entityTypes[index].building.providesMinimap);

@@ -3,8 +3,8 @@
  * the kit, from its data in the folder data and this program, which
  * includes nothing but the public headers. Its content is the old proving
  * ground's, whose Lua mission and opponent stay as mods that the game
- * allows, so the tests cover both ways of writing them. Beside them it
- * gives one mission in C, which the map outpost names.
+ * allows (it opens every part to mods), so the tests cover both ways of writing them. Beside them
+ * it gives one mission in C, which the map outpost names.
  *
  * The outpost asks the blue player to hold out for twenty seconds. A
  * message warns halfway, and losing every building loses the mission.
@@ -70,7 +70,9 @@ int main(int argumentCount, char** arguments) {
         .defaultMap = "crossing",
         .missions = MISSIONS,
         .missionCount = 1,
-        .modding = PHANTOM_MOD_MISSIONS | PHANTOM_MOD_OPPONENTS,
+        /* The engine's test game opens every part, so the tests can try every kind of mod. */
+        .modding = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS | PHANTOM_MOD_MISSIONS |
+                   PHANTOM_MOD_OPPONENTS | PHANTOM_MOD_BEHAVIOURS,
     };
     return phantomRun(&game, argumentCount, arguments);
 }

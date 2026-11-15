@@ -1,0 +1,163 @@
+/*
+ * Tests the mods of a run on the test game: a mod's definition files
+ * change the game's tables and the definitions hash, a mod's map with its
+ * Lua mission and a mod's Lua opponent play in matches, mods load only in
+ * the order of their requirements and only where the game opens their
+ * parts, a manifest that lists a missing file is refused, and a packed
+ * .phm unpacks into the same mod.
+ */
+
+#include "strategy/data/mods.h"
+#include "check.h"
+#include "phantom/game.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/match/match.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MODS PHANTOM_FIXTURE_FOLDER "/mods"
+
+static const uint32_t ALL_PARTS = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS |
+                                  PHANTOM_MOD_MISSIONS | PHANTOM_MOD_OPPONENTS |
+                                  PHANTOM_MOD_BEHAVIOURS;
+
+static ModSet mods;
+
+/* Loads the mods of the paths with every part open, and checks that it works. */
+static void loadAll(const char* const* paths, uint32_t count) {
+    char error[512];
+    bool loaded =
+        modsLoad(&mods, paths, count, PHANTOM_TEST_OUTPUT "/mods", ALL_PARTS, error, sizeof error);
+    if (!loaded) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(loaded);
+}
+
+/* Tells whether loading the mods fails with a reason that holds the text. */
+static bool refused(const char* const* paths, uint32_t count, uint32_t parts, const char* text) {
+    char error[512];
+    ModSet other;
+    if (modsLoad(&other, paths, count, PHANTOM_TEST_OUTPUT "/mods", parts, error, sizeof error)) {
+        return false;
+    }
+    if (strstr(error, text) == NULL) {
+        fprintf(stderr, "modsTest: unexpected reason: %s\n", error);
+        return false;
+    }
+    return other.count == 0;
+}
+
+static Match* startMatch(MatchSettings settings) {
+    Match* match = calloc(1, sizeof *match);
+    CHECK(match != NULL);
+    bool started = matchStart(match, &settings);
+    if (!started) {
+        fprintf(stderr, "%s\n", match->error);
+    }
+    CHECK(started);
+    return match;
+}
+
+static void endMatch(Match* match) {
+    CHECK(matchEnd(match));
+    free(match);
+}
+
+static Fixed tankHealth(const GameDefinitions* definitions) {
+    int32_t tank = definitionsFindEntityType(definitions, "tank");
+    CHECK(tank >= 0);
+    return definitions->entityTypes[tank].health.maximum;
+}
+
+static void testDefinitionsChange(void) {
+    const char* const heavy[] = {MODS "/heavyTanks", MODS "/needsHeavy"};
+    loadAll(heavy, 2);
+    CHECK(mods.count == 2 && mods.mods[0].parts == PHANTOM_MOD_DEFINITIONS);
+    static GameDefinitions plain;
+    static GameDefinitions modded;
+    char error[512];
+    CHECK(definitionsLoad(PHANTOM_GAME_FOLDER, &plain, error, sizeof error));
+    CHECK(definitionsLoadForGame(PHANTOM_GAME_FOLDER, NULL, &mods, &modded, error, sizeof error));
+    CHECK(tankHealth(&plain) == 300 * FIXED_ONE);
+    CHECK(tankHealth(&modded) == 1000 * FIXED_ONE);
+    CHECK(definitionsHash(&plain) != definitionsHash(&modded));
+
+    /* A requirement must come first, and a mod comes only once. */
+    const char* const reversed[] = {MODS "/needsHeavy", MODS "/heavyTanks"};
+    CHECK(refused(reversed, 2, ALL_PARTS, "requires heavyTanks, which must be given before it"));
+    const char* const twice[] = {MODS "/heavyTanks", MODS "/heavyTanks"};
+    CHECK(refused(twice, 2, ALL_PARTS, "given twice"));
+}
+
+static void testPermissions(void) {
+    const char* const heavy[] = {MODS "/heavyTanks"};
+    CHECK(refused(heavy, 1, 0, "lets no mod change it"));
+    CHECK(refused(heavy, 1, PHANTOM_MOD_MAPS, "changes definitions, which this game keeps closed"));
+    const char* const siege[] = {MODS "/siege"};
+    CHECK(refused(siege, 1, PHANTOM_MOD_MAPS, "changes missions"));
+    const char* const missing[] = {MODS "/missingFile"};
+    CHECK(refused(missing, 1, ALL_PARTS, "a file that mod.lua lists is missing"));
+}
+
+/* The siege's map comes from its mod, and so does its Lua mission, which blue wins. */
+static void testModMapAndMission(void) {
+    const char* const siege[] = {MODS "/siege"};
+    loadAll(siege, 1);
+    CHECK(mods.mods[0].parts == (PHANTOM_MOD_MAPS | PHANTOM_MOD_MISSIONS));
+    MatchSettings settings = {
+        .gameFolder = PHANTOM_GAME_FOLDER, .mods = &mods, .missionName = "siege", .seed = 4};
+    Match* match = startMatch(settings);
+    CHECK(strcmp(match->map.title, "The Siege") == 0);
+    for (uint32_t tick = 0; tick < 90 && !matchMissionOver(match); tick++) {
+        matchStep(match);
+    }
+    const MissionStatus* status = matchMissionStatus(match);
+    CHECK(status->over && status->outcomes[0] == MISSION_WON);
+    endMatch(match);
+}
+
+/* The rusher comes from its mod and plays without an error. */
+static void testModOpponent(void) {
+    const char* const rusher[] = {MODS "/rusher"};
+    loadAll(rusher, 1);
+    MatchSettings settings = {.gameFolder = PHANTOM_GAME_FOLDER,
+                              .mods = &mods,
+                              .mapName = "skirmish",
+                              .seed = 4,
+                              .opponentCount = 1};
+    settings.opponents[0] = (MatchOpponent){1, "rusher", OPPONENT_NORMAL};
+    Match* match = startMatch(settings);
+    for (uint32_t tick = 0; tick < 120; tick++) {
+        matchStep(match);
+    }
+    CHECK(opponentErrorCount(match->opponents[0]) == 0);
+    endMatch(match);
+}
+
+/* A mod packed into a .phm unpacks into the same mod, with the same hash. */
+static void testPacking(void) {
+    const char* const folder[] = {MODS "/siege"};
+    loadAll(folder, 1);
+    uint64_t hash = mods.mods[0].hash;
+    const char* file = PHANTOM_TEST_OUTPUT "/siege.phm";
+    char error[512];
+    CHECK(modsPack(MODS "/siege", file, error, sizeof error));
+    const char* const packed[] = {file};
+    loadAll(packed, 1);
+    CHECK(strcmp(mods.mods[0].name, "siege") == 0 && mods.mods[0].hash == hash);
+    CHECK(strstr(mods.mods[0].folder, PHANTOM_TEST_OUTPUT "/mods/") == mods.mods[0].folder);
+    const char* const missing[] = {MODS "/missingFile"};
+    CHECK(!modsPack(missing[0], PHANTOM_TEST_OUTPUT "/broken.phm", error, sizeof error));
+}
+
+int main(void) {
+    testDefinitionsChange();
+    testPermissions();
+    testModMapAndMission();
+    testModOpponent();
+    testPacking();
+    return EXIT_SUCCESS;
+}

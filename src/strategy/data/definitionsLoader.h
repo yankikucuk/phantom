@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/terrain/terrainSet.h"
+#include "strategy/data/mods.h"
 #include "strategy/simulation/definitions.h"
 
 #include <stdbool.h>
@@ -18,12 +19,15 @@ bool definitionsLoad(const char* gameFolder, GameDefinitions* definitions, char*
                      size_t errorCapacity);
 
 /*
- * Loads the definitions like definitionsLoad, and reads the tables of the
- * game's own components, as gameComponents.h describes. The code may be
- * NULL, and must outlive the definitions and every world made from them.
+ * Loads the definitions like definitionsLoad, reads the tables of the
+ * game's own components, as gameComponents.h describes, and runs the
+ * definition files of the mods after the game's, in their order and in
+ * the same state, so they may change the game's tables. The code and the
+ * mods may be NULL, and must outlive the definitions and every world made
+ * from them; maps are then found in the mods too (mods.h).
  */
-bool definitionsLoadWithCode(const char* gameFolder, const SimulationCode* code,
-                             GameDefinitions* definitions, char* error, size_t errorCapacity);
+bool definitionsLoadForGame(const char* gameFolder, const SimulationCode* code, const ModSet* mods,
+                            GameDefinitions* definitions, char* error, size_t errorCapacity);
 
 /*
  * Returns a hash of the converted definitions. Replays store it, so a

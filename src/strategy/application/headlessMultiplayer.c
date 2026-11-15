@@ -178,10 +178,11 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
     bool connected =
         settings->hostPort != 0
             ? multiplayerHost(&session, settings->gameFolder, gameCodeSimulation(settings->code),
-                              settings->mapName, settings->hostPort, settings->playerName, error,
-                              sizeof error)
+                              settings->mods, settings->mapName, settings->hostPort,
+                              settings->playerName, error, sizeof error)
             : multiplayerJoin(&session, settings->gameFolder, gameCodeSimulation(settings->code),
-                              settings->joinAddress, settings->playerName, error, sizeof error);
+                              settings->mods, settings->joinAddress, settings->playerName, error,
+                              sizeof error);
     if (!connected) {
         fprintf(stderr, "phantom: %s\n", error);
         return false;
@@ -213,6 +214,7 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
         bool prepared = multiplayerMatchSettings(&session.client, settings->gameFolder, statePath,
                                                  &matchSettings);
         matchSettings.code = settings->code;
+        matchSettings.mods = settings->mods;
         match = prepared ? malloc(sizeof *match) : NULL;
         if (match != NULL && !matchStart(match, &matchSettings)) {
             fprintf(stderr, "phantom: %s\n", match->error);

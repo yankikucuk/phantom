@@ -17,6 +17,7 @@
 typedef struct DedicatedServerSettings {
     const char* gameFolder;
     const GameCode* code;
+    const ModSet* mods;
     const char* mapName;
     uint16_t port;
     uint64_t seed;
