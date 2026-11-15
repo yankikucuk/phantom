@@ -13,6 +13,8 @@ int main(int argumentCount, char** arguments) {
         .version = "0.1.0",
         .dataFolder = "games/proving",
         .defaultMap = "crossing",
+        /* Its mission and opponent are still Lua scripts, until it is rewritten in C. */
+        .modding = PHANTOM_MOD_MISSIONS | PHANTOM_MOD_OPPONENTS,
     };
     return phantomRun(&game, argumentCount, arguments);
 }

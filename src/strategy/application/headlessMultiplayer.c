@@ -1,5 +1,7 @@
 #include "strategy/application/headlessMultiplayer.h"
 
+#include "phantom/game.h"
+
 #include "engine/platform/platform.h"
 #include "strategy/multiplayer/multiplayerGame.h"
 #include "strategy/multiplayer/multiplayerSession.h"
@@ -96,6 +98,11 @@ static Opponent* createAutopilot(const Match* match, const HeadlessMultiplayerSe
             fprintf(stderr, "phantom: %s\n", error);
         }
         return autopilot;
+    }
+    if (!gameCodeAllowsMods(settings->code, PHANTOM_MOD_OPPONENTS)) {
+        fprintf(stderr, "phantom: the game has no opponent called %s and lets no mod add one\n",
+                settings->autopilot.script);
+        return NULL;
     }
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/opponents/%s.lua", settings->gameFolder,

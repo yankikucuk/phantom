@@ -1,6 +1,7 @@
 #include "strategy/match/gameCode.h"
 
 #include "engine/core/stateHash.h"
+#include "phantom/game.h"
 
 #include <string.h>
 
@@ -34,4 +35,8 @@ uint64_t gameCodeHash(const GameCode* code, const char* name) {
 
 const SimulationCode* gameCodeSimulation(const GameCode* code) {
     return code != NULL ? &code->simulation : NULL;
+}
+
+bool gameCodeAllowsMods(const GameCode* code, uint32_t part) {
+    return code == NULL || (code->modding & part) != 0;
 }

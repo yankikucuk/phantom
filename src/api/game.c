@@ -95,6 +95,12 @@ static const char* computerOpponentOf(const PhantomGame* game) {
  * them out, so a mistake shows at start rather than when a match loads.
  */
 static int describesSimulation(const PhantomGame* game) {
+    unsigned allParts = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS | PHANTOM_MOD_MISSIONS |
+                        PHANTOM_MOD_OPPONENTS | PHANTOM_MOD_BEHAVIOURS;
+    if ((game->modding & ~allParts) != 0) {
+        fprintf(stderr, "phantom: the game opens a part to mods that does not exist\n");
+        return 0;
+    }
     if (game->componentCount < 0 || game->systemCount < 0) {
         fprintf(stderr, "phantom: the game's components or systems are missing\n");
         return 0;
@@ -153,6 +159,7 @@ int phantomRun(const PhantomGame* game, int argumentCount, char** arguments) {
                 .missionCount = (uint32_t)game->missionCount,
                 .opponents = game->opponents,
                 .opponentCount = (uint32_t)game->opponentCount,
+                .modding = game->modding,
                 .simulation =
                     {
                         .components = game->components,

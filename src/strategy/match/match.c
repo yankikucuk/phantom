@@ -1,5 +1,7 @@
 #include "strategy/match/match.h"
 
+#include "phantom/game.h"
+
 #include "engine/core/stateHash.h"
 #include "strategy/data/definitionsLoader.h"
 
@@ -74,6 +76,12 @@ static bool createNativeMission(Match* match, const GameCode* code, uint64_t see
  */
 static bool createScriptedMission(Match* match, const char* gameFolder, const char* mapName,
                                   uint64_t seed) {
+    if (!gameCodeAllowsMods(match->code, PHANTOM_MOD_MISSIONS)) {
+        snprintf(match->error, sizeof match->error,
+                 "the map %s names no mission of the game, and the game lets no mod add one",
+                 mapName);
+        return false;
+    }
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
     char* source = mapReadFile(gameFolder, mapName, "mission.lua");
@@ -143,6 +151,11 @@ static Opponent* createNativeOpponent(Match* match, const MatchOpponent* setting
 /* Reads an opponent's script from the game's opponents folder and creates its runtime. */
 static Opponent* createScriptedOpponent(Match* match, const char* gameFolder,
                                         const MatchOpponent* settings, uint64_t* hash) {
+    if (!gameCodeAllowsMods(match->code, PHANTOM_MOD_OPPONENTS)) {
+        snprintf(match->error, sizeof match->error,
+                 "the game has no opponent called %s and lets no mod add one", settings->script);
+        return NULL;
+    }
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/opponents/%s.lua", gameFolder, settings->script);
     char* source = readText(path);

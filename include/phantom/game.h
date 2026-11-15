@@ -24,6 +24,22 @@
  *         return phantomRun(&game, argc, argv);
  *     }
  */
+/*
+ * The parts of a game that mods may change, as docs/decisions/engineSdk.md
+ * decides. Nothing is open unless the game opens it, and the permissions
+ * live in the game's code, so a mod cannot open what the game keeps
+ * closed. Lua missions and opponents in the game's data folder count as
+ * mods: the engine runs them only when their part is open. The parts of
+ * definitions, maps and behaviours are kept for mod packages.
+ */
+typedef enum PhantomModdingPart {
+    PHANTOM_MOD_DEFINITIONS = 1 << 0,
+    PHANTOM_MOD_MAPS = 1 << 1,
+    PHANTOM_MOD_MISSIONS = 1 << 2,
+    PHANTOM_MOD_OPPONENTS = 1 << 3,
+    PHANTOM_MOD_BEHAVIOURS = 1 << 4,
+} PhantomModdingPart;
+
 typedef struct PhantomGame {
     /*
      * The major version of the public interface that the game was written
@@ -70,6 +86,8 @@ typedef struct PhantomGame {
     int componentCount;
     const PhantomSystemDefinition* systems;
     int systemCount;
+    /* The parts that mods may change, PhantomModdingPart values joined by |, or zero. */
+    unsigned modding;
 } PhantomGame;
 
 /*

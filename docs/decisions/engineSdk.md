@@ -166,7 +166,22 @@ outside project against the installed kit.
   reader or a system writes its fields into the block directly instead
   of copying a structure whose padding holds whatever lay in memory.
 
+## Modding as it stands
+
+Mod packages (`.phm`, with their manifests and loading order, as
+`luaScripting.md` describes) were never built yet, so the permissions
+guard what exists: a Lua mission (`mission.lua` beside a map) runs only
+when the game opens missions, and a Lua opponent (`opponents/<name>.lua`)
+only when it opens opponents. The parts of definitions, maps and
+behaviours are kept in the description for the package loader. A match
+without the game's code, which only the engine's own tests start, keeps
+every part open.
+
 ## Postponed
+
+- The loader of mod packages: manifests, dependencies, loading order,
+  definitions and maps changed by mods, and the refusal of every package
+  when modding is closed.
 
 - Lua behaviours for mods, which mirror the C components and systems,
   come after the modding permissions, when a mod first needs them.

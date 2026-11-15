@@ -5,11 +5,13 @@
  * enemy it sees nearest. The match runs its handlers at their moments, the
  * same game gives the same hash on every tick, a game saved halfway goes
  * on exactly like the original, the questions answer as the runtime sees
- * the world, refused arguments become the opponent's errors, and an
- * opponent in C wins over a script of the same name.
+ * the world, refused arguments become the opponent's errors, an opponent
+ * in C wins over a script of the same name, and scripts run only where
+ * the game opens their part to mods.
  */
 
 #include "check.h"
+#include "phantom/game.h"
 #include "phantom/opponent.h"
 #include "strategy/match/match.h"
 
@@ -237,7 +239,47 @@ static void testCodeWinsOverScripts(void) {
     endMatch(match);
 }
 
+/* Tells whether a match of the settings starts, and ends it when it does. */
+static bool starts(const MatchSettings* settings) {
+    Match* match = calloc(1, sizeof *match);
+    CHECK(match != NULL);
+    bool started = matchStart(match, settings);
+    if (started) {
+        CHECK(matchEnd(match));
+    }
+    free(match);
+    return started;
+}
+
+/*
+ * The proving ground's script opponent and its scripted mission count as
+ * mods, which run only where the game's code opens their part.
+ */
+static void testModdingPermissions(void) {
+    GameCode closed = {.name = "Closed", .version = "1.0.0"};
+    MatchSettings settings = {
+        .gameFolder = PHANTOM_GAME_FOLDER,
+        .code = &closed,
+        .mapName = "crossing",
+        .seed = 3,
+        .opponentCount = 1,
+    };
+    settings.opponents[0] = (MatchOpponent){1, "standard", OPPONENT_NORMAL};
+    CHECK(!starts(&settings));
+    closed.modding = PHANTOM_MOD_MISSIONS;
+    CHECK(!starts(&settings));
+    closed.modding = PHANTOM_MOD_OPPONENTS;
+    CHECK(starts(&settings));
+
+    MatchSettings mission = {
+        .gameFolder = PHANTOM_GAME_FOLDER, .code = &closed, .missionName = "foothold", .seed = 3};
+    CHECK(!starts(&mission));
+    closed.modding = PHANTOM_MOD_MISSIONS;
+    CHECK(starts(&mission));
+}
+
 int main(void) {
+    testModdingPermissions();
     testGamesRepeat();
     testQuestionsAndRefusals();
     testCodeWinsOverScripts();

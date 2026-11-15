@@ -73,6 +73,10 @@ static void testRefusedDescriptions(void) {
     doubled.opponents = twice;
     doubled.opponentCount = 2;
     expect(phantomRun(&doubled, 1, arguments) != 0, "two opponents of one name are refused");
+    PhantomGame unknownPart = complete;
+    unknownPart.modding = 1U << 30;
+    expect(phantomRun(&unknownPart, 1, arguments) != 0,
+           "a part of the game that does not exist is refused");
 }
 
 int main(void) {

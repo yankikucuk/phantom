@@ -4,6 +4,7 @@
 #include "phantom/opponent.h"
 #include "strategy/simulation/gameComponents.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*
@@ -21,7 +22,16 @@ typedef struct GameCode {
     const PhantomOpponentDefinition* opponents;
     uint32_t opponentCount;
     SimulationCode simulation;
+    /* The parts that mods may change, as the PhantomModdingPart values of phantom/game.h. */
+    uint32_t modding;
 } GameCode;
+
+/*
+ * Tells whether mods may change the part, a PhantomModdingPart value. A
+ * match without code, which only the engine's own tests start, keeps
+ * every part open.
+ */
+bool gameCodeAllowsMods(const GameCode* code, uint32_t part);
 
 /* Returns the components and systems of the code, or NULL when there is no code. */
 const SimulationCode* gameCodeSimulation(const GameCode* code);
