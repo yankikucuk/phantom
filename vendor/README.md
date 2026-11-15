@@ -186,10 +186,14 @@ Only the parts that the build needs were copied:
   `opus_sources.mk`, `celt_sources.mk` and `silk_sources.mk`, which the
   build file reads, `package_version` and the licence, authors and readme.
   The demos and comparison programs of `src` and `celt` were removed. The
-  fixed-point code, the SIMD code for x86, ARM and MIPS, the tests, the
-  documentation and the neural-network parts of `dnn` with their trained
-  weights, 22 megabytes, were left out; the core includes the headers of
-  `dnn` even when those parts are off, so they are kept.
+  SIMD intrinsics were added in the tenth milestone from the same archive:
+  `celt/x86`, `silk/x86` and `silk/float/x86` whole, and of `celt/arm` and
+  `silk/arm` the NEON intrinsics files with the headers that they and the
+  core include. The fixed-point code, the ARM assembly, Ne10 and the ARM
+  run-time detection (64-bit ARM always has NEON), the MIPS code, the
+  tests, the documentation and the neural-network parts of `dnn` with
+  their trained weights, 22 megabytes, were left out; the core includes the
+  headers of `dnn` even when those parts are off, so they are kept.
 - libogg: `src` and the headers `ogg.h` and `os_types.h`. The generated
   `include/ogg/config_types.h` is written by Phantom from `stdint.h`.
 - opusfile: `include/opusfile.h` and `src` without `http.c` and
@@ -203,6 +207,41 @@ file was changed.
 When these libraries are updated, the same parts are copied again, the
 table is updated and the definitions are compared with the new
 `configure.ac` files.
+
+### SIMD in libopus
+
+`opus/CMakeLists.txt` builds the intrinsics of the target processor with
+the definitions that the upstream meson build writes for Clang: on 64-bit
+ARM the NEON files, presumed present; on x86-64 the SSE and SSE2 files,
+presumed present, and the SSE4.1 and AVX2 files, compiled with their own
+flags and called only after libopus's cpuid check has found the
+instructions (`OPUS_HAVE_RTCD`, `CPU_INFO_BY_C`), which covers the Windows
+build. A universal Mac build of several architectures keeps the portable
+code, and `-D PHANTOM_OPUS_INTRINSICS=OFF` builds the portable code alone.
+
+The decoder was checked with the official test vectors of RFC 6716 as
+updated by RFC 8251
+(<https://opus-codec.org/static/testvectors/opus_testvectors-rfc8251.tar.gz>,
+SHA-256 `6b26a22f9ba87b2b836906a9bb7afec5f8e54d49553b1200382520ee6fedfa55`),
+decoded by the upstream `opus_demo` and judged by the upstream
+`opus_compare`, the tool by which libopus states its own tolerance. All
+twelve vectors pass in mono and stereo with and without the SIMD code, on
+arm64 natively and on x86-64 under Rosetta 2 (which offers SSE4.1, so the
+AVX2 files were built but not run), with the same quality figures to the
+tenth of a percent. The float output differs from the portable build's by
+at most 1.5e-7, about one unit in the last place, and lies 145 dB or more
+below the signal.
+
+| Measurement (development Mac, best round of several) | Portable | SIMD |
+|---|---|---|
+| Decoding the 320 s of the vectors, arm64 | 1326x real time | 1329x real time |
+| The same, x86-64 under Rosetta 2 | 1052x real time | 1056x real time |
+| Encoding 20 s of stereo at 128 kbit/s, arm64 | 252x real time | 279x real time |
+| The same, x86-64 under Rosetta 2 | 194x real time | 227x real time |
+
+Decoding does not change: the compiler already vectorizes the portable
+loops of the decoder, and libopus's intrinsics mostly serve the encoder's
+analysis, which the packaging tool runs about a tenth to a sixth faster.
 
 ## dr_flac 0.13.4 and dr_wav 0.14.6
 
