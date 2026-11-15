@@ -3,6 +3,7 @@
 #include "phantom/game.h"
 
 #include "engine/platform/platform.h"
+#include "strategy/data/mods.h"
 #include "strategy/multiplayer/multiplayerGame.h"
 #include "strategy/multiplayer/multiplayerSession.h"
 #include "strategy/opponent/opponent.h"
@@ -117,9 +118,10 @@ static Opponent* createAutopilot(const Match* match, const HeadlessMultiplayerSe
                 settings->autopilot.script);
         return NULL;
     }
+    /* The script comes from the last mod that brings it, or else the game, as a slot's does. */
     char path[PATH_CAPACITY];
-    snprintf(path, sizeof path, "%s/opponents/%s.lua", settings->gameFolder,
-             settings->autopilot.script);
+    modsOpponentPath(settings->mods, settings->gameFolder, settings->autopilot.script, path,
+                     sizeof path);
     char* source = readText(path);
     if (source == NULL) {
         fprintf(stderr, "phantom: %s cannot be read\n", path);
