@@ -22,7 +22,7 @@ static WidgetContext widgets;
 /* Describes the menu once with the input and returns the choice. */
 static GameMenuChoice frame(GameMenu* menu, GameSettings* settings, PlatformInput input) {
     panelClear(&list);
-    widgetsBegin(&widgets, &list, NULL, &input);
+    widgetsBegin(&widgets, &list, NULL, &input, (WidgetFrame){0.1F, 1280.0F, 720.0F});
     GameMenuChoice choice = gameMenuDescribe(menu, &widgets, NULL, WIDTH, HEIGHT, settings, true);
     widgetsEnd(&widgets);
     return choice;
@@ -79,7 +79,8 @@ static GameMenuChoice clickEnd(const MissionStatus* status, bool inCampaign) {
     GameMenuChoice choice = GAME_MENU_NOTHING;
     for (int step = 0; step < 2; step++) {
         panelClear(&list);
-        widgetsBegin(&widgets, &list, NULL, step == 0 ? &press : &release);
+        widgetsBegin(&widgets, &list, NULL, step == 0 ? &press : &release,
+                     (WidgetFrame){0.1F, 1280.0F, 720.0F});
         choice = gameMenuDescribeEnd(&widgets, NULL, WIDTH, HEIGHT, status, 0, inCampaign);
         widgetsEnd(&widgets);
     }

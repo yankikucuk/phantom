@@ -56,6 +56,8 @@ struct FrontEnd {
     WidgetContext widgets;
     PanelList panel;
     PlatformInput input;
+    /* When the last frame was drawn, by platformNanoseconds, which times the tooltips. */
+    uint64_t lastFrame;
     float width;
     float height;
     const Fonts* fonts;
@@ -452,7 +454,11 @@ bool frontEndFrame(FrontEnd* front, const PlatformInput* input) {
     front->width = (float)width;
     front->height = (float)height;
     panelClear(&front->panel);
-    widgetsBegin(&front->widgets, &front->panel, front->fonts, &front->input);
+    uint64_t now = platformNanoseconds();
+    float seconds = front->lastFrame != 0 ? (float)(now - front->lastFrame) / 1e9F : 0.0F;
+    front->lastFrame = now;
+    widgetsBegin(&front->widgets, &front->panel, front->fonts, &front->input,
+                 (WidgetFrame){seconds, front->width, front->height});
     describe(front);
     if (widgetsEnd(&front->widgets)) {
         if (widgetsWantText(&front->widgets)) {

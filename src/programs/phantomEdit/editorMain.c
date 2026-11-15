@@ -797,7 +797,8 @@ static void drawFrame(Editor* editor, float seconds) {
     float mapWidth = fmaxf((float)width - EDITOR_TOOLS_WIDTH, 1.0F);
     cameraSetViewSize(&editor->camera, mapWidth, (float)height);
     panelClear(editor->panel);
-    widgetsBegin(&editor->widgets, editor->panel, rendererFonts(editor->renderer), &editor->input);
+    widgetsBegin(&editor->widgets, editor->panel, rendererFonts(editor->renderer), &editor->input,
+                 (WidgetFrame){seconds, (float)width, (float)height});
     labelAreas(editor);
     bool areaTool = editor->tools.tool == EDITOR_TOOL_AREA;
     EditorCommand command = editorToolsUpdate(&editor->tools, &editor->widgets, &editor->document,

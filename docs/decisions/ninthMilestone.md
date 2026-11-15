@@ -209,3 +209,22 @@ every class was before, ignores slopes. Flying classes take no climb.
 Route finding still weighs terrain costs alone; a climbing unit takes the
 same way and only drives it more slowly, which keeps the routes and their
 cache as they are.
+
+## C. The interface
+
+### C1. Scrolling lists and tooltips
+
+Both serve any game and name nothing of the genre, so they are core
+(`src/engine/ui`). A list whose rows do not fit draws a scroll bar down
+its right side: the wheel scrolls it as before, the thumb can be dragged,
+and a click beside the thumb turns a page. A click on a row gives the
+list the keys, the arrows, Page Up, Page Down, Home and End, and the
+selection is kept in view, until a click elsewhere takes them back.
+
+Tooltips live in `engine/ui/tooltip.h`, apart from the widgets, so that
+anything with a box under the mouse can have one: the program marks what
+it hovers by a key, and the tooltip shows once the mouse has rested on the
+same key for half a second, beside the mouse and within the screen, and
+goes as soon as it leaves. Widgets take one with `widgetTooltip`. To time
+them, `widgetsBegin` now takes the frame's length and the screen's size in
+a `WidgetFrame`.

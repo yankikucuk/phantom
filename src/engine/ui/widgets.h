@@ -2,6 +2,7 @@
 
 #include "engine/platform/platform.h"
 #include "engine/ui/panelBuilder.h"
+#include "engine/ui/tooltip.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +19,11 @@
  *
  * Without fonts, as in tests, texts measure as empty, so a widget still
  * answers to the mouse and the keyboard.
+ *
+ * A widget may carry a tooltip, which shows once the mouse has rested on
+ * it for a moment and is drawn over everything when the frame ends. A list
+ * that was clicked takes the arrow keys, Page Up, Page Down, Home and End
+ * until a click elsewhere.
  */
 
 enum {
@@ -25,10 +31,21 @@ enum {
     WIDGET_TEXT_CAPACITY = PANEL_TEXT_CAPACITY,
 };
 
+/* What a frame of widgets needs to know besides the input: its length and the screen's size. */
+typedef struct WidgetFrame {
+    float seconds;
+    float screenWidth;
+    float screenHeight;
+} WidgetFrame;
+
 typedef struct WidgetContext {
     PanelList* list;
     const Fonts* fonts;
     const PlatformInput* input;
+    WidgetFrame frame;
+    Tooltip tooltip;
+    /* The list that the keyboard moves through, or zero for none. */
+    uint32_t keyedList;
     /* The widget that the left button went down on, which keeps the mouse until it comes up. */
     uint32_t held;
     /* The text field that has the keyboard, and where in its text the cursor stands. */
@@ -44,11 +61,12 @@ typedef struct WidgetContext {
 
 /* Starts a frame of widgets, which add their items to the list. */
 void widgetsBegin(WidgetContext* context, PanelList* list, const Fonts* fonts,
-                  const PlatformInput* input);
+                  const PlatformInput* input, WidgetFrame frame);
 
 /*
- * Ends the frame. A click anywhere but on the focused text field takes
- * the keyboard from it.
+ * Ends the frame and adds the tooltip, when one shows, over everything. A
+ * click anywhere but on the focused text field takes the keyboard from it,
+ * and a click anywhere but on the keyed list takes the keys from that.
  * It returns true when text input must change from on to off or back, and
  * the program then asks the platform with platformStartTextInput or
  * platformStopTextInput as widgetsWantText tells.
@@ -83,9 +101,20 @@ bool widgetTextField(WidgetContext* context, uint32_t id, PanelBox box, char* te
 
 /*
  * Draws a list of labels with rows of the given height, the selected one
- * lit, scrolled by the mouse wheel while the mouse lies over it; the
- * scroll is the first row shown and belongs to the program. It returns the
- * row that was clicked, or the selected row when none was.
+ * lit; the scroll is the first row shown and belongs to the program. When
+ * the rows do not fit, a scroll bar runs down the right side: the mouse
+ * wheel over the list scrolls it, dragging the bar's thumb moves it, and a
+ * click on the bar beside the thumb turns a page. A click on a row selects
+ * it and gives the list the keys: the arrows move the selection by a row,
+ * Page Up and Page Down by a page, and Home and End to the ends, and the
+ * selection is kept in view. It returns the selected row, which a click or
+ * a key may have changed.
  */
 int32_t widgetList(WidgetContext* context, uint32_t id, PanelBox box, float rowHeight,
                    const char* const* labels, uint32_t count, int32_t selected, uint32_t* scroll);
+
+/*
+ * Gives the widget of the number, drawn in the box this frame, a tooltip
+ * with the text, which shows once the mouse has rested on the box.
+ */
+void widgetTooltip(WidgetContext* context, uint32_t id, PanelBox box, const char* text);

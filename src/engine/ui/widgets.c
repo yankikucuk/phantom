@@ -17,13 +17,22 @@ static const float INNER_MARGIN = 6.0F;
 static const float CARET_WIDTH = 2.0F;
 static const float EDGE_WIDTH = 1.0F;
 
+/*
+ * A list's scroll bar holds the mouse under the list's number with this
+ * bit set, so it never meets the number of another widget, which programs
+ * keep far below it.
+ */
+static const uint32_t WIDGET_SCROLL_BAR_BIT = 1U << 31;
+
 void widgetsBegin(WidgetContext* context, PanelList* list, const Fonts* fonts,
-                  const PlatformInput* input) {
+                  const PlatformInput* input, WidgetFrame frame) {
     context->list = list;
     context->fonts = fonts;
     context->input = input;
+    context->frame = frame;
     context->mouseUsed = false;
     context->keyboardUsed = false;
+    tooltipBegin(&context->tooltip, frame.seconds);
 }
 
 bool widgetsEnd(WidgetContext* context) {
@@ -31,6 +40,12 @@ bool widgetsEnd(WidgetContext* context) {
     if (context->input->leftPressed && context->held != context->focused) {
         context->focused = 0;
     }
+    if (context->input->leftPressed && context->held != context->keyedList) {
+        context->keyedList = 0;
+    }
+    tooltipDescribe(&context->tooltip, context->list, context->fonts, context->input->mouseX,
+                    context->input->mouseY, context->frame.screenWidth,
+                    context->frame.screenHeight);
     if (context->input->leftReleased) {
         context->held = 0;
     }
@@ -252,31 +267,152 @@ bool widgetTextField(WidgetContext* context, uint32_t id, PanelBox box, char* te
     return changed;
 }
 
+/* The width of a list's scroll bar, and the shortest its thumb gets. */
+static const float SCROLL_BAR_WIDTH = 10.0F;
+static const float SMALLEST_THUMB = 16.0F;
+
+/* The geometry of a list's scroll bar: the track along the right side and the thumb in it. */
+typedef struct ScrollBar {
+    PanelBox track;
+    PanelBox thumb;
+} ScrollBar;
+
+static ScrollBar scrollBarOf(PanelBox box, uint32_t scroll, uint32_t count, uint32_t visible) {
+    PanelBox track = {box.left + box.width - SCROLL_BAR_WIDTH - EDGE_WIDTH, box.top + EDGE_WIDTH,
+                      SCROLL_BAR_WIDTH, box.height - 2 * EDGE_WIDTH};
+    float length = track.height * (float)visible / (float)count;
+    length = length < SMALLEST_THUMB ? SMALLEST_THUMB : length;
+    uint32_t lastScroll = count - visible;
+    float travel = track.height - length;
+    float offset = lastScroll > 0 ? travel * (float)scroll / (float)lastScroll : 0.0F;
+    return (ScrollBar){track, {track.left, track.top + offset, track.width, length}};
+}
+
+/* Returns the scroll whose thumb lies under the mouse's height on the track. */
+static uint32_t scrollAtMouse(const ScrollBar* bar, float mouseY, uint32_t lastScroll) {
+    float travel = bar->track.height - bar->thumb.height;
+    if (travel <= 0.0F) {
+        return 0;
+    }
+    float share = (mouseY - bar->track.top - bar->thumb.height / 2.0F) / travel;
+    share = share < 0.0F ? 0.0F : (share > 1.0F ? 1.0F : share);
+    return (uint32_t)(share * (float)lastScroll + 0.5F);
+}
+
+/*
+ * Moves the selection of the keyed list by the keys pressed this frame. It
+ * returns the selection, which stays within the rows.
+ */
+static int32_t keyedSelection(const PlatformInput* input, int32_t selected, uint32_t count,
+                              uint32_t visible) {
+    if (count == 0) {
+        return selected;
+    }
+    int32_t page = visible > 1 ? (int32_t)visible - 1 : 1;
+    int32_t moved = selected < 0 ? 0 : selected;
+    const bool* pressed = input->keysPressed;
+    if (selected >= 0) {
+        moved += pressed[PLATFORM_KEY_DOWN] - pressed[PLATFORM_KEY_UP];
+        moved += page * (pressed[PLATFORM_KEY_PAGE_DOWN] - pressed[PLATFORM_KEY_PAGE_UP]);
+    }
+    moved = pressed[PLATFORM_KEY_HOME] ? 0 : moved;
+    moved = pressed[PLATFORM_KEY_END] ? (int32_t)count - 1 : moved;
+    bool anyKey = pressed[PLATFORM_KEY_DOWN] || pressed[PLATFORM_KEY_UP] ||
+                  pressed[PLATFORM_KEY_PAGE_DOWN] || pressed[PLATFORM_KEY_PAGE_UP] ||
+                  pressed[PLATFORM_KEY_HOME] || pressed[PLATFORM_KEY_END];
+    if (!anyKey) {
+        return selected;
+    }
+    moved = moved < 0 ? 0 : moved;
+    return moved >= (int32_t)count ? (int32_t)count - 1 : moved;
+}
+
+/* Scrolls just enough that the row is shown. */
+static void keepInView(uint32_t* scroll, int32_t row, uint32_t visible) {
+    if (row < 0 || visible == 0) {
+        return;
+    }
+    if ((uint32_t)row < *scroll) {
+        *scroll = (uint32_t)row;
+    } else if ((uint32_t)row >= *scroll + visible) {
+        *scroll = (uint32_t)row - visible + 1;
+    }
+}
+
+/* Lets the mouse work the scroll bar: drag the thumb, or turn a page with a click beside it. */
+static void useScrollBar(WidgetContext* context, uint32_t barId, const ScrollBar* bar,
+                         uint32_t* scroll, uint32_t visible, uint32_t lastScroll) {
+    const PlatformInput* input = context->input;
+    bool pressedOnTrack = mouseOver(context, bar->track) && input->leftPressed;
+    bool onThumb = mouseOver(context, bar->thumb);
+    bool held = trackMouse(context, barId, bar->track);
+    if (pressedOnTrack && !onThumb) {
+        bool above = input->mouseY < bar->thumb.top;
+        int32_t page = visible > 1 ? (int32_t)visible - 1 : 1;
+        int32_t turned = (int32_t)*scroll + (above ? -page : page);
+        *scroll = turned < 0 ? 0 : (uint32_t)turned;
+        /* A page turn takes one click; the thumb is not dragged from there. */
+        context->held = 0;
+    } else if (held && input->leftDown) {
+        *scroll = scrollAtMouse(bar, input->mouseY, lastScroll);
+    }
+    *scroll = *scroll > lastScroll ? lastScroll : *scroll;
+}
+
 int32_t widgetList(WidgetContext* context, uint32_t id, PanelBox box, float rowHeight,
                    const char* const* labels, uint32_t count, int32_t selected, uint32_t* scroll) {
     uint32_t visible = rowHeight > 0.0F ? (uint32_t)(box.height / rowHeight) : 0;
     uint32_t lastScroll = count > visible ? count - visible : 0;
+    bool scrolls = lastScroll > 0;
     bool over = mouseOver(context, box);
     if (over && context->input->wheel != 0.0F) {
         int32_t moved = (int32_t)*scroll - (int32_t)context->input->wheel;
         *scroll = moved < 0 ? 0 : (uint32_t)moved;
     }
     *scroll = *scroll > lastScroll ? lastScroll : *scroll;
-    bool held = trackMouse(context, id, box);
+    ScrollBar bar = scrollBarOf(box, *scroll, count, visible);
+    /* The bar answers before the rows, so a press on it does not choose a row. */
+    if (scrolls) {
+        useScrollBar(context, id | WIDGET_SCROLL_BAR_BIT, &bar, scroll, visible, lastScroll);
+        bar = scrollBarOf(box, *scroll, count, visible);
+    }
+    float rowsWidth = box.width - 2 * EDGE_WIDTH - (scrolls ? SCROLL_BAR_WIDTH : 0.0F);
+    PanelBox rows = {box.left, box.top, rowsWidth + EDGE_WIDTH, box.height};
     int32_t chosen = selected;
-    if (held && over && context->input->leftPressed) {
+    bool onBar = scrolls && mouseOver(context, bar.track);
+    bool held = !onBar && trackMouse(context, id, rows);
+    if (held && mouseOver(context, rows) && context->input->leftPressed) {
         uint32_t row = *scroll + (uint32_t)((context->input->mouseY - box.top) / rowHeight);
         chosen = row < count ? (int32_t)row : selected;
+        context->keyedList = id;
+    }
+    if (context->keyedList == id) {
+        chosen = keyedSelection(context->input, chosen, count, visible);
+        if (chosen != selected) {
+            keepInView(scroll, chosen, visible);
+        }
     }
     addFrame(context, box, WIDGET_BACK);
     for (uint32_t shown = 0; shown < visible && *scroll + shown < count; shown++) {
         uint32_t row = *scroll + shown;
-        PanelBox rowBox = {box.left + EDGE_WIDTH, box.top + (float)shown * rowHeight,
-                           box.width - 2 * EDGE_WIDTH, rowHeight};
+        PanelBox rowBox = {box.left + EDGE_WIDTH, box.top + (float)shown * rowHeight, rowsWidth,
+                           rowHeight};
         if ((int32_t)row == chosen) {
             panelAddBox(context->list, rowBox, WIDGET_LIT);
         }
         addLabel(context, rowBox, labels[row], (int32_t)row == chosen ? WIDGET_TEXT : WIDGET_FAINT);
     }
+    if (scrolls) {
+        bar = scrollBarOf(box, *scroll, count, visible);
+        panelAddBox(context->list, bar.track, WIDGET_EDGE);
+        panelAddBox(context->list, bar.thumb,
+                    context->held == (id | WIDGET_SCROLL_BAR_BIT) ? WIDGET_FILL : WIDGET_LIT);
+    }
     return chosen;
+}
+
+void widgetTooltip(WidgetContext* context, uint32_t id, PanelBox box, const char* text) {
+    if (mouseOver(context, box)) {
+        tooltipHover(&context->tooltip, id, text);
+    }
 }

@@ -873,14 +873,15 @@ static bool showsEnd(const Match* match) {
  * and keeps what the player chose for the main loop.
  */
 static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel, float width,
-                          float height) {
+                          float height, float seconds) {
     PanelList* list = &screen->menuPanel;
     list->count = 0;
     for (uint32_t number = 0; number < panel->count && number < PANEL_MAX_ITEMS; number++) {
         list->items[list->count++] = panel->items[number];
     }
     const Fonts* fonts = rendererFonts(screen->renderer);
-    widgetsBegin(&screen->menuWidgets, list, fonts, &screen->input);
+    widgetsBegin(&screen->menuWidgets, list, fonts, &screen->input,
+                 (WidgetFrame){seconds, width, height});
     if (screen->menu.page != GAME_MENU_CLOSED) {
         screen->menuChoice = gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width,
                                               height, &screen->playerSettings, !match->replaying);
@@ -941,7 +942,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
     RenderPanel panel;
     interfacePanel(&screen->interface, &panel);
     if (covered) {
-        describeMenus(match, screen, &panel, (float)width, (float)height);
+        describeMenus(match, screen, &panel, (float)width, (float)height, seconds);
     }
     RenderScene scene = {&match->definitions,
                          &match->map,

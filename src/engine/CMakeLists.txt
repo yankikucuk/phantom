@@ -128,6 +128,7 @@ add_library(phantomUi STATIC
     ui/menus.c
     ui/panelBuilder.c
     ui/screenRenderer.c
+    ui/tooltip.c
     ui/videoPanel.c
     ui/widgets.c)
 target_link_libraries(phantomUi PUBLIC phantomRender PRIVATE phantomWarnings)

@@ -28,6 +28,8 @@ typedef struct LobbyStage {
     PanelList* panel;
     WidgetContext widgets;
     PlatformInput input;
+    /* When the last frame was drawn, by platformNanoseconds, which times the tooltips. */
+    uint64_t lastFrame;
     char status[STATUS_CAPACITY];
 } LobbyStage;
 
@@ -133,7 +135,11 @@ static void drawLobby(LobbyStage* stage, Platform* platform, LobbyChoice* choice
     platformWindowSize(platform, &width, &height);
     cameraSetViewSize(&stage->camera, (float)width, (float)height);
     panelClear(stage->panel);
-    widgetsBegin(&stage->widgets, stage->panel, rendererFonts(stage->renderer), &stage->input);
+    uint64_t now = platformNanoseconds();
+    float seconds = stage->lastFrame != 0 ? (float)(now - stage->lastFrame) / 1e9F : 0.0F;
+    stage->lastFrame = now;
+    widgetsBegin(&stage->widgets, stage->panel, rendererFonts(stage->renderer), &stage->input,
+                 (WidgetFrame){seconds, (float)width, (float)height});
     LobbyView view = {
         .lobby = &session->client.lobby,
         .localSlot = session->client.slot,
