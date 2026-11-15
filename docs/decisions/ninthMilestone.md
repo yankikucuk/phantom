@@ -192,3 +192,20 @@ still flies over everything, which is what makes artillery artillery, and
 weapons that hit at once are not checked, as decision 47 left them. The
 check uses the grid's buildings and heights alone, so nothing new is
 saved.
+
+### B5. Slopes slow climbing units
+
+A ground class may give a climb, which slows its units uphill:
+
+    movementClasses = {
+        { name = "wheeled", costs = { ground = 1 }, climb = 2 },
+    }
+
+A step that rises takes `1 + climb * grade` times as long, where the grade
+is the height gained per world unit of the way, so a wheeled unit with a
+climb of two crawls up a grade of a quarter at two thirds of its speed.
+Downhill and flat ground do not slow it, and a class without climb, as
+every class was before, ignores slopes. Flying classes take no climb.
+Route finding still weighs terrain costs alone; a climbing unit takes the
+same way and only drives it more slowly, which keeps the routes and their
+cache as they are.

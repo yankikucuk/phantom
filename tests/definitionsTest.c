@@ -235,6 +235,7 @@ static void testFlight(void) {
     CHECK(loaded);
     CHECK(!definitions.movementClasses[0].flying && definitions.movementClasses[1].flying);
     CHECK(definitions.movementClasses[1].altitude == 3 * FIXED_ONE);
+    CHECK(definitions.movementClasses[0].climb == FIXED_ONE);
     const EntityDefinition* gunship = findType(&definitions, "gunship");
     const EntityDefinition* flak = findType(&definitions, "flak");
     const EntityDefinition* rifleman = findType(&definitions, "rifleman");
@@ -251,6 +252,9 @@ static void testFlight(void) {
     CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
     changed = definitions;
     changed.entityTypes[1].weapon.hitsAir = false;
+    CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
+    changed = definitions;
+    changed.movementClasses[0].climb = 0;
     CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
     changed = definitions;
     changed.resources[0].regrowth = 0;

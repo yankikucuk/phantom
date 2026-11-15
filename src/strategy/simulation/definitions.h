@@ -99,6 +99,13 @@ typedef struct ResourceType {
 typedef struct MovementClass {
     char name[DEFINITIONS_NAME_CAPACITY];
     Fixed costs[DEFINITIONS_MAX_TERRAIN_CLASSES];
+    /*
+     * How much climbing slows a ground class: a unit going uphill takes
+     * 1 + climb * grade times as long, where the grade is the height gained
+     * per world unit of the way; downhill and on flat ground it is not
+     * slowed. Zero leaves slopes free.
+     */
+    Fixed climb;
     bool flying;
     /* How high a flying class flies over the ground, in world units. */
     Fixed altitude;

@@ -126,6 +126,33 @@ static bool canEnter(const World* world, uint8_t movementClass, WorldPosition fr
 }
 
 /*
+ * Returns the step shortened by the climb of the way toward the target:
+ * the step's length is divided by 1 + climb * grade, where the grade is
+ * the height gained over the full step, per world unit. A class without
+ * climb, a flying class, and a step that does not rise keep the step.
+ */
+static Fixed slowedByClimb(const World* world, uint8_t movementClass, WorldPosition from,
+                           WorldPosition target, Fixed step) {
+    Fixed climb = world->definitions.movementClasses[movementClass].climb;
+    Fixed distance = fixedLength(target.x - from.x, target.y - from.y);
+    if (climb == 0 || world->grid.flying[movementClass] || !world->hasHeights || distance == 0 ||
+        step == 0) {
+        return step;
+    }
+    Fixed share = distance < step ? FIXED_ONE : fixedDivide(step, distance);
+    Fixed reach = distance < step ? distance : step;
+    Fixed nextX = from.x + fixedMultiply(target.x - from.x, share);
+    Fixed nextY = from.y + fixedMultiply(target.y - from.y, share);
+    Fixed rise =
+        gridHeightAt(&world->grid, nextX, nextY) - gridHeightAt(&world->grid, from.x, from.y);
+    if (rise <= 0) {
+        return step;
+    }
+    Fixed grade = fixedDivide(rise, reach);
+    return fixedDivide(step, FIXED_ONE + fixedMultiply(climb, grade));
+}
+
+/*
  * Turns the entity toward the target and moves it at its speed. An entity
  * that faces too far away only turns. It returns true when the entity
  * stands on the target.
@@ -148,6 +175,7 @@ static bool approach(World* world, uint32_t index, WorldPosition target) {
     Fixed limit = world->orders[index].speedLimit;
     speed = limit > 0 && limit < speed ? limit : speed;
     Fixed step = fixedDivide(speed, costHere(world, definition->movementClass, *position));
+    step = slowedByClimb(world, definition->movementClass, *position, target, step);
     if (distance <= step) {
         *position = target;
         return true;

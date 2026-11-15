@@ -3,8 +3,9 @@
  * blends the four corners of a cell and holds at the map's edges beyond
  * it; a spawned entity takes the height of its place, a moving one follows
  * the ground as it drives up a slope, and a building stays where it was
- * placed. On a flat map every height stays zero, so older replays keep
- * their hashes.
+ * placed. A class that climbs slowly takes longer up a slope and no
+ * longer down it. On a flat map every height stays zero, so older replays
+ * keep their hashes.
  */
 
 #include "engine/terrain/terrainHeight.h"
@@ -43,14 +44,52 @@ static void testBlending(void) {
     CHECK(farCorner > 11 * FIXED_ONE && farCorner <= 12 * FIXED_ONE);
 }
 
-static void createWorld(World* world, bool sloped) {
+static void createClimbingWorld(World* world, bool sloped, Fixed climb) {
     static uint8_t terrain[MAP_EDGE * MAP_EDGE];
     GameDefinitions definitions = testDefinitions();
+    definitions.movementClasses[0].climb = climb;
     CHECK(worldCreate(world, &definitions, MAP_EDGE, MAP_EDGE, terrain, 1, 3));
     if (sloped) {
         makeSlope();
         worldSetHeights(world, corners);
     }
+}
+
+static void createWorld(World* world, bool sloped) {
+    createClimbingWorld(world, sloped, 0);
+}
+
+/* Returns the ticks that a walker takes from one cell of row 8 to another, or the limit. */
+static uint32_t ticksToWalk(Fixed climb, int32_t fromX, int32_t toX) {
+    static World world;
+    createClimbingWorld(&world, true, climb);
+    Handle walker = worldSpawn(&world, TEST_DUMMY, 0, testPosition(fromX, 8), 0);
+    Command move = {
+        .tick = 1, .type = COMMAND_MOVE, .targetPosition = testPosition(toX, 8), .entityCount = 1};
+    move.entities[0] = walker;
+    worldTick(&world, &move, 1);
+    uint32_t ticks = 0;
+    while (world.movements[handleIndex(walker)].state != MOVEMENT_IDLE && ticks < TICK_LIMIT * 2) {
+        worldTick(&world, NULL, 0);
+        ticks++;
+    }
+    worldDestroy(&world);
+    return ticks;
+}
+
+/*
+ * With a climb of two, a slope that rises a quarter of a unit per cell
+ * makes the way up take one and a half times as long, and the way down
+ * takes as long as it does without climb.
+ */
+static void testClimbingSlows(void) {
+    uint32_t upFree = ticksToWalk(0, 2, 12);
+    uint32_t upSlowed = ticksToWalk(2 * FIXED_ONE, 2, 12);
+    uint32_t downSlowed = ticksToWalk(2 * FIXED_ONE, 12, 2);
+    uint32_t downFree = ticksToWalk(0, 12, 2);
+    CHECK(upFree > 90 && upFree < 110);
+    CHECK(upSlowed * 2 >= upFree * 3 - 6 && upSlowed * 2 <= upFree * 3 + 6);
+    CHECK(downSlowed == downFree);
 }
 
 static void testStandingOnTheSlope(void) {
@@ -95,6 +134,7 @@ static void testFlatStaysZero(void) {
 int main(void) {
     testBlending();
     testStandingOnTheSlope();
+    testClimbingSlows();
     testFlatStaysZero();
     return EXIT_SUCCESS;
 }

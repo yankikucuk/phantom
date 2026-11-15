@@ -4,9 +4,10 @@ terrainClasses = {
 }
 
 -- The air class has no costs: its units fly over every cell at an
--- altitude of three cells.
+-- altitude of three cells. Feet climb slowly: uphill on a grade of one
+-- takes them twice as long.
 movementClasses = {
-    { name = "foot", costs = { ground = 1 } },
+    { name = "foot", costs = { ground = 1 }, climb = 1 },
     { name = "air", flying = true, altitude = 3 },
 }
 

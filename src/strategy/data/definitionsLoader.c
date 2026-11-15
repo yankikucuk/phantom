@@ -82,8 +82,8 @@ static bool readCosts(Loader* loader, const GameDefinitions* definitions, const 
 }
 
 /*
- * Reads a movement class: its name and either its costs, or flying = true
- * with the altitude it flies at, in cells, and no costs.
+ * Reads a movement class: its name and either its costs with the optional
+ * climb, or flying = true with the altitude it flies at, in cells.
  */
 static bool readMovementElement(Loader* loader, const GameDefinitions* definitions,
                                 uint32_t position, void* target) {
@@ -97,11 +97,12 @@ static bool readMovementElement(Loader* loader, const GameDefinitions* definitio
         return false;
     }
     if (!movementClass->flying) {
-        return readCosts(loader, definitions, place, movementClass);
+        return readCosts(loader, definitions, place, movementClass) &&
+               loaderOptionalPositive(loader, place, "climb", 0, &movementClass->climb);
     }
-    if (scriptHasField(loader->script, "costs")) {
-        return loaderFail(loader, "%s: a flying class flies over everything and has no costs",
-                          place);
+    if (scriptHasField(loader->script, "costs") || scriptHasField(loader->script, "climb")) {
+        return loaderFail(
+            loader, "%s: a flying class flies over everything and has no costs or climb", place);
     }
     return loaderPositive(loader, place, "altitude", &movementClass->altitude);
 }
@@ -845,9 +846,12 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
         for (uint32_t terrain = 0; terrain < definitions->terrainClassCount; terrain++) {
             stateHashUint32(&hash, (uint32_t)movementClass->costs[terrain]);
         }
-        /* Only flying classes add to the hash, so the hashes of ground classes stay. */
+        /* Only flying and climbing classes add to the hash, so the hashes of others stay. */
         if (movementClass->flying) {
             stateHashUint32(&hash, (uint32_t)movementClass->altitude);
+        }
+        if (movementClass->climb > 0) {
+            stateHashUint32(&hash, (uint32_t)movementClass->climb);
         }
     }
     economyHashGame(&hash, definitions);
