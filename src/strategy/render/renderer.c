@@ -1072,7 +1072,11 @@ static uint32_t animationFrame(const SpriteAnimation* animation, const RenderSce
     if (animation->frameCount == 1 || animation->framesPerSecond == 0) {
         return 0;
     }
-    float ticks = (float)scene->current->tick - 1.0F + scene->blend;
+    /*
+     * Before the first tick the time would be negative, and turning a
+     * negative number of frames into an unsigned one is undefined in C.
+     */
+    float ticks = fmaxf((float)scene->current->tick - 1.0F + scene->blend, 0.0F);
     float seconds = ticks / (float)scene->definitions->ticksPerSecond;
     uint32_t frame = (uint32_t)(seconds * (float)animation->framesPerSecond) + entity->order;
     return frame % animation->frameCount;
