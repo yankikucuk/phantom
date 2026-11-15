@@ -29,14 +29,6 @@ static const char* const GAME_SOUND_NAMES[GAME_SOUND_COUNT] = {
     "buildingPlaced", "buildingReady", "unitReady", "click", "cannot", "underAttack",
 };
 
-const char* audioEntitySoundName(EntitySound sound) {
-    return ENTITY_SOUND_NAMES[sound];
-}
-
-const char* audioGameSoundName(GameSound sound) {
-    return GAME_SOUND_NAMES[sound];
-}
-
 /* A path must stay inside the game folder: relative, without ".." and without a drive. */
 static bool staysInsideFolder(const char* path) {
     return path[0] != '\0' && path[0] != '/' && path[0] != '\\' && strstr(path, "..") == NULL &&

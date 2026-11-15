@@ -158,7 +158,7 @@ static bool readResourceEntry(Loader* loader, const GameDefinitions* definitions
  * must be in the legend.
  */
 static bool readResourceRow(Loader* loader, const GameDefinitions* definitions, GameMap* map,
-                            uint32_t position, uint32_t* cellCount) {
+                            uint32_t position) {
     char row[ROW_CAPACITY];
     scriptOpenField(loader->script, "rows");
     ScriptRead read = scriptReadElementText(loader->script, position, row, sizeof row);
@@ -177,13 +177,8 @@ static bool readResourceRow(Loader* loader, const GameDefinitions* definitions, 
         uint32_t cell = y * map->width + x;
         valid = readResourceEntry(loader, definitions, (unsigned char)row[x],
                                   &map->resourceTypes[cell], &map->resourceAmounts[cell]);
-        (*cellCount)++;
     }
     scriptClose(loader->script);
-    if (valid && *cellCount > MAP_MAX_RESOURCE_CELLS) {
-        return loaderFail(loader, "map resources: at most %d cells may hold resources",
-                          MAP_MAX_RESOURCE_CELLS);
-    }
     return valid;
 }
 
@@ -210,13 +205,14 @@ bool mapListFields(GameMap* map) {
     return true;
 }
 
+/*
+ * Lists the fields of the map that was read. Every cell of a map may hold
+ * resources, and the size of the map was checked before its cells, so the
+ * fields always fit their limit.
+ */
 static bool listFields(Loader* loader, GameMap* map) {
     if (!mapListFields(map)) {
         return loaderFail(loader, "map: the fields do not fit in memory");
-    }
-    if (map->fieldCount > MAP_MAX_RESOURCE_CELLS) {
-        return loaderFail(loader, "map: at most %d cells may hold resources",
-                          MAP_MAX_RESOURCE_CELLS);
     }
     return true;
 }
@@ -241,9 +237,8 @@ static bool readResources(Loader* loader, const GameDefinitions* definitions, Ga
             valid = loaderFail(loader, "map resources: rows must list %u rows", map->height);
         }
     }
-    uint32_t cellCount = 0;
     for (uint32_t position = 1; position <= map->height && valid; position++) {
-        valid = readResourceRow(loader, definitions, map, position, &cellCount);
+        valid = readResourceRow(loader, definitions, map, position);
     }
     scriptClose(loader->script);
     return valid;

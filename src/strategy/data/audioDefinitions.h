@@ -103,12 +103,6 @@ typedef struct AudioDefinitions {
     BattleMusic battle;
 } AudioDefinitions;
 
-/* Returns the Lua name of an entity sound, such as "fire". */
-const char* audioEntitySoundName(EntitySound sound);
-
-/* Returns the Lua name of a game sound, such as "buildingReady". */
-const char* audioGameSoundName(GameSound sound);
-
 /*
  * Reads the game's audio.lua, or the one of the last mod that brings one. A game without the file
  * has no sounds, which is no error. It returns false and writes the reason when the file is
