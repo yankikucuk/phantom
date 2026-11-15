@@ -324,7 +324,8 @@ the main loop, matches, saves, replays and multiplayer; Lua is only for
 mods, where a game allows them. The proving ground moves to a repository
 of its own, and a small test game here proves that the public interface
 is enough. The choices and the order of the work are in
-`docs/decisions/engineSdk.md`.
+`docs/decisions/engineSdk.md`, and the milestone is complete; makers of
+games start from `docs/makingGames.md`.
 
 ## Platforms
 

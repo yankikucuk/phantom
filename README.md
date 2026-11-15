@@ -3,12 +3,13 @@
 Phantom is a real-time strategy game engine written in C. It runs on
 macOS, Windows and Linux.
 
-The first game built on Phantom is a classic base-building strategy game
-in which players gather resources, build a base and command armies. The
-engine is not tied to that game. Everything that belongs to a particular
-game, such as its units, rules, maps and missions, lives in data files
-and Lua scripts. The engine itself contains only general-purpose code,
-so other strategy games can be built on it as well.
+Phantom is a kit for making games: whoever installs it makes their own
+strategy games with it, in their own projects. A game is a small C
+program that describes itself to the engine, its own code in C, such as
+its missions, computer opponents and components, and its data in Lua
+tables, such as its units, rules and maps. Lua is also the language of
+mods, where a game allows them. `docs/makingGames.md` explains how to
+make a game; the engine's own test game lies in `tests/game`.
 
 The first games draw two-dimensional sprites that are rendered from
 three-dimensional models. The engine is designed so that games with a
@@ -52,8 +53,23 @@ or in panels. The sixth milestone has begun with the map editor
 places units and buildings, names areas for missions and saves maps as
 `.phx` packages, with undo and redo, and it now edits heights, decals and
 props as well. The seventh milestone has begun with multiplayer games in
-lockstep over the network, hosted and joined from a lobby. The planned
-order of work is described in `docs/roadmap.md`.
+lockstep over the network, hosted and joined from a lobby. The eighth
+milestone turned the engine into a kit: one shared library with public
+headers, a CMake package, a project template and tools, with games made
+outside the repository in C. The planned order of work is described in
+`docs/roadmap.md`.
+
+## Making a game
+
+```sh
+cmake --install build/default --prefix ~/Developer/sdk/phantom
+cp -R templates/game ~/myGame && cd ~/myGame
+cmake -S . -B build -G Ninja -D CMAKE_PREFIX_PATH=~/Developer/sdk/phantom
+cmake --build build && build/myGame
+```
+
+`docs/makingGames.md` walks through the kit, the template, the game's
+description, its data, its code and its mods.
 
 ## Requirements
 
@@ -654,6 +670,7 @@ The decisions below are listed in the order in which they were made.
 27. [Decisions of the second part of the seventh milestone](docs/decisions/seventhMilestoneSecondPart.md)
 28. [The minimap](docs/decisions/minimap.md)
 29. [The layers of the engine](docs/decisions/engineLayers.md)
+30. [The engine as a kit for making games](docs/decisions/engineSdk.md)
 
 ## Layout
 
@@ -712,7 +729,8 @@ test enforces.
 | `tests/game` | The test game, made like an outside game: `main.c` describes it, with its mission in C, and calls `phantomRun`; `data` holds its definitions in Lua, its maps and the Lua test mission, its Lua computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
+| `templates/game` | The project template that the kit installs: a game of its own that builds against the kit |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point, shader, layer and export checks and the embedding of shaders |
-| `docs` | Design decisions and the roadmap |
+| `docs` | Design decisions, the roadmap and the guide to making a game |
 

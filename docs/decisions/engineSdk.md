@@ -177,6 +177,15 @@ behaviours are kept in the description for the package loader. A match
 without the game's code, which only the engine's own tests start, keeps
 every part open.
 
+## Where it stands
+
+All nine steps are done. The proving ground lives in a repository of
+its own, beside the engine's, whose history
+keeps the commits that changed its data, rewritten and signed again; its
+mission and computer opponent in C give exactly the state hashes of the
+Lua scripts they replaced. `docs/makingGames.md` is the guide for makers
+of games.
+
 ## Postponed
 
 - The loader of mod packages: manifests, dependencies, loading order,

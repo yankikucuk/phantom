@@ -1,0 +1,122 @@
+# Making a game with Phantom
+
+Phantom is shipped as a kit. A game is a project of its own: a small C
+program that describes the game to the engine, the game's own code, and a
+folder of data. This guide walks through it; `engineSdk.md` explains the
+decisions behind it, and the headers in `include/phantom` document every
+function.
+
+## 1. Install the kit
+
+Build the engine and install it into a folder of your choice:
+
+```sh
+cmake --preset default
+cmake --build --preset default
+cmake --install build/default --prefix ~/Developer/sdk/phantom
+```
+
+| Installed | What it is |
+|---|---|
+| `lib/libphantom.*` | The engine as one shared library; on Windows `bin/libphantom.dll` and `lib/libphantom.dll.a` |
+| `include/phantom/` | The public headers, the only ones a game includes |
+| `bin/phantomEdit`, `bin/phantomArt`, `bin/phantomPack` | The map editor, the sprite renderer and packer, and the sound packer |
+| `lib/cmake/Phantom/` | The CMake package |
+| `share/phantom/template/` | The project template |
+| `share/phantom/blender/` | The Blender scripts that `phantomArt` runs |
+
+## 2. Start from the template
+
+Copy `share/phantom/template` into a new folder. It builds and runs as it
+is:
+
+```sh
+cmake -S . -B build -G Ninja -D CMAKE_PREFIX_PATH=~/Developer/sdk/phantom
+cmake --build build
+build/myGame
+```
+
+`find_package(Phantom)` gives the target `Phantom::phantom` and two
+functions: `phantomAddGame(target sources...)` builds the game's program
+(and on Windows copies the library beside it), and
+`phantomCheckDeterminism(name folder)` adds a test that fails when the
+folder holds floating point.
+
+## 3. Describe the game
+
+The program's `main` fills a `PhantomGame` (`phantom/game.h`) and calls
+`phantomRun`. The engine then reads the standard command line and runs
+the window or the headless mode, the lobby, matches, saves, replays and
+multiplayer. The description names:
+
+- the game's name and version, which enter the hashes of saved games,
+  replays and multiplayer, so different builds never play together;
+- the data folder and the first map;
+- the game's missions, computer opponents, components and systems in C;
+- the parts that mods may change (`modding`); nothing is open unless the
+  game opens it.
+
+## 4. Write the data
+
+The data folder holds Lua tables, read once while the game loads. They
+hold no logic, so balancing a game needs no new build.
+
+- `game.lua`: the title, the tick rate, the view, the fonts and the list
+  of definition files.
+- Definitions: terrain classes, movement classes, resources, rules, and
+  the units and buildings with the toolkit's components (movement,
+  weapon, turret, health, sight, building, harvester, refinery, factory,
+  power) and the game's own.
+- `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
+  them as `.phx` packages. A map that names `mission = "name"` is played
+  as that mission.
+- `terrain/`, `textures/`: the terrain sets that paint the ground.
+- `models/`: Blender model scripts and render recipes, which
+  `phantomArt render` and `phantomArt pack` turn into sprites.
+
+## 5. Write the game's code
+
+All of it runs inside the simulation, so it must be deterministic: no
+floating point (use `PhantomFixed` from `phantom/fixed.h`), random
+numbers only from the engine's functions, and nothing that depends on
+memory addresses, the clock or files. Keep it in a folder of its own and
+let `phantomCheckDeterminism` watch it.
+
+- **Missions** (`phantom/mission.h`) react to events: the start, timers
+  and intervals, units destroyed, buildings finished and units entering
+  watched areas. They ask about the world, create units, give orders,
+  show messages and objectives, play sounds, music and videos, and decide
+  who wins.
+- **Computer opponents** (`phantom/opponent.h`) think every half second.
+  They see only what their player sees and act only through orders,
+  which go through the same checks as a human player's.
+- **Components and systems** (`phantom/component.h`, `phantom/world.h`)
+  give entities behaviour of the game's own. A component reads its
+  parameters from a table of the same name in a definition, such as
+  `regeneration = { amount = 1, every = 2 }`, and keeps a state per
+  entity; a system visits the entities with its component at one of four
+  slots of every tick.
+
+Every piece of state the engine keeps for this code is a block of bytes
+of a size the game states. The engine owns it, starts it with zeros,
+saves it as it is and, for components, hashes it. It may not hold
+pointers, and the code writes its fields directly instead of copying a
+structure whose padding holds stray bytes.
+
+## 6. Let players mod the game
+
+Where the game opens a part with `modding`, players may change it in Lua,
+in the engine's deterministic sandbox: a `mission.lua` beside a map adds
+a scripted mission, and `opponents/<name>.lua` a scripted opponent. The
+game's own code always wins over a script of the same name. Mod packages
+that change definitions and maps are planned (`engineSdk.md`,
+"Postponed").
+
+## 7. Examples
+
+- `share/phantom/template` (in the repository `templates/game`): the
+  smallest game, with one component of its own.
+- `tests/game` in the engine's repository: the test game, with a mission
+  in C and a Lua mission and opponent as mods.
+- The proving ground, in a repository of its own: a whole small game with
+  its mission and computer opponent in C.
