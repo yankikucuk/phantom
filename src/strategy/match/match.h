@@ -65,7 +65,8 @@ typedef struct MatchSettings {
     const char* replayPath;
     /*
      * This names a saved game to continue, which brings its own map,
-     * mission and seed. A loaded game can be neither recorded nor replayed.
+     * mission and seed. A loaded game is recorded from the saved game it
+     * goes on from, which the replay carries.
      */
     const char* loadPath;
     /*
