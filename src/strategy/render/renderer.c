@@ -2006,9 +2006,32 @@ static void drawIcon(Renderer* renderer, const RenderScene* scene, const PanelIt
 }
 
 /*
+ * Paints one row of the minimap's picture from the ground's colours of its
+ * cells, black where the fog's cells were never seen and at half their
+ * brightness where they were seen before; without the fog, as it is.
+ */
+static void composeMinimapRow(uint8_t* pixel, const uint8_t* ground, const uint8_t* fog,
+                              uint32_t width) {
+    for (uint32_t x = 0; x < width; x++, pixel += 4, ground += 3) {
+        uint8_t halve = 0;
+        uint8_t keep = 0xFF;
+        if (fog != NULL && !(fog[x] & (VISIBILITY_EXPLORED | VISIBILITY_REVEALED))) {
+            keep = 0;
+        } else if (fog != NULL && !(fog[x] & (VISIBILITY_SEEN | VISIBILITY_REVEALED))) {
+            halve = 1;
+        }
+        pixel[0] = (uint8_t)((ground[0] >> halve) & keep);
+        pixel[1] = (uint8_t)((ground[1] >> halve) & keep);
+        pixel[2] = (uint8_t)((ground[2] >> halve) & keep);
+        pixel[3] = 255;
+    }
+}
+
+/*
  * Paints the minimap's picture from its ground: the resource fields in the
  * colours of their resources, cells never seen black and cells seen before
- * darker, from the local player's view; then uploads it.
+ * darker, from the local player's view; then uploads it. The picture's
+ * rows run from the map's north edge down, as an image's do.
  */
 static void composeMinimap(Renderer* renderer, const RenderScene* scene) {
     const GameMap* map = scene->map;
@@ -2016,29 +2039,13 @@ static void composeMinimap(Renderer* renderer, const RenderScene* scene) {
         return;
     }
     uint8_t* pixels = renderer->minimapImage.pixels;
+    const uint8_t* colours = groundRendererCellColours(renderer->groundRenderer);
     const VisibilityView* view = scene->visibility;
     for (uint32_t y = 0; y < map->height; y++) {
-        for (uint32_t x = 0; x < map->width; x++) {
-            size_t row = map->height - 1 - y;
-            const uint8_t* ground =
-                &groundRendererCellColours(renderer->groundRenderer)[(row * map->width + x) * 3];
-            uint8_t* pixel = &pixels[(row * map->width + x) * 4];
-            pixel[0] = ground[0];
-            pixel[1] = ground[1];
-            pixel[2] = ground[2];
-            pixel[3] = 255;
-            if (view == NULL) {
-                continue;
-            }
-            uint8_t bits = view->cells[(size_t)y * view->width + x];
-            if (!(bits & (VISIBILITY_EXPLORED | VISIBILITY_REVEALED))) {
-                pixel[0] = pixel[1] = pixel[2] = 0;
-            } else if (!(bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED))) {
-                pixel[0] = (uint8_t)(pixel[0] / 2);
-                pixel[1] = (uint8_t)(pixel[1] / 2);
-                pixel[2] = (uint8_t)(pixel[2] / 2);
-            }
-        }
+        size_t row = map->height - 1 - y;
+        const uint8_t* fog = view != NULL ? &view->cells[(size_t)y * view->width] : NULL;
+        composeMinimapRow(&pixels[row * map->width * 4], &colours[row * map->width * 3], fog,
+                          map->width);
     }
     const WorldSnapshot* snapshot = scene->current;
     uint32_t count = snapshot->resourceCount < renderer->fieldCount ? snapshot->resourceCount
