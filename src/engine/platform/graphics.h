@@ -94,17 +94,30 @@ void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture);
 /*
  * Everything the graphics card needs to draw the terrain of a map. The
  * corner heights are in world units, (width + 1) * (height + 1) of them,
- * row by row from the southern edge. The weights hold one layer of four
- * materials after another, each layer a picture of weightsPerCell samples
- * per cell along each edge, rows from the southern edge, with one byte per
- * material. All material images must have the same size.
+ * row by row from the southern edge, and the corner normals give each
+ * corner's surface direction as three numbers, x east, y north and z up,
+ * of length one, laid out the same way; the graphics card blends them
+ * across the cells, so hills are shaded smoothly. The weights hold one
+ * layer of four materials after another, each layer a picture of
+ * weightsPerCell samples per cell along each edge, rows from the southern
+ * edge, with one byte per material. All material images must have the
+ * same size.
  */
 typedef struct GraphicsTerrainInfo {
     uint32_t width;
     uint32_t height;
     const float* cornerHeights;
+    const float* cornerNormals;
     uint32_t materialCount;
     const GraphicsImage* materialImages;
+    /*
+     * The normal map of each material, of the size of the material images,
+     * or an image without pixels for a material that has none, which then
+     * lies as flat as its surface. The red channel leans the surface toward
+     * the image's right and the green toward its top, as Blender and the
+     * OpenGL convention have it. NULL gives no material a normal map.
+     */
+    const GraphicsImage* normalImages;
     /* The number of cells that one repeat of each material's image covers. */
     float materialScales[GRAPHICS_MAX_MATERIALS];
     uint32_t weightsPerCell;
@@ -149,21 +162,24 @@ bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
                                   const uint8_t* weights, GraphicsCellRegion cells);
 
 /*
- * Uploads the heights of the corners of a region of cells again, after the
- * map editor raised or lowered them. The heights hold only the region's
- * corners, (width + 1) * (height + 1) of them, row by row from its southern
- * edge. It returns false when the region lies outside the map or the
- * upload fails.
- */
-/*
  * Uploads the light of every corner again, laid out as for the terrain's
  * creation, after its heights changed. It returns false when that fails.
  */
 bool graphicsUpdateTerrainLight(Platform* platform, GraphicsTerrain* terrain,
                                 const uint8_t* cornerLight);
 
+/*
+ * Uploads the heights and the normals of the corners of a region of cells
+ * again, after the map editor raised or lowered them. Both hold only the
+ * region's corners, (width + 1) * (height + 1) of them, row by row from its
+ * southern edge, laid out as for the terrain's creation. Since a corner's
+ * normal follows its neighbours' heights, the caller passes a region one
+ * cell wider than the change on every side. It returns false when the
+ * region lies outside the map or the upload fails.
+ */
 bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
-                                  const float* heights, GraphicsCellRegion cells);
+                                  const float* heights, const float* normals,
+                                  GraphicsCellRegion cells);
 
 /*
  * One corner of a quad in the sprite batch. The position is in window

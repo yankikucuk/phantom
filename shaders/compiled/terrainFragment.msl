@@ -56,6 +56,7 @@ struct type_TerrainLook
     float materialCount;
     float noiseStrength;
     float4 ambient;
+    float4 normalMapped[2];
 };
 
 struct fragmentMain_out
@@ -66,145 +67,168 @@ struct fragmentMain_out
 struct fragmentMain_in
 {
     float2 in_var_TEXCOORD0 [[user(locn0)]];
-    float in_var_TEXCOORD1 [[user(locn1)]];
+    float3 in_var_TEXCOORD1 [[user(locn1)]];
 };
 
-fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], constant type_TerrainLook& TerrainLook [[buffer(0)]], texture2d_array<float> materialTextures [[texture(0)]], texture2d_array<float> weightTextures [[texture(1)]], texture2d_array<float> lightTexture [[texture(2)]], sampler materialSampler [[sampler(0)]], sampler weightSampler [[sampler(1)]], sampler lightSampler [[sampler(2)]])
+fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], constant type_TerrainLook& TerrainLook [[buffer(0)]], texture2d_array<float> materialTextures [[texture(0)]], texture2d_array<float> weightTextures [[texture(1)]], texture2d_array<float> lightTexture [[texture(2)]], texture2d_array<float> normalTextures [[texture(3)]], sampler materialSampler [[sampler(0)]], sampler weightSampler [[sampler(1)]], sampler lightSampler [[sampler(2)]], sampler normalSampler [[sampler(3)]])
 {
     fragmentMain_out out = {};
-    float2 _95 = in.in_var_TEXCOORD0 / TerrainLook.mapSize;
-    float _98 = _95.x;
-    float3 _100 = float3(_98, _95.y, 0.0);
-    float4 _102 = weightTextures.sample(weightSampler, _100.xy, uint(rint(_100.z)));
-    float4 _113;
+    float2 _103 = in.in_var_TEXCOORD0 / TerrainLook.mapSize;
+    float _106 = _103.x;
+    float3 _108 = float3(_106, _103.y, 0.0);
+    float4 _110 = weightTextures.sample(weightSampler, _108.xy, uint(rint(_108.z)));
+    float4 _121;
     if (TerrainLook.materialCount > 4.0)
     {
-        float3 _110 = float3(_98, _95.y, 1.0);
-        _113 = weightTextures.sample(weightSampler, _110.xy, uint(rint(_110.z)));
+        float3 _118 = float3(_106, _103.y, 1.0);
+        _121 = weightTextures.sample(weightSampler, _118.xy, uint(rint(_118.z)));
     }
     else
     {
-        _113 = float4(0.0);
+        _121 = float4(0.0);
     }
-    spvUnsafeArray<float, 8> _122 = spvUnsafeArray<float, 8>({ _102.x, _102.y, _102.z, _102.w, _113.x, _113.y, _113.z, _113.w });
-    spvUnsafeArray<float, 8> _89 = _122;
-    spvUnsafeArray<float, 8> _139 = spvUnsafeArray<float, 8>({ TerrainLook.materialScales[0].x, TerrainLook.materialScales[0].y, TerrainLook.materialScales[0].z, TerrainLook.materialScales[0].w, TerrainLook.materialScales[1].x, TerrainLook.materialScales[1].y, TerrainLook.materialScales[1].z, TerrainLook.materialScales[1].w });
-    spvUnsafeArray<float, 8> _90 = _139;
-    float3 _141;
-    float3 _144;
-    float _146;
-    _141 = float3(0.0);
-    _144 = float3(0.0);
-    _146 = 0.0;
-    float3 _142;
-    float3 _145;
-    float _147;
-    for (uint _148 = 0u; _148 < 8u; _141 = _142, _144 = _145, _146 = _147, _148++)
+    spvUnsafeArray<float, 8> _130 = spvUnsafeArray<float, 8>({ _110.x, _110.y, _110.z, _110.w, _121.x, _121.y, _121.z, _121.w });
+    spvUnsafeArray<float, 8> _96 = _130;
+    spvUnsafeArray<float, 8> _147 = spvUnsafeArray<float, 8>({ TerrainLook.materialScales[0].x, TerrainLook.materialScales[0].y, TerrainLook.materialScales[0].z, TerrainLook.materialScales[0].w, TerrainLook.materialScales[1].x, TerrainLook.materialScales[1].y, TerrainLook.materialScales[1].z, TerrainLook.materialScales[1].w });
+    spvUnsafeArray<float, 8> _97 = _147;
+    spvUnsafeArray<float, 8> _164 = spvUnsafeArray<float, 8>({ TerrainLook.normalMapped[0].x, TerrainLook.normalMapped[0].y, TerrainLook.normalMapped[0].z, TerrainLook.normalMapped[0].w, TerrainLook.normalMapped[1].x, TerrainLook.normalMapped[1].y, TerrainLook.normalMapped[1].z, TerrainLook.normalMapped[1].w });
+    spvUnsafeArray<float, 8> _98 = _164;
+    float3 _166;
+    float3 _169;
+    float3 _171;
+    float3 _173;
+    float _175;
+    _166 = float3(0.0);
+    _169 = float3(0.0);
+    _171 = float3(0.0);
+    _173 = float3(0.0);
+    _175 = 0.0;
+    float3 _167;
+    float3 _170;
+    float3 _172;
+    float3 _174;
+    float _176;
+    for (uint _177 = 0u; _177 < 8u; _166 = _167, _169 = _170, _171 = _172, _173 = _174, _175 = _176, _177++)
     {
-        float _153 = float(_148);
-        bool _160;
-        if ((isunordered(_153, TerrainLook.materialCount) || _153 < TerrainLook.materialCount))
+        float _182 = float(_177);
+        bool _189;
+        if ((isunordered(_182, TerrainLook.materialCount) || _182 < TerrainLook.materialCount))
         {
-            _160 = _89[_148] <= 0.0;
+            _189 = _96[_177] <= 0.0;
         }
         else
         {
-            _160 = true;
+            _189 = true;
         }
-        if (_160)
+        if (_189)
         {
-            _142 = _141;
-            _145 = _144;
-            _147 = _146;
+            _167 = _166;
+            _170 = _169;
+            _172 = _171;
+            _174 = _173;
+            _176 = _175;
             continue;
         }
-        float3 _171 = float3(in.in_var_TEXCOORD0 / float2(_90[_148]), _153);
-        float3 _174 = materialTextures.sample(materialSampler, _171.xy, uint(rint(_171.z))).xyz;
-        float2 _177 = in.in_var_TEXCOORD0 * 0.60000002384185791015625;
-        uint _178 = _148 * 2u;
-        uint _179 = _178 + 1u;
-        float2 _180 = floor(_177);
-        float2 _181 = _177 - _180;
-        float2 _185 = (_181 * _181) * (float2(3.0) - (_181 * 2.0));
-        int2 _186 = int2(_180);
-        uint _193 = ((uint(_186.y) ^ _179) * 747796405u) + 2891336453u;
-        uint _199 = ((_193 >> (((_193 >> 28u) + 4u) & 31u)) ^ _193) * 277803737u;
-        uint _204 = ((uint(_186.x) ^ ((_199 >> 22u) ^ _199)) * 747796405u) + 2891336453u;
-        uint _210 = ((_204 >> (((_204 >> 28u) + 4u) & 31u)) ^ _204) * 277803737u;
-        int2 _216 = _186 + int2(1, 0);
-        uint _223 = ((uint(_216.y) ^ _179) * 747796405u) + 2891336453u;
-        uint _229 = ((_223 >> (((_223 >> 28u) + 4u) & 31u)) ^ _223) * 277803737u;
-        uint _234 = ((uint(_216.x) ^ ((_229 >> 22u) ^ _229)) * 747796405u) + 2891336453u;
-        uint _240 = ((_234 >> (((_234 >> 28u) + 4u) & 31u)) ^ _234) * 277803737u;
-        float _246 = _185.x;
-        int2 _248 = _186 + int2(0, 1);
-        uint _255 = ((uint(_248.y) ^ _179) * 747796405u) + 2891336453u;
-        uint _261 = ((_255 >> (((_255 >> 28u) + 4u) & 31u)) ^ _255) * 277803737u;
-        uint _266 = ((uint(_248.x) ^ ((_261 >> 22u) ^ _261)) * 747796405u) + 2891336453u;
-        uint _272 = ((_266 >> (((_266 >> 28u) + 4u) & 31u)) ^ _266) * 277803737u;
-        int2 _278 = _186 + int2(1);
-        uint _285 = ((uint(_278.y) ^ _179) * 747796405u) + 2891336453u;
-        uint _291 = ((_285 >> (((_285 >> 28u) + 4u) & 31u)) ^ _285) * 277803737u;
-        uint _296 = ((uint(_278.x) ^ ((_291 >> 22u) ^ _291)) * 747796405u) + 2891336453u;
-        uint _302 = ((_296 >> (((_296 >> 28u) + 4u) & 31u)) ^ _296) * 277803737u;
-        float2 _311 = in.in_var_TEXCOORD0 * 2.2999999523162841796875;
-        uint _312 = _178 + 2u;
-        float2 _313 = floor(_311);
-        float2 _314 = _311 - _313;
-        float2 _318 = (_314 * _314) * (float2(3.0) - (_314 * 2.0));
-        int2 _319 = int2(_313);
-        uint _326 = ((uint(_319.y) ^ _312) * 747796405u) + 2891336453u;
-        uint _332 = ((_326 >> (((_326 >> 28u) + 4u) & 31u)) ^ _326) * 277803737u;
-        uint _337 = ((uint(_319.x) ^ ((_332 >> 22u) ^ _332)) * 747796405u) + 2891336453u;
-        uint _343 = ((_337 >> (((_337 >> 28u) + 4u) & 31u)) ^ _337) * 277803737u;
-        int2 _349 = _319 + int2(1, 0);
-        uint _356 = ((uint(_349.y) ^ _312) * 747796405u) + 2891336453u;
-        uint _362 = ((_356 >> (((_356 >> 28u) + 4u) & 31u)) ^ _356) * 277803737u;
-        uint _367 = ((uint(_349.x) ^ ((_362 >> 22u) ^ _362)) * 747796405u) + 2891336453u;
-        uint _373 = ((_367 >> (((_367 >> 28u) + 4u) & 31u)) ^ _367) * 277803737u;
-        float _379 = _318.x;
-        int2 _381 = _319 + int2(0, 1);
-        uint _388 = ((uint(_381.y) ^ _312) * 747796405u) + 2891336453u;
-        uint _394 = ((_388 >> (((_388 >> 28u) + 4u) & 31u)) ^ _388) * 277803737u;
-        uint _399 = ((uint(_381.x) ^ ((_394 >> 22u) ^ _394)) * 747796405u) + 2891336453u;
-        uint _405 = ((_399 >> (((_399 >> 28u) + 4u) & 31u)) ^ _399) * 277803737u;
-        int2 _411 = _319 + int2(1);
-        uint _418 = ((uint(_411.y) ^ _312) * 747796405u) + 2891336453u;
-        uint _424 = ((_418 >> (((_418 >> 28u) + 4u) & 31u)) ^ _418) * 277803737u;
-        uint _429 = ((uint(_411.x) ^ ((_424 >> 22u) ^ _424)) * 747796405u) + 2891336453u;
-        uint _435 = ((_429 >> (((_429 >> 28u) + 4u) & 31u)) ^ _429) * 277803737u;
-        float _451 = _89[_148] + ((((mix(mix(float(((_210 >> 22u) ^ _210) & 65535u) * 1.525902189314365386962890625e-05, float(((_240 >> 22u) ^ _240) & 65535u) * 1.525902189314365386962890625e-05, _246), mix(float(((_272 >> 22u) ^ _272) & 65535u) * 1.525902189314365386962890625e-05, float(((_302 >> 22u) ^ _302) & 65535u) * 1.525902189314365386962890625e-05, _246), _185.y) * 0.699999988079071044921875) + (mix(mix(float(((_343 >> 22u) ^ _343) & 65535u) * 1.525902189314365386962890625e-05, float(((_373 >> 22u) ^ _373) & 65535u) * 1.525902189314365386962890625e-05, _379), mix(float(((_405 >> 22u) ^ _405) & 65535u) * 1.525902189314365386962890625e-05, float(((_435 >> 22u) ^ _435) & 65535u) * 1.525902189314365386962890625e-05, _379), _318.y) * 0.300000011920928955078125)) - 0.5) * TerrainLook.noiseStrength);
-        float _453 = powr(fast::clamp(_451, 0.0, 1.0), 8.0);
-        _142 = _141 + (_174 * _453);
-        _145 = _144 + (_174 * _89[_148]);
-        _147 = _146 + _453;
+        float3 _198 = float3(in.in_var_TEXCOORD0 / float2(_97[_177]), _182);
+        float4 _202 = materialTextures.sample(materialSampler, _198.xy, uint(rint(_198.z)));
+        float3 _203 = _202.xyz;
+        float3 _218;
+        do
+        {
+            if (_98[_177] < 0.5)
+            {
+                _218 = float3(0.0, 0.0, 1.0);
+                break;
+            }
+            _218 = (normalTextures.sample(normalSampler, _198.xy, uint(rint(_198.z))).xyz * 2.0) - float3(1.0);
+            break;
+        } while(false);
+        float2 _221 = in.in_var_TEXCOORD0 * 0.60000002384185791015625;
+        uint _222 = _177 * 2u;
+        uint _223 = _222 + 1u;
+        float2 _224 = floor(_221);
+        float2 _225 = _221 - _224;
+        float2 _229 = (_225 * _225) * (float2(3.0) - (_225 * 2.0));
+        int2 _230 = int2(_224);
+        uint _237 = ((uint(_230.y) ^ _223) * 747796405u) + 2891336453u;
+        uint _243 = ((_237 >> (((_237 >> 28u) + 4u) & 31u)) ^ _237) * 277803737u;
+        uint _248 = ((uint(_230.x) ^ ((_243 >> 22u) ^ _243)) * 747796405u) + 2891336453u;
+        uint _254 = ((_248 >> (((_248 >> 28u) + 4u) & 31u)) ^ _248) * 277803737u;
+        int2 _260 = _230 + int2(1, 0);
+        uint _267 = ((uint(_260.y) ^ _223) * 747796405u) + 2891336453u;
+        uint _273 = ((_267 >> (((_267 >> 28u) + 4u) & 31u)) ^ _267) * 277803737u;
+        uint _278 = ((uint(_260.x) ^ ((_273 >> 22u) ^ _273)) * 747796405u) + 2891336453u;
+        uint _284 = ((_278 >> (((_278 >> 28u) + 4u) & 31u)) ^ _278) * 277803737u;
+        float _290 = _229.x;
+        int2 _292 = _230 + int2(0, 1);
+        uint _299 = ((uint(_292.y) ^ _223) * 747796405u) + 2891336453u;
+        uint _305 = ((_299 >> (((_299 >> 28u) + 4u) & 31u)) ^ _299) * 277803737u;
+        uint _310 = ((uint(_292.x) ^ ((_305 >> 22u) ^ _305)) * 747796405u) + 2891336453u;
+        uint _316 = ((_310 >> (((_310 >> 28u) + 4u) & 31u)) ^ _310) * 277803737u;
+        int2 _322 = _230 + int2(1);
+        uint _329 = ((uint(_322.y) ^ _223) * 747796405u) + 2891336453u;
+        uint _335 = ((_329 >> (((_329 >> 28u) + 4u) & 31u)) ^ _329) * 277803737u;
+        uint _340 = ((uint(_322.x) ^ ((_335 >> 22u) ^ _335)) * 747796405u) + 2891336453u;
+        uint _346 = ((_340 >> (((_340 >> 28u) + 4u) & 31u)) ^ _340) * 277803737u;
+        float2 _355 = in.in_var_TEXCOORD0 * 2.2999999523162841796875;
+        uint _356 = _222 + 2u;
+        float2 _357 = floor(_355);
+        float2 _358 = _355 - _357;
+        float2 _362 = (_358 * _358) * (float2(3.0) - (_358 * 2.0));
+        int2 _363 = int2(_357);
+        uint _370 = ((uint(_363.y) ^ _356) * 747796405u) + 2891336453u;
+        uint _376 = ((_370 >> (((_370 >> 28u) + 4u) & 31u)) ^ _370) * 277803737u;
+        uint _381 = ((uint(_363.x) ^ ((_376 >> 22u) ^ _376)) * 747796405u) + 2891336453u;
+        uint _387 = ((_381 >> (((_381 >> 28u) + 4u) & 31u)) ^ _381) * 277803737u;
+        int2 _393 = _363 + int2(1, 0);
+        uint _400 = ((uint(_393.y) ^ _356) * 747796405u) + 2891336453u;
+        uint _406 = ((_400 >> (((_400 >> 28u) + 4u) & 31u)) ^ _400) * 277803737u;
+        uint _411 = ((uint(_393.x) ^ ((_406 >> 22u) ^ _406)) * 747796405u) + 2891336453u;
+        uint _417 = ((_411 >> (((_411 >> 28u) + 4u) & 31u)) ^ _411) * 277803737u;
+        float _423 = _362.x;
+        int2 _425 = _363 + int2(0, 1);
+        uint _432 = ((uint(_425.y) ^ _356) * 747796405u) + 2891336453u;
+        uint _438 = ((_432 >> (((_432 >> 28u) + 4u) & 31u)) ^ _432) * 277803737u;
+        uint _443 = ((uint(_425.x) ^ ((_438 >> 22u) ^ _438)) * 747796405u) + 2891336453u;
+        uint _449 = ((_443 >> (((_443 >> 28u) + 4u) & 31u)) ^ _443) * 277803737u;
+        int2 _455 = _363 + int2(1);
+        uint _462 = ((uint(_455.y) ^ _356) * 747796405u) + 2891336453u;
+        uint _468 = ((_462 >> (((_462 >> 28u) + 4u) & 31u)) ^ _462) * 277803737u;
+        uint _473 = ((uint(_455.x) ^ ((_468 >> 22u) ^ _468)) * 747796405u) + 2891336453u;
+        uint _479 = ((_473 >> (((_473 >> 28u) + 4u) & 31u)) ^ _473) * 277803737u;
+        float _495 = _96[_177] + ((((mix(mix(float(((_254 >> 22u) ^ _254) & 65535u) * 1.525902189314365386962890625e-05, float(((_284 >> 22u) ^ _284) & 65535u) * 1.525902189314365386962890625e-05, _290), mix(float(((_316 >> 22u) ^ _316) & 65535u) * 1.525902189314365386962890625e-05, float(((_346 >> 22u) ^ _346) & 65535u) * 1.525902189314365386962890625e-05, _290), _229.y) * 0.699999988079071044921875) + (mix(mix(float(((_387 >> 22u) ^ _387) & 65535u) * 1.525902189314365386962890625e-05, float(((_417 >> 22u) ^ _417) & 65535u) * 1.525902189314365386962890625e-05, _423), mix(float(((_449 >> 22u) ^ _449) & 65535u) * 1.525902189314365386962890625e-05, float(((_479 >> 22u) ^ _479) & 65535u) * 1.525902189314365386962890625e-05, _423), _362.y) * 0.300000011920928955078125)) - 0.5) * TerrainLook.noiseStrength);
+        float _497 = powr(fast::clamp(_495, 0.0, 1.0), 8.0);
+        _167 = _166 + (_218 * _497);
+        _170 = _169 + (_218 * _96[_177]);
+        _172 = _171 + (_203 * _497);
+        _174 = _173 + (_203 * _96[_177]);
+        _176 = _175 + _497;
     }
-    float3 _466;
-    if (_146 > 9.9999997473787516355514526367188e-05)
+    bool _509 = _175 > 9.9999997473787516355514526367188e-05;
+    float3 _515;
+    if (_509)
     {
-        _466 = _141 / float3(_146);
+        _515 = _171 / float3(_175);
     }
     else
     {
-        _466 = _144;
+        _515 = _173;
     }
-    float3 _474 = float3((in.in_var_TEXCOORD0 + float2(0.5)) / (TerrainLook.mapSize + float2(1.0)), 0.0);
-    float4 _476 = lightTexture.sample(lightSampler, _474.xy, uint(rint(_474.z)));
-    float3 _480 = float3(in.in_var_TEXCOORD0, in.in_var_TEXCOORD1);
-    float3 _481 = dfdx(_480);
-    float3 _482 = dfdy(_480);
-    float3 _484 = fast::normalize(cross(_481, _482));
-    float3 _491;
-    if (_484.z < 0.0)
+    float3 _517 = select(_169, _166, bool3(_509));
+    float3 _524;
+    if (dot(_517, _517) > 9.9999999747524270787835121154785e-07)
     {
-        _491 = -_484;
+        _524 = fast::normalize(_517);
     }
     else
     {
-        _491 = _484;
+        _524 = float3(0.0, 0.0, 1.0);
     }
-    float3 _492 = fast::normalize(float3(-0.5, 0.60000002384185791015625, 0.89999997615814208984375));
-    out.out_var_SV_Target0 = float4(fast::clamp(((_466 * fast::clamp(dot(_491, _492) / _492.z, 0.5, 1.25)) * _476.x) * TerrainLook.ambient.xyz, float3(0.0), float3(1.0)), 1.0);
+    float3 _525 = fast::normalize(in.in_var_TEXCOORD1);
+    float3 _529 = fast::normalize(float3(1.0, 0.0, 0.0) - (_525 * _525.x));
+    float3 _547 = float3((in.in_var_TEXCOORD0 + float2(0.5)) / (TerrainLook.mapSize + float2(1.0)), 0.0);
+    float3 _551 = fast::normalize(float3(-0.5, 0.60000002384185791015625, 0.89999997615814208984375));
+    out.out_var_SV_Target0 = float4(fast::clamp(((_515 * fast::clamp(dot(fast::normalize(((_529 * _524.x) - (cross(_525, _529) * _524.y)) + (_525 * _524.z)), _551) / _551.z, 0.5, 1.25)) * lightTexture.sample(lightSampler, _547.xy, uint(rint(_547.z))).x) * TerrainLook.ambient.xyz, float3(0.0), float3(1.0)), 1.0);
     return out;
 }
 

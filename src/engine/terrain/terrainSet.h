@@ -51,6 +51,13 @@ typedef struct TerrainMaterial {
     char name[DEFINITIONS_NAME_CAPACITY];
     /* The texture is a PNG file, named relative to the game folder. */
     char texture[TERRAIN_SET_PATH_CAPACITY];
+    /*
+     * The normal map, a PNG file of the texture's size in the OpenGL
+     * convention (red toward the image's right, green toward its top), or
+     * empty for a material that has none. It is optional, so terrain sets
+     * written before normal maps load as they did.
+     */
+    char normalMap[TERRAIN_SET_PATH_CAPACITY];
     uint8_t terrainClass;
     /* One repeat of the texture covers this many cells along each edge. */
     Fixed scale;

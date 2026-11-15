@@ -55,7 +55,25 @@ static void testTerrainSet(void) {
     CHECK(set->materials[1].terrainClass == rock);
     CHECK(terrainSetMaterialOf(set, rock) == 1);
     CHECK(set->materials[0].scale == 10 * FIXED_ONE);
+    CHECK(strcmp(set->materials[1].normalMap, "textures/grayStonesNormal.png") == 0);
     mapRelease(&fixture.map);
+}
+
+/* A material may leave out its normal map, but one that names a file outside the folder is refused.
+ */
+static void testNormalMaps(void) {
+    TerrainClassNames classes = {1, {"ground"}};
+    const ContentFolders* content = testContent(PHANTOM_FIXTURE_FOLDER "/terrainLook");
+    TerrainSet set;
+    char error[256];
+    bool loaded = terrainSetLoad(content, "plain", &classes, &set, error, sizeof error);
+    if (!loaded) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(loaded);
+    CHECK(set.materials[0].normalMap[0] == '\0');
+    CHECK(!terrainSetLoad(content, "escaping", &classes, &set, error, sizeof error));
+    CHECK(strstr(error, "inside the game folder") != NULL);
 }
 
 static void testUnsafeName(void) {
@@ -115,6 +133,7 @@ static void testGeneratedWeights(void) {
 
 int main(void) {
     testTerrainSet();
+    testNormalMaps();
     testUnsafeName();
     testGeneratedWeights();
     return EXIT_SUCCESS;

@@ -38,11 +38,13 @@ static bool readMaterial(Loader* loader, const TerrainClassNames* classes, uint3
         loaderText(loader, place, "name", material->name, sizeof material->name) &&
         loaderText(loader, place, "texture", material->texture, sizeof material->texture) &&
         loaderText(loader, place, "class", className, sizeof className) &&
-        loaderPositive(loader, place, "scale", &material->scale);
+        loaderPositive(loader, place, "scale", &material->scale) &&
+        loaderOptionalText(loader, place, "normalMap", material->normalMap,
+                           sizeof material->normalMap);
     if (!valid) {
         return false;
     }
-    if (!staysInsideFolder(material->texture)) {
+    if (!staysInsideFolder(material->texture) || !staysInsideFolder(material->normalMap)) {
         return loaderFail(loader, "%s: the texture must lie inside the game folder", place);
     }
     int32_t terrainClass = findClass(classes, className);

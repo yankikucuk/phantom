@@ -172,7 +172,11 @@ map test measures route finding on a map of 512 by 512 cells with 2000
 units and prints its timings. The render test draws the test map on the
 graphics card in both views and checks pixels of the frame, and the
 headless runs save a frame of each view; without a graphics card these
-tests report themselves as skipped.
+tests report themselves as skipped. The terrain drawing test checks that
+hills are shaded smoothly, that flat ground without normal maps keeps its
+texture's colour and that normal maps lean the light the right way, and
+prints how long a frame of the terrain of a map of 1024 by 1024 cells
+takes.
 
 The sprite index test loads the committed frame index of both views and
 maps facing angles to rendered facings, the packer test packs random

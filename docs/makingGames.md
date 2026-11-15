@@ -81,7 +81,12 @@ hold no logic, so balancing a game needs no new build.
 - `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
   them as `.phx` packages. A map that names `mission = "name"` is played
   as that mission.
-- `terrain/`, `textures/`: the terrain sets that paint the ground.
+- `terrain/`, `textures/`: the terrain sets that paint the ground. Each
+  material names its texture, the terrain class it stands for, its
+  `scale` and, if it likes, a `normalMap` of the texture's size in the
+  OpenGL convention (green toward the top of the image), which shades
+  the bumps of its surface; Poly Haven's `nor_gl` and ambientCG's
+  `NormalGL` maps are of that kind.
 - `models/`: Blender model scripts and render recipes, which
   `phantomArt render` and `phantomArt pack` turn into sprites.
 

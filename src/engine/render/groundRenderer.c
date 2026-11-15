@@ -91,6 +91,32 @@ static bool loadDecals(GroundRenderer* ground, const TerrainSet* set,
     return true;
 }
 
+/*
+ * Loads the normal map of every material that names one; the others keep
+ * an image without pixels. A normal map must be as large as the material
+ * images, since they share one texture of layers.
+ */
+static bool loadNormalImages(const TerrainSet* set, const ContentFolders* content,
+                             const GraphicsImage* materials, GraphicsImage* normals) {
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        if (set->materials[material].normalMap[0] == '\0') {
+            continue;
+        }
+        char path[PATH_CAPACITY];
+        contentPath(content, set->materials[material].normalMap, path, sizeof path);
+        if (!graphicsLoadImage(path, &normals[material])) {
+            fprintf(stderr, "phantom: the normal map %s cannot be read\n", path);
+            return false;
+        }
+        if (normals[material].width != materials[0].width ||
+            normals[material].height != materials[0].height) {
+            fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Loads the image of every material. All of them must have the same size. */
 static bool loadMaterialImages(const TerrainSet* set, const ContentFolders* content,
                                GraphicsImage* images) {
@@ -108,6 +134,54 @@ static bool loadMaterialImages(const TerrainSet* set, const ContentFolders* cont
         }
     }
     return true;
+}
+
+/* Returns the height of a corner in world units, the nearest corner of the map for one beyond it.
+ */
+static float cornerHeight(const Fixed* cornerHeights, uint32_t mapWidth, uint32_t mapHeight,
+                          int64_t column, int64_t row) {
+    column = column < 0 ? 0 : (column > (int64_t)mapWidth ? (int64_t)mapWidth : column);
+    row = row < 0 ? 0 : (row > (int64_t)mapHeight ? (int64_t)mapHeight : row);
+    return fixedToFloat(cornerHeights[(size_t)row * ((size_t)mapWidth + 1) + (size_t)column]);
+}
+
+/*
+ * Writes the normal of a corner, of length one: the slopes come from the
+ * heights of its four neighbours by central differences, the usual
+ * normals of a height field, so the shading changes smoothly from corner
+ * to corner. At the map's edges the corner itself stands in for the
+ * missing neighbour.
+ */
+static void cornerNormal(const Fixed* cornerHeights, uint32_t mapWidth, uint32_t mapHeight,
+                         int64_t column, int64_t row, float normal[3]) {
+    float west = cornerHeight(cornerHeights, mapWidth, mapHeight, column - 1, row);
+    float east = cornerHeight(cornerHeights, mapWidth, mapHeight, column + 1, row);
+    float south = cornerHeight(cornerHeights, mapWidth, mapHeight, column, row - 1);
+    float north = cornerHeight(cornerHeights, mapWidth, mapHeight, column, row + 1);
+    float spanX = (column > 0 && column < (int64_t)mapWidth) ? 2.0F : 1.0F;
+    float spanY = (row > 0 && row < (int64_t)mapHeight) ? 2.0F : 1.0F;
+    float slopeX = (east - west) / spanX;
+    float slopeY = (north - south) / spanY;
+    float length = sqrtf(slopeX * slopeX + slopeY * slopeY + 1.0F);
+    normal[0] = -slopeX / length;
+    normal[1] = -slopeY / length;
+    normal[2] = 1.0F / length;
+}
+
+/* Returns the normals of the corners of a region of cells, three numbers each, or NULL. */
+static float* cornerNormals(const Fixed* cornerHeights, uint32_t mapWidth, uint32_t mapHeight,
+                            GraphicsCellRegion region) {
+    size_t columns = (size_t)region.width + 1;
+    size_t rows = (size_t)region.height + 1;
+    float* normals = malloc(sizeof(float) * 3 * columns * rows);
+    for (size_t row = 0; normals != NULL && row < rows; row++) {
+        for (size_t column = 0; column < columns; column++) {
+            cornerNormal(cornerHeights, mapWidth, mapHeight, (int64_t)region.left + (int64_t)column,
+                         (int64_t)region.bottom + (int64_t)row,
+                         normals + (row * columns + column) * 3);
+        }
+    }
+    return normals;
 }
 
 /* Converts the corner heights of a region of cells to the floats of the mesh. */
@@ -197,11 +271,15 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
                           const Fixed* cornerHeights, const TerrainSet* set,
                           const ContentFolders* content) {
     GraphicsImage images[TERRAIN_SET_MAX_MATERIALS] = {0};
+    GraphicsImage normalImages[TERRAIN_SET_MAX_MATERIALS] = {0};
     TerrainWeights weights = {0};
     GraphicsCellRegion whole = {0, 0, cells->width, cells->height};
     float* heights = convertHeights(cornerHeights, cells->width, whole);
+    float* normals = cornerNormals(cornerHeights, cells->width, cells->height, whole);
     uint8_t* light = castShadows(cornerHeights, cells->width, cells->height);
-    bool ready = heights != NULL && light != NULL && loadMaterialImages(set, content, images) &&
+    bool ready = heights != NULL && normals != NULL && light != NULL &&
+                 loadMaterialImages(set, content, images) &&
+                 loadNormalImages(set, content, images, normalImages) &&
                  terrainWeightsOfCells(cells, set, &weights) &&
                  mixCellColours(ground, set, images, &weights);
     if (ready) {
@@ -209,8 +287,10 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
             .width = cells->width,
             .height = cells->height,
             .cornerHeights = heights,
+            .cornerNormals = normals,
             .materialCount = set->materialCount,
             .materialImages = images,
+            .normalImages = normalImages,
             .weightsPerCell = weights.weightsPerCell,
             .weights = weights.bytes,
             .noiseStrength = fixedToFloat(set->borderNoise),
@@ -224,9 +304,11 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
     }
     for (uint32_t material = 0; material < set->materialCount; material++) {
         graphicsFreeImage(&images[material]);
+        graphicsFreeImage(&normalImages[material]);
     }
     terrainWeightsRelease(&weights);
     free(heights);
+    free(normals);
     /* The light is kept, so a change of the heights relights only the corners it shades. */
     ground->cornerLight = light;
     return ready;
@@ -264,21 +346,37 @@ void groundRendererDestroy(GroundRenderer* ground) {
     free(ground);
 }
 
+/* Returns the region grown by one cell on every side, within the map. */
+static GraphicsCellRegion growRegion(GraphicsCellRegion region, uint32_t mapWidth,
+                                     uint32_t mapHeight) {
+    uint32_t left = region.left > 0 ? region.left - 1 : 0;
+    uint32_t bottom = region.bottom > 0 ? region.bottom - 1 : 0;
+    uint32_t right = region.left + region.width + 1;
+    uint32_t top = region.bottom + region.height + 1;
+    right = right < mapWidth ? right : mapWidth;
+    top = top < mapHeight ? top : mapHeight;
+    return (GraphicsCellRegion){left, bottom, right - left, top - bottom};
+}
+
 bool groundRendererRefresh(GroundRenderer* ground, const TerrainCells* cells,
                            const Fixed* cornerHeights, GraphicsCellRegion region) {
-    float* heights = convertHeights(cornerHeights, cells->width, region);
+    /* A corner's normal follows its neighbours, so the corners around the change turn too. */
+    GraphicsCellRegion turned = growRegion(region, cells->width, cells->height);
+    float* heights = convertHeights(cornerHeights, cells->width, turned);
+    float* normals = cornerNormals(cornerHeights, cells->width, cells->height, turned);
     /* A hill's shadow reaches beyond the region it was raised in, as far as shadows reach. */
     terrainRecastShadows(cornerHeights, cells->width, cells->height, region.left, region.bottom,
                          region.width, region.height, ground->cornerLight);
     const uint8_t* light = ground->cornerLight;
     bool refreshed =
-        heights != NULL &&
-        graphicsUpdateTerrainHeights(ground->platform, ground->terrain, heights, region) &&
+        heights != NULL && normals != NULL &&
+        graphicsUpdateTerrainHeights(ground->platform, ground->terrain, heights, normals, turned) &&
         graphicsUpdateTerrainLight(ground->platform, ground->terrain, light) &&
         cells->paintedWeights != NULL &&
         graphicsUpdateTerrainWeights(ground->platform, ground->terrain, cells->paintedWeights,
                                      region);
     free(heights);
+    free(normals);
     return refreshed;
 }
 

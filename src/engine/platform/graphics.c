@@ -31,7 +31,20 @@ typedef struct TerrainLook {
     float noiseStrength;
     /* The frame's ambient light, which falls on the ground as on the lit sprites. */
     float ambient[4];
+    /* One for each material whose normal map the shader reads, zero for those without one. */
+    float normalMapped[GRAPHICS_MAX_MATERIALS];
 } TerrainLook;
+
+/*
+ * A corner of the terrain's mesh as the vertex buffer holds it: its place
+ * in world units and its normal, each part a signed byte from -127 to 127
+ * for -1 to 1, which the graphics card turns back into numbers; the fourth
+ * byte only pads the vertex to sixteen bytes.
+ */
+typedef struct TerrainVertex {
+    float position[3];
+    int8_t normal[4];
+} TerrainVertex;
 
 struct GraphicsTerrain {
     SDL_GPUBuffer* vertices;
@@ -47,6 +60,8 @@ struct GraphicsTerrain {
     Uint32* chunkFirstIndex;
     Uint32* chunkIndexCount;
     SDL_GPUTexture* materials;
+    /* The materials' normal maps, one layer each, or one texel each when no material has one. */
+    SDL_GPUTexture* normalMaps;
     SDL_GPUTexture* weights;
     /* The light of every corner, one texel each, which the shadows of hills leave. */
     SDL_GPUTexture* light;
@@ -164,14 +179,17 @@ static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const Sha
 }
 
 static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
-    SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = 3 * sizeof(float)};
-    SDL_GPUVertexAttribute attribute = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0};
+    SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = sizeof(TerrainVertex)};
+    SDL_GPUVertexAttribute attributes[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(TerrainVertex, position)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM, offsetof(TerrainVertex, normal)},
+    };
     SDL_GPUColorTargetDescription target = {.format = platform->targetFormat};
     SDL_GPUGraphicsPipelineCreateInfo info = {
-        .vertex_input_state = {&buffer, 1, &attribute, 1},
+        .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
         .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
     };
-    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 3, 1);
+    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 4, 1);
 }
 
 static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMode addressMode) {
@@ -623,6 +641,22 @@ static void layChunks(GraphicsTerrain* terrain, const GraphicsTerrainInfo* info,
     }
 }
 
+/* Returns a part of a normal, from -1 to 1, as a signed byte from -127 to 127. */
+static int8_t packNormalPart(float part) {
+    float clamped = part < -1.0F ? -1.0F : (part > 1.0F ? 1.0F : part);
+    float scaled = clamped * 127.0F;
+    return (int8_t)(scaled < 0.0F ? scaled - 0.5F : scaled + 0.5F);
+}
+
+/* Returns the corner at a column and row with its height and its normal packed into bytes. */
+static TerrainVertex terrainVertex(Uint32 column, Uint32 row, float height, const float* normal) {
+    return (TerrainVertex){
+        .position = {(float)column, (float)row, height},
+        .normal = {packNormalPart(normal[0]), packNormalPart(normal[1]), packNormalPart(normal[2]),
+                   0},
+    };
+}
+
 /* Builds the mesh of cell corners with their heights, and two triangles per cell. */
 static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
                               const GraphicsTerrainInfo* info) {
@@ -636,24 +670,21 @@ static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
     size_t chunkCount = (size_t)terrain->chunkColumns * terrain->chunkRows;
     terrain->chunkFirstIndex = malloc(sizeof(Uint32) * chunkCount);
     terrain->chunkIndexCount = malloc(sizeof(Uint32) * chunkCount);
-    float* corners = malloc(sizeof(float) * 3 * cornerCount);
+    TerrainVertex* corners = malloc(sizeof(TerrainVertex) * cornerCount);
     uint32_t* indices = malloc(sizeof(uint32_t) * terrain->indexCount);
     bool built = corners != NULL && indices != NULL && terrain->chunkFirstIndex != NULL &&
                  terrain->chunkIndexCount != NULL;
     for (uint32_t corner = 0; built && corner < cornerCount; corner++) {
-        uint32_t column = corner % columns;
-        uint32_t row = corner / columns;
-        float* position = corners + (size_t)corner * 3;
-        position[0] = (float)column;
-        position[1] = (float)row;
-        position[2] = info->cornerHeights[corner];
+        corners[corner] =
+            terrainVertex(corner % columns, corner / columns, info->cornerHeights[corner],
+                          info->cornerNormals + (size_t)corner * 3);
     }
     if (built) {
         layChunks(terrain, info, indices);
     }
     if (built) {
         terrain->vertices = createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_VERTEX, corners,
-                                               (Uint32)(sizeof(float) * 3 * cornerCount));
+                                               (Uint32)(sizeof(TerrainVertex) * cornerCount));
         terrain->indices = createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_INDEX, indices,
                                               (Uint32)(sizeof(uint32_t) * terrain->indexCount));
         built = terrain->vertices != NULL && terrain->indices != NULL;
@@ -675,6 +706,64 @@ static bool createMaterialTexture(Platform* platform, GraphicsTerrain* terrain,
     terrain->materials = createArrayTexture(platform, width, height, info->materialCount, true);
     return terrain->materials != NULL && uploadToTexture(platform, terrain->materials, width,
                                                          height, info->materialCount, layers, true);
+}
+
+/* Tells whether any material of the terrain brings a normal map. */
+static bool hasNormalMaps(const GraphicsTerrainInfo* info) {
+    for (uint32_t material = 0; info->normalImages != NULL && material < info->materialCount;
+         material++) {
+        if (info->normalImages[material].pixels != NULL) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Tells whether every normal map has the size of the material images. */
+static bool normalMapsFit(const GraphicsTerrainInfo* info) {
+    for (uint32_t material = 0; info->normalImages != NULL && material < info->materialCount;
+         material++) {
+        const GraphicsImage* image = &info->normalImages[material];
+        if (image->pixels != NULL && (image->width != info->materialImages[0].width ||
+                                      image->height != info->materialImages[0].height)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Uploads the normal maps as the layers of one texture, with mipmaps. A
+ * material without one gets a layer that faces straight up, which the
+ * shader does not read, and a terrain whose materials have none gets a
+ * texture of one texel per layer, so it costs nothing.
+ */
+static bool createNormalTexture(Platform* platform, GraphicsTerrain* terrain,
+                                const GraphicsTerrainInfo* info) {
+    static const uint8_t upward[BYTES_PER_PIXEL] = {128, 128, 255, 255};
+    bool mapped = hasNormalMaps(info);
+    Uint32 width = mapped ? (Uint32)info->materialImages[0].width : 1;
+    Uint32 height = mapped ? (Uint32)info->materialImages[0].height : 1;
+    uint8_t* flat = malloc((size_t)width * height * BYTES_PER_PIXEL);
+    if (flat == NULL) {
+        return false;
+    }
+    for (size_t pixel = 0; pixel < (size_t)width * height; pixel++) {
+        memcpy(flat + pixel * BYTES_PER_PIXEL, upward, BYTES_PER_PIXEL);
+    }
+    const uint8_t* layers[GRAPHICS_MAX_MATERIALS];
+    for (uint32_t material = 0; material < info->materialCount; material++) {
+        const GraphicsImage* image = mapped ? &info->normalImages[material] : NULL;
+        bool own = image != NULL && image->pixels != NULL;
+        layers[material] = own ? image->pixels : flat;
+        terrain->look.normalMapped[material] = own ? 1.0F : 0.0F;
+    }
+    terrain->normalMaps = createArrayTexture(platform, width, height, info->materialCount, mapped);
+    bool uploaded =
+        terrain->normalMaps != NULL && uploadToTexture(platform, terrain->normalMaps, width, height,
+                                                       info->materialCount, layers, mapped);
+    free(flat);
+    return uploaded;
 }
 
 static bool createWeightTexture(Platform* platform, GraphicsTerrain* terrain,
@@ -727,7 +816,8 @@ static bool createLightTexture(Platform* platform, GraphicsTerrain* terrain,
 }
 
 GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrainInfo* info) {
-    if (info->materialCount == 0 || info->materialCount > GRAPHICS_MAX_MATERIALS) {
+    if (info->materialCount == 0 || info->materialCount > GRAPHICS_MAX_MATERIALS ||
+        !normalMapsFit(info)) {
         return NULL;
     }
     GraphicsTerrain* terrain = calloc(1, sizeof *terrain);
@@ -741,6 +831,7 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
     terrain->look.noiseStrength = info->noiseStrength;
     if (!createTerrainMesh(platform, terrain, info) ||
         !createMaterialTexture(platform, terrain, info) ||
+        !createNormalTexture(platform, terrain, info) ||
         !createWeightTexture(platform, terrain, info) ||
         !createLightTexture(platform, terrain, info)) {
         platformPrintError("creating the terrain");
@@ -751,18 +842,19 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
 }
 
 bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
-                                  const float* heights, GraphicsCellRegion cells) {
+                                  const float* heights, const float* normals,
+                                  GraphicsCellRegion cells) {
     Uint32 columns = cells.width + 1;
     Uint32 rows = cells.height + 1;
     if (cells.width == 0 || cells.height == 0 || cells.left + columns > terrain->cornerColumns ||
         cells.bottom + rows > terrain->cornerRows) {
         return false;
     }
-    Uint32 rowBytes = columns * 3 * (Uint32)sizeof(float);
+    Uint32 rowBytes = columns * (Uint32)sizeof(TerrainVertex);
     SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                                             .size = rowBytes * rows};
     SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
-    float* mapped =
+    TerrainVertex* mapped =
         transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
     SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
     bool ready = mapped != NULL && commands != NULL;
@@ -770,10 +862,9 @@ bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
         /* The corners are written whole, with their places, as createTerrainMesh lays them out. */
         for (Uint32 row = 0; row < rows; row++) {
             for (Uint32 column = 0; column < columns; column++) {
-                float* corner = mapped + ((size_t)row * columns + column) * 3;
-                corner[0] = (float)(cells.left + column);
-                corner[1] = (float)(cells.bottom + row);
-                corner[2] = heights[(size_t)row * columns + column];
+                size_t corner = (size_t)row * columns + column;
+                mapped[corner] = terrainVertex(cells.left + column, cells.bottom + row,
+                                               heights[corner], normals + corner * 3);
             }
         }
         SDL_UnmapGPUTransferBuffer(platform->device, transfer);
@@ -783,7 +874,8 @@ bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
             SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer,
                                                     .offset = row * rowBytes};
             SDL_GPUBufferRegion destination = {.buffer = terrain->vertices,
-                                               .offset = firstCorner * 3 * (Uint32)sizeof(float),
+                                               .offset =
+                                                   firstCorner * (Uint32)sizeof(TerrainVertex),
                                                .size = rowBytes};
             SDL_UploadToGPUBuffer(pass, &source, &destination, false);
         }
@@ -861,6 +953,7 @@ void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain) {
         SDL_ReleaseGPUBuffer(platform->device, terrain->vertices);
         SDL_ReleaseGPUBuffer(platform->device, terrain->indices);
         SDL_ReleaseGPUTexture(platform->device, terrain->materials);
+        SDL_ReleaseGPUTexture(platform->device, terrain->normalMaps);
         SDL_ReleaseGPUTexture(platform->device, terrain->weights);
         SDL_ReleaseGPUTexture(platform->device, terrain->light);
         free(terrain->chunkFirstIndex);
@@ -976,12 +1069,13 @@ static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
     SDL_GPUBufferBinding indices = {.buffer = terrain->indices};
     SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_GPUTextureSamplerBinding samplers[3] = {
+    SDL_GPUTextureSamplerBinding samplers[4] = {
         {terrain->materials, platform->materialSampler},
         {terrain->weights, platform->weightSampler},
         {terrain->light, platform->weightSampler},
+        {terrain->normalMaps, platform->materialSampler},
     };
-    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 3);
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
     SDL_PushGPUVertexUniformData(commands, 0, frame->worldToClip, sizeof frame->worldToClip);
     TerrainLook look = terrain->look;
     look.ambient[0] = frame->lighting.ambient[0];

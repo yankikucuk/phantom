@@ -81,6 +81,7 @@ phantomTest(terrainTest phantomData)
 phantomTest(cameraTest phantomRender)
 phantomTest(textTest phantomRender phantomData)
 phantomTest(textDrawTest phantomRender phantomData)
+phantomTest(terrainDrawTest phantomRender phantomData)
 phantomTest(renderTest phantomScene phantomMatch)
 phantomTest(spriteTest phantomScene phantomMatch)
 phantomTest(sidebarTest phantomInterface phantomMatch)
@@ -116,7 +117,7 @@ endif()
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in tests/game/data/sprites.
 set_tests_properties(renderTest editorRenderTest spriteTest sidebarTest videoRenderTest frontEndTest
-    textDrawTest
+    textDrawTest terrainDrawTest
     PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
