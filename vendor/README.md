@@ -198,7 +198,11 @@ Only the parts that the build needs were copied:
   `include/ogg/config_types.h` is written by Phantom from `stdint.h`.
 - opusfile: `include/opusfile.h` and `src` without `http.c` and
   `wincerts.c`, which read from the network.
-- libopusenc: `include/opusenc.h` and `src`.
+- libopusenc: `include/opusenc.h` and `src`. Its copy of the Speex
+  resampler (`src/resample.c`, BSD) is built as a library of its own,
+  `speexResampler`, which libopusenc links and the engine's sound uses to
+  bring masters that are not at 48 kHz to the mixer's rate
+  (`docs/decisions/tenthMilestoneAudio.md`).
 
 The build defines what the upstream configure steps would write into
 `config.h` for a floating-point build; the build files list them. No source
