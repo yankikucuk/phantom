@@ -22,6 +22,8 @@ enum {
     AUDIO_MAX_VARIANTS = 4,
     AUDIO_MAX_MUSIC = 16,
     AUDIO_NAME_CAPACITY = 32,
+    /* Music that follows the battle has at most this many levels, the calmest first. */
+    AUDIO_MAX_BATTLE_LEVELS = 4,
 };
 
 /* The sounds of an entity type, by what makes them. */
@@ -59,11 +61,46 @@ typedef struct MusicPiece {
     char path[AUDIO_PATH_CAPACITY];
 } MusicPiece;
 
+/*
+ * One level of music that follows the battle: the pieces that play in turn
+ * while the battle is this fierce, as numbers of the game's music. Every
+ * level after the calmest is entered when the battle's measure reaches
+ * enter, and left for a calmer one only after the measure has stayed below
+ * leave for lingerTicks, so the music does not change back and forth while
+ * a battle flares and dies down.
+ */
+typedef struct BattleLevel {
+    uint32_t pieceCount;
+    uint8_t pieces[AUDIO_MAX_VARIANTS];
+    float enter;
+    float leave;
+    uint32_t lingerTicks;
+} BattleLevel;
+
+/*
+ * Music that follows the battle around the local player, from audio.lua's
+ * battleMusic table. The battle is measured in points: every one of the
+ * player's entities that loses health on a tick adds attackedPoints, and
+ * every shot, landing and death that the player hears within nearCells of
+ * the player's forces adds combatPoints; on every tick the sum keeps
+ * keepPerTick of itself, so it halves over the half-life that audio.lua
+ * gives in seconds. A game without the table has no levels.
+ */
+typedef struct BattleMusic {
+    uint32_t levelCount;
+    BattleLevel levels[AUDIO_MAX_BATTLE_LEVELS];
+    float attackedPoints;
+    float combatPoints;
+    float nearCells;
+    float keepPerTick;
+} BattleMusic;
+
 typedef struct AudioDefinitions {
     SoundChoice entities[DEFINITIONS_MAX_ENTITY_TYPES][ENTITY_SOUND_COUNT];
     SoundChoice game[GAME_SOUND_COUNT];
     uint32_t musicCount;
     MusicPiece music[AUDIO_MAX_MUSIC];
+    BattleMusic battle;
 } AudioDefinitions;
 
 /* Returns the Lua name of an entity sound, such as "fire". */
@@ -75,7 +112,8 @@ const char* audioGameSoundName(GameSound sound);
 /*
  * Reads the game's audio.lua, or the one of the last mod that brings one. A game without the file
  * has no sounds, which is no error. It returns false and writes the reason when the file is
- * malformed, names an entity type that the definitions lack or a path that leaves the game folder.
+ * malformed, names an entity type that the definitions lack or a path that leaves the game folder,
+ * or when its battle music names a piece that the music lacks or levels out of order.
  */
 bool audioDefinitionsLoad(const ContentFolders* content, const GameDefinitions* definitions,
                           AudioDefinitions* audio, char* error, size_t errorCapacity);

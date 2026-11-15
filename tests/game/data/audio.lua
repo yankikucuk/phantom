@@ -69,5 +69,28 @@ audio = {
     -- repeats it, and a mission can change it with mission.playMusic(name).
     music = {
         { name = "proving", file = "assets/music/proving.flac" },
+        { name = "provingBattle", file = "assets/music/provingBattle.flac" },
+    },
+
+    -- Music that follows the battle around the player, until a mission
+    -- chooses its music with mission.playMusic, which then holds. The
+    -- battle is measured in points: each of the player's units and
+    -- buildings that loses health on a tick adds `attacked`, and each shot,
+    -- landing and death that the player hears within `near` cells of its
+    -- forces adds `combat`; the sum halves every `halfLife` seconds. The
+    -- levels go from the calmest, which plays when no other does, to the
+    -- fiercest; each later level starts when the sum reaches `enter` and
+    -- gives way to a calmer one when the sum has stayed below `leave` for
+    -- `linger` seconds. A level plays its pieces in turn, one each time it
+    -- starts.
+    battleMusic = {
+        attacked = 2,
+        combat = 1,
+        near = 12,
+        halfLife = 8,
+        levels = {
+            { music = { "proving" } },
+            { music = { "provingBattle" }, enter = 40, leave = 15, linger = 15 },
+        },
     },
 }

@@ -2,7 +2,9 @@
  * Plays the sound of the proving ground without a sound card. Every file
  * that its audio.lua names must decode, the music must start at once, and
  * the scripted battle of the test map must make the shots, deaths and
- * placements heard as they happen. The volumes of the settings must reach
+ * placements heard as they happen and switch the music to the battle
+ * level of audio.lua's battle music, unless a mission chose the music,
+ * which must then hold. The volumes of the settings must reach
  * the mixer, the interface's cues must play the answers of units, and
  * malformed audio.lua and settings.lua files must be refused with a reason.
  */
@@ -48,7 +50,7 @@ static GameAudio* createProvingAudio(const GameDefinitions* definitions) {
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
     }
-    CHECK(loaded && audioDefinitions->musicCount == 1);
+    CHECK(loaded && audioDefinitions->musicCount == 2 && audioDefinitions->battle.levelCount == 2);
     GameAudio* audio = gameAudioCreate(testContent(PHANTOM_GAME_FOLDER), audioDefinitions, 0, false,
                                        error, sizeof error);
     if (audio == NULL) {
@@ -59,12 +61,20 @@ static GameAudio* createProvingAudio(const GameDefinitions* definitions) {
     return audio;
 }
 
-/* Plays the scripted battle and listens: shots and deaths must start sounds in the mixer. */
-static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) {
+/*
+ * Plays the scripted battle and listens: shots and deaths must start
+ * sounds in the mixer, and the battle must bring the battle music, while a
+ * second audio, whose mission chose the calm piece, keeps it.
+ */
+static void testBattle(Match* match, GameAudio* audio, GameAudio* missionAudio,
+                       WorldSnapshot* snapshot) {
     float frames[FRAMES_PER_TICK * MIXER_CHANNELS];
     gameAudioRender(audio, frames, FRAMES_PER_TICK);
     CHECK(peakOf(frames, FRAMES_PER_TICK * MIXER_CHANNELS) > 0.0F);
     CHECK(gameAudioMixer(audio)->music != NULL);
+    CHECK(strcmp(gameAudioMusicName(audio), "proving") == 0);
+    CHECK(gameAudioPlayMusic(missionAudio, "proving"));
+    uint32_t battleTick = 0;
     uint32_t busiest = 0;
     uint32_t shots = 0;
     Listener listener = {.x = 24.0F, .y = 16.0F, .reach = 30.0F};
@@ -79,6 +89,12 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
             shots += snapshot->events[number].kind == WORLD_EVENT_SHOT;
         }
         gameAudioHandleTick(audio, snapshot, NULL);
+        gameAudioHandleTick(missionAudio, snapshot, NULL);
+        if (battleTick == 0 && strcmp(gameAudioMusicName(audio), "provingBattle") == 0) {
+            battleTick = snapshot->tick;
+            /* The battle music crossfades in from the calm piece. */
+            CHECK(gameAudioMixer(audio)->fadingMusic != NULL);
+        }
         uint32_t playing = gameAudioMixer(audio)->voiceCount;
         busiest = playing > busiest ? playing : busiest;
         double start = secondsNow();
@@ -88,6 +104,9 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
     printf("shots %u, most sounds playing at once %u, mixing %.2f ms per second of sound\n", shots,
            busiest, 1000.0 * mixing / ((double)BATTLE_TICKS / 30.0));
     CHECK(shots > 0 && busiest >= 3);
+    printf("the battle music started on tick %u\n", battleTick);
+    CHECK(battleTick > 0 && strcmp(gameAudioMusicName(audio), "provingBattle") == 0);
+    CHECK(strcmp(gameAudioMusicName(missionAudio), "proving") == 0);
 }
 
 static void testVolumesAndCues(GameAudio* audio, const GameDefinitions* definitions) {
@@ -160,6 +179,38 @@ static void testRefusals(const GameDefinitions* definitions) {
                        "from 1 to 4 paths");
     expectAudioRefusal(definitions, "audio = { music = { { name = 'x' } } }", "file");
 
+    const char* pieces = "audio = { music = { { name = 'calm', file = 'c.flac' }, "
+                         "{ name = 'war', file = 'w.flac' } }, ";
+    char text[512];
+    snprintf(text, sizeof text,
+             "%s battleMusic = { levels = { { music = { 'calm' } }, "
+             "{ music = { 'storm' }, enter = 10 } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "must name pieces of audio.music");
+    snprintf(text, sizeof text,
+             "%s battleMusic = { levels = { { music = { 'calm' }, enter = 5 }, "
+             "{ music = { 'war' }, enter = 10 } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "calmest level and has no enter");
+    snprintf(text, sizeof text, "%s battleMusic = { levels = { { music = { 'calm' } } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "from 2 to 4 levels");
+    snprintf(text, sizeof text,
+             "%s battleMusic = { levels = { { music = { 'calm' } }, "
+             "{ music = { 'war' }, enter = 10, leave = 20 } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "leave may not be greater than enter");
+    snprintf(text, sizeof text,
+             "%s battleMusic = { levels = { { music = { 'calm' } }, "
+             "{ music = { 'war' }, enter = 10 }, { music = { 'war' }, enter = 10 } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "greater than the calmer level's");
+    snprintf(text, sizeof text,
+             "%s battleMusic = { halfLife = -2, levels = { { music = { 'calm' } }, "
+             "{ music = { 'war' }, enter = 10 } } } }",
+             pieces);
+    expectAudioRefusal(definitions, text, "halfLife must be a positive number");
+
     const char* folder = PHANTOM_TEST_OUTPUT "/";
     remove(PHANTOM_TEST_OUTPUT "/settings.lua");
     GameSettings settings;
@@ -197,7 +248,9 @@ int main(void) {
     settings.opponents[1] = (MatchOpponent){1, "standard", OPPONENT_HARD};
     CHECK(matchStart(match, &settings));
     GameAudio* audio = createProvingAudio(&match->definitions);
-    testBattle(match, audio, snapshot);
+    GameAudio* missionAudio = createProvingAudio(&match->definitions);
+    testBattle(match, audio, missionAudio, snapshot);
+    gameAudioDestroy(missionAudio);
     testVolumesAndCues(audio, &match->definitions);
     testRefusals(&match->definitions);
     gameAudioDestroy(audio);

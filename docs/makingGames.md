@@ -81,6 +81,20 @@ hold no logic, so balancing a game needs no new build.
 - `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
   them as `.phx` packages. A map that names `mission = "name"` is played
   as that mission.
+- `audio.lua`: the sounds of the entity types and of the game, the
+  pieces of music by name and, optionally, `battleMusic`, which makes
+  the music follow the battle around the player. Its `levels` go from
+  the calmest to the fiercest, each with the `music` it plays in turn;
+  every level after the first starts when the battle's measure reaches
+  its `enter` and gives way to a calmer one when the measure has stayed
+  below its `leave` (half of `enter` unless given) for `linger` seconds
+  (15). The measure adds `attacked` points (2) for each of the player's
+  units and buildings that loses health on a tick and `combat` points
+  (1) for each shot, landing and death heard within `near` cells (12) of
+  the player's forces, and halves every `halfLife` seconds (8). A
+  mission that chooses its music with `playMusic` takes precedence. The
+  masters may be at any rate; sounds are resampled to 48 kHz while they
+  load, music must be at 48 kHz.
 - `terrain/`, `textures/`: the terrain sets that paint the ground. Each
   material names its texture, the terrain class it stands for, its
   `scale` and, if it likes, a `normalMap` of the texture's size in the

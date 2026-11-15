@@ -1,6 +1,7 @@
 #include "strategy/audio/gameAudio.h"
 
 #include "engine/platform/audioOutput.h"
+#include "strategy/audio/battleMusic.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +58,12 @@ struct GameAudio {
     AudioOutput* output;
     /* The music's volume while a stream hushes it, or a negative number when none does. */
     float hushedMusicVolume;
+    /* The number of the piece of music that plays, or -1. */
+    int32_t playingPiece;
+    /* Once a mission chooses its music, the battle no longer changes it. */
+    bool missionChoseMusic;
+    BattleMood battleMood;
+    BattleWatch battleWatch;
 };
 
 static bool fileExists(const char* path) {
@@ -142,6 +149,25 @@ static bool loadEverything(GameAudio* audio, char* error, size_t errorCapacity) 
     return true;
 }
 
+/*
+ * Crossfades from the music that plays to the piece of the number. It
+ * returns false, keeping the music, when the piece cannot be opened.
+ */
+static bool playPiece(GameAudio* audio, uint32_t piece) {
+    char full[PATH_CAPACITY];
+    resolvePath(audio, audio->definitions.music[piece].path, full);
+    char error[SOUND_ERROR_CAPACITY];
+    MusicStream* stream = musicStreamOpen(full, error, sizeof error);
+    if (stream == NULL) {
+        fprintf(stderr, "phantom: %s\n", error);
+        return false;
+    }
+    /* A piece that takes over from another crossfades into it. */
+    mixerFadeToMusic(&audio->mixer, stream, MUSIC_CROSSFADE_SECONDS * SOUND_RATE);
+    audio->playingPiece = (int32_t)piece;
+    return true;
+}
+
 GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions* definitions,
                            uint8_t localPlayer, bool withDevice, char* error,
                            size_t errorCapacity) {
@@ -159,8 +185,13 @@ GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions
         gameAudioDestroy(audio);
         return NULL;
     }
-    if (definitions->musicCount > 0) {
-        gameAudioPlayMusic(audio, definitions->music[0].name);
+    audio->playingPiece = -1;
+    battleMoodStart(&audio->battleMood);
+    /* Battle music starts at its calmest level, other music with its first piece. */
+    if (definitions->battle.levelCount > 0) {
+        playPiece(audio, battleMoodNextPiece(&audio->battleMood, &definitions->battle));
+    } else if (definitions->musicCount > 0) {
+        playPiece(audio, 0);
     }
     if (withDevice) {
         /* The mixer renders the device's layout, and SDL fits it to the device. */
@@ -254,6 +285,23 @@ static void playEvent(GameAudio* audio, const WorldEvent* event) {
     }
 }
 
+/*
+ * Measures the battle of the tick and changes the music when it reaches
+ * another level, unless a mission has chosen the music.
+ */
+static void followBattle(GameAudio* audio, const WorldSnapshot* snapshot,
+                         const VisibilityView* visibility) {
+    const BattleMusic* battle = &audio->definitions.battle;
+    if (battle->levelCount == 0) {
+        return;
+    }
+    BattleObservation observation = battleObserve(&audio->battleWatch, snapshot, visibility,
+                                                  audio->localPlayer, battle->nearCells);
+    if (battleMoodStep(&audio->battleMood, battle, observation) && !audio->missionChoseMusic) {
+        playPiece(audio, battleMoodNextPiece(&audio->battleMood, battle));
+    }
+}
+
 void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot,
                          const VisibilityView* visibility) {
     for (uint32_t number = 0; number < snapshot->eventCount; number++) {
@@ -266,6 +314,7 @@ void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot,
             playEvent(audio, event);
         }
     }
+    followBattle(audio, snapshot, visibility);
 }
 
 void gameAudioCue(GameAudio* audio, AudioCue cue, uint16_t entityType) {
@@ -320,22 +369,16 @@ bool gameAudioPlayMusic(GameAudio* audio, const char* name) {
     for (uint32_t number = 0; number < definitions->musicCount; number++) {
         bool wanted =
             name[0] == '\0' ? number == 0 : strcmp(definitions->music[number].name, name) == 0;
-        if (!wanted) {
-            continue;
+        if (wanted) {
+            audio->missionChoseMusic = name[0] != '\0';
+            return playPiece(audio, number);
         }
-        char full[PATH_CAPACITY];
-        resolvePath(audio, definitions->music[number].path, full);
-        char error[SOUND_ERROR_CAPACITY];
-        MusicStream* stream = musicStreamOpen(full, error, sizeof error);
-        if (stream == NULL) {
-            fprintf(stderr, "phantom: %s\n", error);
-            return false;
-        }
-        /* A piece that takes over from another crossfades into it, as missions change music. */
-        mixerFadeToMusic(&audio->mixer, stream, MUSIC_CROSSFADE_SECONDS * SOUND_RATE);
-        return true;
     }
     return false;
+}
+
+const char* gameAudioMusicName(const GameAudio* audio) {
+    return audio->playingPiece >= 0 ? audio->definitions.music[audio->playingPiece].name : "";
 }
 
 void gameAudioPlayStream(GameAudio* audio, MixerStream stream, bool hushMusic) {

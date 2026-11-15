@@ -1,5 +1,8 @@
 """Synthesizes the test sounds and the test music of the proving ground.
 
+The music is a calm loop and a shorter one for battles, which audio.lua's
+battle music switches between.
+
 The proving ground needs sounds that raise no licence questions, as the
 owner decided for its test art, so every sound is made here from sine
 waves, noise and simple envelopes. The script writes 16-bit WAV files into a
@@ -178,6 +181,43 @@ def music(generator):
     return [value * scale for value in left], [value * scale for value in right]
 
 
+def battle(generator):
+    """A loop of 8 seconds for battles: two minor chords at 120 beats per minute, driven harder.
+
+    The bass plays in eighths, the kick on every beat with a snare of noise
+    on the second and fourth, and the loop ends where it starts, so the
+    battle music of audio.lua repeats without a seam.
+    """
+    beat = 60.0 / 120.0
+    chords = [[220.0, 261.6, 329.6], [196.0, 233.1, 293.7]]
+    length = int(len(chords) * 8 * beat * RATE)
+    left = [0.0] * length
+    right = [0.0] * length
+    for number, chord in enumerate(chords):
+        start = number * 8 * beat
+        for voice, frequency in enumerate(chord):
+            pad = tone(frequency, 8 * beat, attack=0.05, decay=3.0, shape="triangle")
+            add(left, pad, start, 0.08 if voice % 2 == 0 else 0.06)
+            add(right, pad, start, 0.06 if voice % 2 == 0 else 0.08)
+        for step in range(16):
+            bass = tone(chord[0] / 2.0, beat * 0.45, attack=0.005, decay=beat / 4.0, shape="triangle")
+            add(left, bass, start + step * beat / 2.0, 0.24)
+            add(right, bass, start + step * beat / 2.0, 0.24)
+        for step in range(8):
+            kick = tone(120, 0.2, 40, attack=0.001, decay=0.05)
+            add(left, kick, start + step * beat, 0.4)
+            add(right, kick, start + step * beat, 0.4)
+            if step % 2 == 1:
+                snare = noise(0.15, 0.04, 0.3, generator)
+                add(left, snare, start + step * beat, 0.18)
+                add(right, snare, start + step * beat, 0.18)
+    del left[length:]
+    del right[length:]
+    loudest = max(max(abs(value) for value in left), max(abs(value) for value in right))
+    scale = 0.7 / loudest
+    return [value * scale for value in left], [value * scale for value in right]
+
+
 def write_wave(path, channels):
     """Writes 16-bit samples of one or two channels, interleaved, at 48 kHz."""
     with wave.open(path, "wb") as file:
@@ -211,6 +251,9 @@ def main():
         left, right = music(generator)
         write_flac(temporary, os.path.join(game, "assets", "music", "proving.flac"), [left, right])
         print("wrote the music")
+        left, right = battle(generator)
+        write_flac(temporary, os.path.join(game, "assets", "music", "provingBattle.flac"), [left, right])
+        print("wrote the battle music")
 
 
 if __name__ == "__main__":

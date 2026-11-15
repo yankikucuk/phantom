@@ -64,6 +64,10 @@ add_library(phantomData STATIC
     data/mods.c)
 target_link_libraries(phantomData PUBLIC phantomEngineData phantomTerrain phantomSimulation
     PRIVATE miniz phantomKeyNames phantomWarnings)
+# The battle music turns its half-life into a share per tick with powf.
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomData PUBLIC m)
+endif()
 
 # Replay files, which record the start of a game and its commands.
 add_library(phantomReplay STATIC
@@ -95,6 +99,7 @@ target_link_libraries(phantomMultiplayer PUBLIC phantomNet phantomMatch PRIVATE 
 
 # The audio of a game's events, played through the platform's output.
 add_library(phantomAudio STATIC
+    audio/battleMusic.c
     audio/gameAudio.c)
 target_link_libraries(phantomAudio PUBLIC phantomSound phantomData phantomPlatform
     PRIVATE phantomWarnings)

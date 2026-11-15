@@ -23,6 +23,10 @@
  * voices without a place, and only the local player hears the
  * announcements of its own production. Clicks and refusals belong to the
  * interface.
+ *
+ * When audio.lua describes battle music, the music follows the battle
+ * around the local player (battleMusic.h), crossfading from level to
+ * level, until a mission chooses its music, which then holds.
  */
 typedef struct GameAudio GameAudio;
 
@@ -46,8 +50,9 @@ typedef enum AudioCue {
  * that the packaging tool fills. With a device, the sound card is opened,
  * and a game without one runs silently; without a device, which serves
  * headless runs and tests, the mixer still runs when gameAudioRender asks.
- * The first piece of music starts at once. It returns NULL and writes the
- * reason into the error buffer when a sound cannot be read.
+ * The first piece of music, or the first of the battle music's calmest
+ * level, starts at once. It returns NULL and writes the reason into the
+ * error buffer when a sound cannot be read.
  */
 GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions* definitions,
                            uint8_t localPlayer, bool withDevice, char* error, size_t errorCapacity);
@@ -61,7 +66,8 @@ void gameAudioSetVolumes(GameAudio* audio, const GameSettings* settings);
 /*
  * Plays the sounds of the events of the tick that the snapshot describes,
  * leaving out what happened out of the local player's sight under the fog
- * of war; without a view, everything is heard.
+ * of war; without a view, everything is heard. It also measures the battle
+ * for the battle music.
  */
 void gameAudioHandleTick(GameAudio* audio, const WorldSnapshot* snapshot,
                          const VisibilityView* visibility);
@@ -79,9 +85,14 @@ bool gameAudioPlayFile(GameAudio* audio, const char* path, bool placed, float x,
 
 /*
  * Replaces the music with the piece of the name, or with the first piece
- * for an empty name. It returns false when there is no such piece.
+ * for an empty name, as a mission's playMusic asks. A piece chosen by name
+ * holds from then on: the battle no longer changes the music. It returns
+ * false when there is no such piece.
  */
 bool gameAudioPlayMusic(GameAudio* audio, const char* name);
+
+/* Returns the name of the piece of music that plays, or an empty text when none does. */
+const char* gameAudioMusicName(const GameAudio* audio);
 
 /*
  * Plays a stream, such as the sound of a video, in place of any earlier
