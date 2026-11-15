@@ -62,17 +62,22 @@ add_custom_command(OUTPUT "${shaderCode}"
     DEPENDS ${shaderTranslations} "${PROJECT_SOURCE_DIR}/cmake/embedShaders.cmake"
     COMMENT "Embedding the translated shaders")
 
+# The names of the platform's keys, apart from SDL, so the data loaders
+# can check the keys that definitions and settings name without a window.
+add_library(phantomKeyNames STATIC platform/keyNames.c)
+target_include_directories(phantomKeyNames PUBLIC "${phantomSourceRoot}")
+target_link_libraries(phantomKeyNames PRIVATE phantomWarnings)
+
 # The platform layer is the only part of the engine that sees SDL. It owns
 # the window, input and the GPU device, and it draws through the shaders.
 add_library(phantomPlatform STATIC
     platform/audioOutput.c
     platform/graphics.c
     platform/platform.c
-    platform/keyNames.c
     platform/fileDialog.c
     "${shaderCode}")
 target_include_directories(phantomPlatform PUBLIC "${phantomSourceRoot}")
-target_link_libraries(phantomPlatform PRIVATE SDL3::SDL3-static phantomWarnings)
+target_link_libraries(phantomPlatform PUBLIC phantomKeyNames PRIVATE SDL3::SDL3-static phantomWarnings)
 
 # The sound library decodes sounds, streams music and mixes them. It stays
 # free of SDL, so the packaging tool can use it without a window.

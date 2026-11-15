@@ -6,6 +6,7 @@
 #include "strategy/render/renderer.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -66,6 +67,16 @@ typedef struct Sidebar {
     float stockTop;
     float powerTop;
     uint8_t tab;
+    /*
+     * The buttons of the open tab fill rows of two between the tabs and the
+     * actions. When there are more rows than room, the area scrolls: the
+     * scroll is the first row shown, which the interface keeps, and only
+     * the buttons of the rows shown are laid out.
+     */
+    PanelBox buttonArea;
+    uint32_t scrollRow;
+    uint32_t rowCount;
+    uint32_t visibleRows;
     uint32_t buttonCount;
     uint16_t buttonTypes[SIDEBAR_MAX_BUTTONS];
     PanelBox buttons[SIDEBAR_MAX_BUTTONS];
@@ -101,12 +112,30 @@ typedef struct ProductionStatus {
 void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, uint32_t mapWidth,
                    uint32_t mapHeight, float windowWidth, float windowHeight);
 
+/*
+ * Scrolls the buttons by the rows, up for negative ones, within the rows
+ * there are; the next layout shows the rows from there on.
+ */
+void sidebarScroll(Sidebar* sidebar, int32_t rows);
+
+/* Opens the tab, which shows its buttons from the first row on. */
+void sidebarOpenTab(Sidebar* sidebar, uint8_t tab);
+
 /* Writes the map place under a point of the minimap, which must lie on it. */
 void sidebarMinimapPlace(const Sidebar* sidebar, uint32_t mapWidth, uint32_t mapHeight, float x,
                          float y, float* mapX, float* mapY);
 
 /* Tells which part of the sidebar lies under the point. */
 SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y);
+
+/*
+ * Writes the tooltip of what lies under the hit for the player: a button
+ * tells its type's label and hotkey, its cost and time, the buildings it
+ * still needs and its description; the tabs and the actions tell what they
+ * do. It returns false when the hit has no tooltip.
+ */
+bool sidebarTooltip(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                    SidebarHit hit, char* text, size_t capacity);
 
 /* Finds how the production of the entity type stands for the player. */
 ProductionStatus sidebarStatus(const InterfaceView* view, uint8_t player, uint16_t entityType);

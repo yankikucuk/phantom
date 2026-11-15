@@ -2,6 +2,7 @@
 
 #include "engine/core/stateHash.h"
 #include "engine/data/loader.h"
+#include "engine/platform/platform.h"
 #include "strategy/data/componentParameters.h"
 #include "strategy/data/economyDefinitions.h"
 
@@ -361,13 +362,27 @@ static bool readSprite(Loader* loader, const char* place, EntityDefinition* type
     return true;
 }
 
-/* Reads the optional label of the sidebar's buttons, which defaults to the name. */
+/*
+ * Reads the optional label of the sidebar's buttons, which defaults to the
+ * name, the optional description of the button's tooltip, and the optional
+ * hotkey that clicks the button, which must name a key of the platform.
+ */
 static bool readLabel(Loader* loader, const char* place, EntityDefinition* type) {
     if (!scriptHasField(loader->script, "label")) {
         snprintf(type->label, sizeof type->label, "%s", type->name);
-        return true;
+    } else if (!loaderText(loader, place, "label", type->label, sizeof type->label)) {
+        return false;
     }
-    return loaderText(loader, place, "label", type->label, sizeof type->label);
+    if (!loaderOptionalText(loader, place, "description", type->description,
+                            sizeof type->description) ||
+        !loaderOptionalText(loader, place, "hotkey", type->hotkey, sizeof type->hotkey)) {
+        return false;
+    }
+    if (type->hotkey[0] != '\0' && platformKeyNamed(type->hotkey) < 0) {
+        return loaderFail(loader, "%s: the hotkey %s is no key, such as \"T\" or \"F2\"", place,
+                          type->hotkey);
+    }
+    return true;
 }
 
 /* These are the Lua names of the placeholder shapes, in the order of PlaceholderShape. */

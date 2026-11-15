@@ -12,8 +12,9 @@
  * leaves it. A tooltip belongs to whatever the program marks as hovered
  * each frame, by a key of its choosing, so widgets, a sidebar's buttons and
  * anything else can share one. Each frame the program begins it with the
- * frame's length, marks what lies under the mouse with tooltipHover, and
- * describes it last, so the box lies over everything else.
+ * frame's length, marks what lies under the mouse with tooltipHover, ends
+ * the frame with tooltipEnd, and describes it last, so the box lies over
+ * everything else; describing it again in the same frame draws the same.
  */
 
 enum {
@@ -49,11 +50,13 @@ void tooltipHover(Tooltip* tooltip, uint32_t key, const char* text);
  */
 bool tooltipShows(const Tooltip* tooltip);
 
+/* Ends the frame: counts its time toward the delay, or forgets what is no longer hovered. */
+void tooltipEnd(Tooltip* tooltip);
+
 /*
- * Ends the frame: forgets what is no longer hovered, and when the tooltip
- * shows, adds its box beside the mouse, its text wrapped to a moderate
- * width, kept within the screen of the given size. Without fonts nothing is
- * drawn.
+ * Adds the tooltip's box beside the mouse when it shows, its text wrapped
+ * to a moderate width, kept within the screen of the given size. Without
+ * fonts nothing is drawn.
  */
-void tooltipDescribe(Tooltip* tooltip, PanelList* list, const Fonts* fonts, float mouseX,
+void tooltipDescribe(const Tooltip* tooltip, PanelList* list, const Fonts* fonts, float mouseX,
                      float mouseY, float screenWidth, float screenHeight);

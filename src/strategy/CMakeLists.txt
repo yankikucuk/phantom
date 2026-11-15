@@ -63,7 +63,7 @@ add_library(phantomData STATIC
     data/mapPackage.c
     data/mods.c)
 target_link_libraries(phantomData PUBLIC phantomEngineData phantomTerrain phantomSimulation
-    PRIVATE miniz phantomWarnings)
+    PRIVATE miniz phantomKeyNames phantomWarnings)
 
 # Replay files, which record the start of a game and its commands.
 add_library(phantomReplay STATIC

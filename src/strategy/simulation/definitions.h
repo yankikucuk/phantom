@@ -30,6 +30,8 @@ enum {
     DEFINITIONS_MAX_RESOURCES = 4,
     /* A factory's queue holds at most this many orders. */
     DEFINITIONS_MAX_QUEUE = 8,
+    /* An entity type's description, which its button's tooltip shows, holds this many bytes. */
+    DEFINITIONS_DESCRIPTION_CAPACITY = 160,
 };
 
 /*
@@ -270,6 +272,13 @@ typedef struct EntityDefinition {
     char sprite[DEFINITIONS_NAME_CAPACITY];
     /* The label names the type on the sidebar's buttons. Only the interface reads it. */
     char label[DEFINITIONS_NAME_CAPACITY];
+    /*
+     * The tooltip of the type's button tells this after its cost, or it is
+     * empty; and the key that clicks the button, by the platform's key
+     * name, or empty for none. Only the interface reads them.
+     */
+    char description[DEFINITIONS_DESCRIPTION_CAPACITY];
+    char hotkey[DEFINITIONS_NAME_CAPACITY];
     PlaceholderShape placeholder;
     /* Only a type that can be built has a build definition. */
     bool buildable;

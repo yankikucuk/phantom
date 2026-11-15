@@ -42,6 +42,9 @@ buildings = {
     {
         name = "powerPlant",
         label = "Power",
+        -- The key P clicks the plant's button, and its tooltip ends in the description.
+        hotkey = "P",
+        description = "Powers the base; buildings that need power stop without it.",
         radius = 1,
         health = { maximum = 500 },
         building = { width = 2, height = 2, power = 100 },

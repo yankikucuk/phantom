@@ -72,14 +72,17 @@ static void addBox(const Tooltip* tooltip, PanelList* list, const Fonts* fonts, 
                         top + TOOLTIP_MARGIN, TOOLTIP_WIDTH, TOOLTIP_MAX_LINES, TOOLTIP_TEXT);
 }
 
-void tooltipDescribe(Tooltip* tooltip, PanelList* list, const Fonts* fonts, float mouseX,
-                     float mouseY, float screenWidth, float screenHeight) {
+void tooltipEnd(Tooltip* tooltip) {
     if (!tooltip->hovered) {
         tooltip->key = 0;
         tooltip->restedSeconds = 0.0F;
         return;
     }
     tooltip->restedSeconds += tooltip->frameSeconds;
+}
+
+void tooltipDescribe(const Tooltip* tooltip, PanelList* list, const Fonts* fonts, float mouseX,
+                     float mouseY, float screenWidth, float screenHeight) {
     if (tooltipShows(tooltip) && fonts != NULL) {
         addBox(tooltip, list, fonts, mouseX, mouseY, screenWidth, screenHeight);
     }

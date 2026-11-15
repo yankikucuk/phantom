@@ -25,6 +25,8 @@ typedef enum InterfaceAction {
     INTERFACE_ACTION_GAME_MENU,
     /* Skips a cut-scene, as Escape does. */
     INTERFACE_ACTION_SKIP,
+    /* Opens the sidebar's other tab. */
+    INTERFACE_ACTION_NEXT_TAB,
     INTERFACE_ACTION_COUNT,
 } InterfaceAction;
 
@@ -33,3 +35,9 @@ extern const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT];
 
 /* Returns the key of the action: the binding's, or the default without bindings. */
 PlatformKey interfaceKey(const KeyBindings* bindings, InterfaceAction action);
+
+/*
+ * Tells whether the key belongs to one of the interface's actions, which
+ * then go before the hotkeys of the sidebar's buttons.
+ */
+bool interfaceKeyIsBound(const KeyBindings* bindings, PlatformKey key);

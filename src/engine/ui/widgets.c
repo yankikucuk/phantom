@@ -43,6 +43,7 @@ bool widgetsEnd(WidgetContext* context) {
     if (context->input->leftPressed && context->held != context->keyedList) {
         context->keyedList = 0;
     }
+    tooltipEnd(&context->tooltip);
     tooltipDescribe(&context->tooltip, context->list, context->fonts, context->input->mouseX,
                     context->input->mouseY, context->frame.screenWidth,
                     context->frame.screenHeight);

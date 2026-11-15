@@ -13,7 +13,17 @@ const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT] = {
     [INTERFACE_ACTION_QUICK_LOAD] = {"quickLoad", "Quick load", PLATFORM_KEY_F9},
     [INTERFACE_ACTION_GAME_MENU] = {"gameMenu", "Game menu", PLATFORM_KEY_F10},
     [INTERFACE_ACTION_SKIP] = {"skip", "Skip a cut-scene", PLATFORM_KEY_SPACE},
+    [INTERFACE_ACTION_NEXT_TAB] = {"nextTab", "Next sidebar tab", PLATFORM_KEY_TAB},
 };
+
+bool interfaceKeyIsBound(const KeyBindings* bindings, PlatformKey key) {
+    for (uint32_t action = 0; action < INTERFACE_ACTION_COUNT; action++) {
+        if (interfaceKey(bindings, (InterfaceAction)action) == key) {
+            return true;
+        }
+    }
+    return false;
+}
 
 PlatformKey interfaceKey(const KeyBindings* bindings, InterfaceAction action) {
     if (bindings == NULL || (uint32_t)action >= bindings->count) {

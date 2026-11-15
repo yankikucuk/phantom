@@ -4,6 +4,7 @@
 #include "engine/core/handle.h"
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
+#include "engine/ui/tooltip.h"
 #include "strategy/interface/interfaceView.h"
 #include "strategy/interface/sidebar.h"
 #include "strategy/render/renderer.h"
@@ -111,6 +112,10 @@ typedef struct Interface {
     /* A short notice, such as "Game saved", shows at the top of the map for a moment. */
     char notice[INTERFACE_NOTICE_CAPACITY];
     float noticeAge;
+    /* The tooltip of the sidebar's part under the mouse, and where the mouse was. */
+    Tooltip tooltip;
+    float mouseX;
+    float mouseY;
     /* The cues of the last update, for the audio. */
     uint32_t cueCount;
     InterfaceCue cues[INTERFACE_MAX_CUES];

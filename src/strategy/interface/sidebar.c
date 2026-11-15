@@ -15,6 +15,8 @@ static const float ACTION_HEIGHT = 26.0F;
 static const float ICON_HEIGHT = 58.0F;
 /* A label keeps this much room from the edges of its button. */
 static const float LABEL_INSET = 3.0F;
+/* The bar that marks a scrolling button area is this wide. */
+static const float SCROLL_MARK_WIDTH = 3.0F;
 
 static const Color PANEL_BACK = {26, 28, 33, 255};
 /* The minimap of a player without its provider. */
@@ -44,26 +46,61 @@ static bool belongsToTab(const EntityDefinition* type, uint8_t tab) {
     return tab == SIDEBAR_TAB_BUILDINGS ? building : !building;
 }
 
-/* Every entity type of the open tab that some factory produces gets a button. */
-static void layoutButtons(Sidebar* sidebar, const GameDefinitions* definitions, float top) {
-    float inner = sidebar->panel.width - 2.0F * MARGIN;
-    float width = (inner - MARGIN) / 2.0F;
-    sidebar->buttonCount = 0;
+static bool hasButton(const EntityDefinition* definition, uint8_t tab) {
+    return definition->buildable && definition->build.producers != 0 &&
+           belongsToTab(definition, tab);
+}
+
+/*
+ * Every entity type of the open tab that some factory produces gets a
+ * button, in rows of two from the top of the area; the rows before the
+ * scroll and those past the area's bottom are left out.
+ */
+static void layoutButtons(Sidebar* sidebar, const GameDefinitions* definitions) {
+    PanelBox area = sidebar->buttonArea;
+    float width = (area.width - MARGIN) / 2.0F;
+    uint32_t typeCount = 0;
     for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
-        const EntityDefinition* definition = &definitions->entityTypes[type];
-        if (!definition->buildable || definition->build.producers == 0 ||
-            !belongsToTab(definition, sidebar->tab) ||
-            sidebar->buttonCount == SIDEBAR_MAX_BUTTONS) {
+        typeCount += hasButton(&definitions->entityTypes[type], sidebar->tab);
+    }
+    sidebar->rowCount = (typeCount + 1) / 2;
+    float rowStep = BUTTON_HEIGHT + MARGIN;
+    sidebar->visibleRows = area.height > 0.0F ? (uint32_t)((area.height + MARGIN) / rowStep) : 0;
+    uint32_t lastScroll =
+        sidebar->rowCount > sidebar->visibleRows ? sidebar->rowCount - sidebar->visibleRows : 0;
+    sidebar->scrollRow = sidebar->scrollRow > lastScroll ? lastScroll : sidebar->scrollRow;
+    sidebar->buttonCount = 0;
+    uint32_t position = 0;
+    for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
+        if (!hasButton(&definitions->entityTypes[type], sidebar->tab)) {
+            continue;
+        }
+        uint32_t row = position / 2;
+        uint32_t column = position % 2;
+        position++;
+        bool shown = row >= sidebar->scrollRow && row < sidebar->scrollRow + sidebar->visibleRows;
+        if (!shown || sidebar->buttonCount == SIDEBAR_MAX_BUTTONS) {
             continue;
         }
         uint32_t number = sidebar->buttonCount++;
-        uint32_t column = number % 2;
-        uint32_t row = number / 2;
-        float left = sidebar->panel.left + MARGIN + (float)column * (width + MARGIN);
-        float buttonTop = top + (float)row * (BUTTON_HEIGHT + MARGIN);
+        float left = area.left + (float)column * (width + MARGIN);
+        float buttonTop = area.top + (float)(row - sidebar->scrollRow) * rowStep;
         sidebar->buttonTypes[number] = (uint16_t)type;
         sidebar->buttons[number] = panelBox(left, buttonTop, width, BUTTON_HEIGHT);
     }
+}
+
+void sidebarScroll(Sidebar* sidebar, int32_t rows) {
+    int32_t moved = (int32_t)sidebar->scrollRow + rows;
+    sidebar->scrollRow = moved < 0 ? 0 : (uint32_t)moved;
+    uint32_t lastScroll =
+        sidebar->rowCount > sidebar->visibleRows ? sidebar->rowCount - sidebar->visibleRows : 0;
+    sidebar->scrollRow = sidebar->scrollRow > lastScroll ? lastScroll : sidebar->scrollRow;
+}
+
+void sidebarOpenTab(Sidebar* sidebar, uint8_t tab) {
+    sidebar->tab = tab < SIDEBAR_TAB_COUNT ? tab : 0;
+    sidebar->scrollRow = 0;
 }
 
 /* Fits the map into a square of the sidebar's width, keeping its proportions and centring it. */
@@ -95,8 +132,10 @@ void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, uint32_
         sidebar->tabs[tab] =
             panelBox(left + (float)tab * (half + MARGIN), tabTop, half, TAB_HEIGHT);
     }
-    layoutButtons(sidebar, definitions, tabTop + TAB_HEIGHT + MARGIN);
     float actionTop = windowHeight - MARGIN - ACTION_HEIGHT;
+    float buttonsTop = tabTop + TAB_HEIGHT + MARGIN;
+    sidebar->buttonArea = panelBox(left, buttonsTop, inner, actionTop - MARGIN - buttonsTop);
+    layoutButtons(sidebar, definitions);
     float third = (inner - 2.0F * MARGIN) / 3.0F;
     sidebar->sell = panelBox(left, actionTop, third, ACTION_HEIGHT);
     sidebar->repair = panelBox(left + third + MARGIN, actionTop, third, ACTION_HEIGHT);
@@ -359,6 +398,26 @@ static void describeButton(const Sidebar* sidebar, const InterfaceView* view, ui
     }
 }
 
+/*
+ * Marks a scrolling button area with a thin bar along the sidebar's right
+ * edge, whose lit part stands for the rows shown.
+ */
+static void describeScroll(const Sidebar* sidebar, PanelList* panel) {
+    if (sidebar->rowCount <= sidebar->visibleRows || sidebar->rowCount == 0) {
+        return;
+    }
+    PanelBox area = sidebar->buttonArea;
+    PanelBox track = panelBox(sidebar->panel.left + sidebar->panel.width - SCROLL_MARK_WIDTH - 1.0F,
+                              area.top, SCROLL_MARK_WIDTH, area.height);
+    float share = (float)sidebar->visibleRows / (float)sidebar->rowCount;
+    float offset = (float)sidebar->scrollRow / (float)sidebar->rowCount;
+    panelAddBox(panel, track, TAB_CLOSED);
+    panelAddBox(
+        panel,
+        panelBox(track.left, track.top + offset * track.height, track.width, share * track.height),
+        TAB_OPEN);
+}
+
 void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
                      PanelList* panel) {
     panelAddBox(panel, sidebar->panel, PANEL_BACK);
@@ -380,10 +439,106 @@ void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t 
     for (uint32_t number = 0; number < sidebar->buttonCount; number++) {
         describeButton(sidebar, view, player, number, panel);
     }
+    describeScroll(sidebar, panel);
     panelAddBox(panel, sidebar->sell, TAB_CLOSED);
     panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Sell", sidebar->sell, TEXT);
     panelAddBox(panel, sidebar->repair, TAB_CLOSED);
     panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Repair", sidebar->repair, TEXT);
     panelAddBox(panel, sidebar->primary, TAB_CLOSED);
     panelAddFittedText(panel, view->fonts, FONT_ROLE_TEXT, "Primary", sidebar->primary, TEXT);
+}
+
+/* Appends the formatted text to the text, as far as it fits. */
+static void append(char* text, size_t capacity, const char* addition) {
+    size_t used = strlen(text);
+    if (used + 1 < capacity) {
+        snprintf(text + used, capacity - used, "%s", addition);
+    }
+}
+
+/* Writes a type's cost, as "800 Ore", the resources joined by commas, or "free". */
+static void describeCost(const InterfaceView* view, const BuildDefinition* build, char* text,
+                         size_t capacity) {
+    bool any = false;
+    for (uint32_t resource = 0; resource < view->definitions->resourceCount; resource++) {
+        if (build->cost[resource] == 0) {
+            continue;
+        }
+        char part[64];
+        snprintf(part, sizeof part, "%s%u %s", any ? ", " : "", build->cost[resource],
+                 view->definitions->resources[resource].label);
+        append(text, capacity, part);
+        any = true;
+    }
+    if (!any) {
+        append(text, capacity, "free");
+    }
+}
+
+/* Writes the prerequisites that the player still lacks, as " Needs: Barracks.", or nothing. */
+static void describeMissing(const InterfaceView* view, uint8_t player, const BuildDefinition* build,
+                            char* text, size_t capacity) {
+    EntityTypeSet missing = build->prerequisites & ~view->snapshot->players[player].buildings;
+    bool any = false;
+    for (uint32_t type = 0; type < view->definitions->entityTypeCount; type++) {
+        if (!(missing & ((EntityTypeSet)1 << type))) {
+            continue;
+        }
+        append(text, capacity, any ? ", " : " Needs: ");
+        append(text, capacity, view->definitions->entityTypes[type].label);
+        any = true;
+    }
+    if (any) {
+        append(text, capacity, ".");
+    }
+}
+
+static void buttonTooltip(const InterfaceView* view, uint8_t player, uint16_t entityType,
+                          char* text, size_t capacity) {
+    const EntityDefinition* type = &view->definitions->entityTypes[entityType];
+    snprintf(text, capacity, "%s", type->label);
+    if (type->hotkey[0] != '\0') {
+        append(text, capacity, " (");
+        append(text, capacity, type->hotkey);
+        append(text, capacity, ")");
+    }
+    append(text, capacity, ": ");
+    describeCost(view, &type->build, text, capacity);
+    char time[32];
+    float seconds = (float)type->build.ticks / (float)view->definitions->ticksPerSecond;
+    snprintf(time, sizeof time, ", %.0f s.", seconds);
+    append(text, capacity, time);
+    describeMissing(view, player, &type->build, text, capacity);
+    if (type->description[0] != '\0') {
+        append(text, capacity, " ");
+        append(text, capacity, type->description);
+    }
+}
+
+bool sidebarTooltip(const Sidebar* sidebar, const InterfaceView* view, uint8_t player,
+                    SidebarHit hit, char* text, size_t capacity) {
+    (void)sidebar;
+    text[0] = '\0';
+    switch (hit.target) {
+    case SIDEBAR_BUTTON:
+        buttonTooltip(view, player, (uint16_t)hit.value, text, capacity);
+        return true;
+    case SIDEBAR_TAB:
+        snprintf(text, capacity, "%s. Tab opens the other tab.", TAB_NAMES[hit.value]);
+        return true;
+    case SIDEBAR_SELL: {
+        int percent = (int)((int64_t)view->definitions->rules.sellShare * 100 / FIXED_ONE);
+        snprintf(text, capacity, "Sell the selected buildings for %d%% of their cost.", percent);
+        return true;
+    }
+    case SIDEBAR_REPAIR:
+        snprintf(text, capacity, "Repair the selected buildings, or stop repairing them.");
+        return true;
+    case SIDEBAR_PRIMARY:
+        snprintf(text, capacity,
+                 "Make the selected factories primary: orders of their kind go to them first.");
+        return true;
+    default:
+        return false;
+    }
 }

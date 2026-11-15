@@ -247,3 +247,18 @@ four scroll directions, adding to the selection, the attack move, the
 formation, quick save and load, the game menu and skipping a cut-scene.
 The interface reads every key through them, from the bindings that the
 application resolves when a match or the front end starts.
+
+### C3. The sidebar scrolls, takes keys and explains itself
+
+All of it is the toolkit's sidebar (`strategy/interface`). When the
+buttons of a tab need more rows than the room between the tabs and the
+actions, the area scrolls by rows: the wheel over the buttons moves it, a
+thin bar along the sidebar's edge shows where it stands, and opening a
+tab starts from its first row. Tab, a bindable action, opens the other
+tab. An entity type may name a `hotkey` in its definition, which clicks
+its button wherever the button is, unless one of the interface's actions
+has that key; the loader refuses a name that is no key. Every button has a
+tooltip, with its label and hotkey, its cost and time, the buildings it
+still needs and the type's `description`, and so do the tabs and the
+actions. The interface times the tooltip with the engine's `Tooltip` and
+draws it last over the panel.

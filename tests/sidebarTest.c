@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     SKIPPED = 77,
@@ -289,6 +290,90 @@ static void checkMinimap(Match* match, Stage* stage) {
     snapshot->minimapAvailable[0] = true;
 }
 
+/* Lets the interface handle a frame of the given length with the input, the mouse at the point. */
+static void timedInput(Interface* interface, Stage* stage, ScreenPoint mouse, PlatformInput input,
+                       float seconds) {
+    input.mouseX = mouse.x;
+    input.mouseY = mouse.y;
+    input.mouseInWindow = true;
+    interfaceUpdate(interface, &input, &stage->camera, &stage->view, seconds);
+}
+
+/* Returns the middle of the sidebar's button of the type, which must be shown. */
+static ScreenPoint buttonCentre(const Interface* interface, uint16_t entityType) {
+    const Sidebar* sidebar = &interface->sidebar;
+    for (uint32_t number = 0; number < sidebar->buttonCount; number++) {
+        if (sidebar->buttonTypes[number] == entityType) {
+            PanelBox button = sidebar->buttons[number];
+            return (ScreenPoint){button.left + button.width / 2.0F,
+                                 button.top + button.height / 2.0F};
+        }
+    }
+    CHECK(false);
+    return (ScreenPoint){0.0F, 0.0F};
+}
+
+/*
+ * The sidebar's keys and tooltips: the plant's button shows its tooltip
+ * once the mouse has rested on it, its hotkey P clicks it, which starts
+ * placing the finished plant, Tab opens the units' tab, and in a window too
+ * low for every button the wheel scrolls them.
+ */
+static void checkSidebarKeys(Match* match, Stage* stage) {
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    stage->view.queue = &match->queue;
+    uint16_t plant = (uint16_t)definitionsFindEntityType(&match->definitions, "powerPlant");
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    ScreenPoint onPlant = buttonCentre(&interface, plant);
+    for (int frame = 0; frame < 6; frame++) {
+        timedInput(&interface, stage, onPlant, (PlatformInput){0}, 0.1F);
+    }
+    CHECK(tooltipShows(&interface.tooltip));
+    CHECK(strstr(interface.tooltip.text, "Power (P): 300 Ore, 10 s.") == interface.tooltip.text);
+    CHECK(strstr(interface.tooltip.text, "Powers the base") != NULL);
+    GraphicsImage image;
+    drawStage(stage, match, &interface, &image);
+    char path[512];
+    snprintf(path, sizeof path, "%s/sidebarTooltip.png", PHANTOM_TEST_OUTPUT);
+    CHECK(graphicsSaveImage(path, &image));
+    graphicsFreeImage(&image);
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(!tooltipShows(&interface.tooltip));
+
+    PlatformInput hotkey = {0};
+    hotkey.keysPressed[PLATFORM_KEY_P] = true;
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, hotkey, 0.1F);
+    CHECK(interface.placing && interface.placingType == plant);
+    PlatformInput escape = {0};
+    escape.keys[PLATFORM_KEY_ESCAPE] = true;
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, escape, 0.1F);
+    CHECK(!interface.placing);
+
+    PlatformInput tab = {0};
+    tab.keysPressed[PLATFORM_KEY_TAB] = true;
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, tab, 0.1F);
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(interface.sidebar.tab == SIDEBAR_TAB_UNITS);
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, tab, 0.1F);
+    CHECK(interface.sidebar.tab == SIDEBAR_TAB_BUILDINGS);
+
+    float height = stage->view.windowHeight;
+    stage->view.windowHeight = 480.0F;
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    const Sidebar* sidebar = &interface.sidebar;
+    CHECK(sidebar->rowCount > sidebar->visibleRows && sidebar->scrollRow == 0);
+    uint16_t first = sidebar->buttonTypes[0];
+    PlatformInput wheel = {.wheel = -1.0F};
+    ScreenPoint onButtons = {sidebar->buttonArea.left + 10.0F, sidebar->buttonArea.top + 10.0F};
+    timedInput(&interface, stage, onButtons, wheel, 0.1F);
+    timedInput(&interface, stage, onButtons, (PlatformInput){0}, 0.1F);
+    CHECK(sidebar->scrollRow == 1 && sidebar->buttonTypes[0] != first);
+    stage->view.windowHeight = height;
+    timedInput(&interface, stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(sidebar->scrollRow == 0);
+}
+
 static void checkView(Match* match, ViewProjection projection, const char* name,
                       const WorldSnapshot* snapshot) {
     Stage stage;
@@ -323,6 +408,7 @@ static void checkView(Match* match, ViewProjection projection, const char* name,
     CHECK(showsPreview(&image, &stage.camera, 19.0F, 15.0F, false));
     graphicsFreeImage(&image);
     checkMinimap(match, &stage);
+    checkSidebarKeys(match, &stage);
     closeStage(&stage);
 }
 

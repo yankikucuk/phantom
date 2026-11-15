@@ -410,7 +410,7 @@ static void clickButton(Interface* interface, const InterfaceView* view, uint16_
 static void clickSidebar(Interface* interface, const InterfaceView* view, SidebarHit hit,
                          bool right) {
     if (hit.target == SIDEBAR_TAB && !right) {
-        interface->sidebar.tab = (uint8_t)hit.value;
+        sidebarOpenTab(&interface->sidebar, (uint8_t)hit.value);
         return;
     }
     if (view->queue == NULL) {
@@ -556,9 +556,31 @@ static bool useMinimap(Interface* interface, const PlatformInput* input, Camera*
     return true;
 }
 
+/*
+ * Lets the wheel scroll the sidebar's buttons while the mouse lies over
+ * them, and marks the tooltip of the part under the mouse.
+ */
+static void hoverSidebar(Interface* interface, const PlatformInput* input,
+                         const InterfaceView* view, SidebarHit hit) {
+    PanelBox area = interface->sidebar.buttonArea;
+    bool overButtons = input->mouseX >= area.left && input->mouseX < area.left + area.width &&
+                       input->mouseY >= area.top && input->mouseY < area.top + area.height;
+    if (overButtons && input->wheel != 0.0F) {
+        sidebarScroll(&interface->sidebar, input->wheel > 0.0F ? -1 : 1);
+    }
+    char text[TOOLTIP_TEXT_CAPACITY];
+    if (input->mouseInWindow &&
+        sidebarTooltip(&interface->sidebar, view, interface->localPlayer, hit, text, sizeof text)) {
+        /* The key tells the part and its value apart, so moving between buttons starts anew. */
+        uint32_t key = ((uint32_t)hit.target << 16) | (hit.value & 0xFFFFU);
+        tooltipHover(&interface->tooltip, key, text);
+    }
+}
+
 static void handleMouse(Interface* interface, const PlatformInput* input, Camera* camera,
                         const InterfaceView* view) {
     SidebarHit hit = sidebarHitTest(&interface->sidebar, input->mouseX, input->mouseY);
+    hoverSidebar(interface, input, view, hit);
     if (!interface->placing && useMinimap(interface, input, camera, view, hit)) {
         return;
     }
@@ -632,6 +654,35 @@ static void describePanel(Interface* interface, const InterfaceView* view) {
     }
     describeNotice(interface, view, mapWidth);
     sidebarDescribe(&interface->sidebar, view, interface->localPlayer, &interface->panel);
+    tooltipDescribe(&interface->tooltip, &interface->panel, view->fonts, interface->mouseX,
+                    interface->mouseY, view->windowWidth, view->windowHeight);
+}
+
+/*
+ * Opens the sidebar's other tab on its key, and clicks the button of a
+ * type whose hotkey was pressed, wherever its button is, unless one of the
+ * interface's actions has that key.
+ */
+static void useSidebarKeys(Interface* interface, const PlatformInput* input,
+                           const InterfaceView* view) {
+    if (actionPressed(input, view, INTERFACE_ACTION_NEXT_TAB)) {
+        sidebarOpenTab(&interface->sidebar,
+                       (uint8_t)((interface->sidebar.tab + 1) % SIDEBAR_TAB_COUNT));
+    }
+    if (view->queue == NULL || interface->placing) {
+        return;
+    }
+    for (uint32_t type = 0; type < view->definitions->entityTypeCount; type++) {
+        const EntityDefinition* definition = &view->definitions->entityTypes[type];
+        int32_t key = definition->hotkey[0] != '\0' ? platformKeyNamed(definition->hotkey) : -1;
+        if (key < 0 || !input->keysPressed[key] ||
+            interfaceKeyIsBound(view->keys, (PlatformKey)key) || !definition->buildable ||
+            definition->build.producers == 0) {
+            continue;
+        }
+        addCue(interface, INTERFACE_CUE_CLICK, 0);
+        clickButton(interface, view, (uint16_t)type, false);
+    }
 }
 
 /* Shows the cut-scene alone and notes a request to skip it. */
@@ -657,7 +708,12 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
     scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
     armAttackMove(interface, input, view);
+    tooltipBegin(&interface->tooltip, seconds);
+    interface->mouseX = input->mouseX;
+    interface->mouseY = input->mouseY;
     handleMouse(interface, input, camera, view);
+    useSidebarKeys(interface, input, view);
+    tooltipEnd(&interface->tooltip);
     interface->markerAge += seconds;
     if (interface->markerAge >= MARKER_SECONDS) {
         interface->markerVisible = false;
