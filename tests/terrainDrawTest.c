@@ -13,7 +13,8 @@
  * toward the top of its image makes it darker.
  *
  * The timing runs on the test game's highland set on a generated map of 1024 by 1024
- * cells, the largest a map may be, with rolling hills and the three
+ * cells, twice the edge of the largest map a game may load, as a margin for
+ * the ground renderer, with rolling hills and the three
  * materials: it draws a view of 1920 by 1080 pixels many times and the
  * whole map, culling nothing, a few times, and prints the average time of
  * a frame of each, as the graphics card finished them.

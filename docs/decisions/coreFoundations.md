@@ -95,7 +95,12 @@ checked too. This is stricter than necessary, but it keeps the script
 short and makes it impossible to hide floating point behind a comment
 marker. A second test, `floatCheckDetectsFloats`, runs the same script
 on a sample file that contains floating point and passes only if the
-script fails, which proves that the check works.
+script fails, which proves that the check works. (Since the engine's
+layers were split, the check covers `src/strategy/simulation`. The tenth
+milestone also made it refuse the headers and types of floating point and
+the compiler's floating-point functions, which can hide floating point
+behind whole numbers, as in `(int)sqrt(v)`; a third test,
+`floatCheckDetectsMathFunctions`, proves that part.)
 
 The check is a CMake script rather than a shell script, so that it runs
 wherever CMake runs, including on Windows.

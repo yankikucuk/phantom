@@ -100,8 +100,9 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(phantomSound PUBLIC m)
 endif()
 
-# The packaging of sounds turns a game's FLAC and WAV masters into the Opus
-# files of a released game, as audio.md decides.
+# The packaging of a released game: sounds, whose FLAC and WAV masters
+# become Opus files as audio.md decides, and the pages of sprite sheets,
+# which become BC7 blocks as ninthMilestone.md (D4) decides.
 add_library(phantomPack STATIC
     pack/soundPacking.c
     pack/texturePacking.c)
