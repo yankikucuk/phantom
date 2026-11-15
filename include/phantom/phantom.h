@@ -9,4 +9,5 @@
 #include "phantom/export.h"
 #include "phantom/fixed.h"
 #include "phantom/game.h"
+#include "phantom/mission.h"
 #include "phantom/version.h"

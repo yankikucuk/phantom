@@ -4,30 +4,27 @@
 # with PHANTOM_API are exported, so the engine's internal names never meet
 # a game's own names.
 
-set(phantomPublicHeaders "${PROJECT_SOURCE_DIR}/include")
-set(phantomGeneratedHeaders "${PROJECT_BINARY_DIR}/include")
-configure_file("${phantomPublicHeaders}/phantom/version.h.in"
-    "${phantomGeneratedHeaders}/phantom/version.h" @ONLY)
-
-# The public headers alone, for code that may use nothing else, such as
-# the layers below when they share a public type.
-add_library(phantomPublicHeaders INTERFACE)
-target_include_directories(phantomPublicHeaders INTERFACE
-    "${phantomPublicHeaders}" "${phantomGeneratedHeaders}")
-
-add_library(phantomLibrary SHARED
+# The implementation is compiled once, so the internal tests can link the
+# same objects as the shared library together with the layers below.
+add_library(phantomApi OBJECT
     fixed.c
     game.c
+    mission.c
     version.c)
+set_target_properties(phantomApi PROPERTIES C_VISIBILITY_PRESET hidden)
+target_compile_definitions(phantomApi PUBLIC PHANTOM_BUILDING)
+target_link_libraries(phantomApi PUBLIC phantomPublicHeaders phantomApplication
+    PRIVATE phantomWarnings)
+
+add_library(phantomLibrary SHARED $<TARGET_OBJECTS:phantomApi>)
 set_target_properties(phantomLibrary PROPERTIES
     OUTPUT_NAME phantom
     C_VISIBILITY_PRESET hidden
     VERSION "${PROJECT_VERSION}"
     SOVERSION "${PROJECT_VERSION_MAJOR}")
-target_compile_definitions(phantomLibrary PRIVATE PHANTOM_BUILDING)
 target_link_libraries(phantomLibrary
     PUBLIC phantomPublicHeaders
-    PRIVATE phantomCore phantomApplication phantomWarnings)
+    PRIVATE phantomApplication phantomWarnings)
 
 # The static libraries inside were compiled with default visibility, so the
 # linker is told to export only the public names as well. On Windows only

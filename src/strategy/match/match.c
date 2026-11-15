@@ -48,17 +48,42 @@ static char* readText(const char* path) {
 }
 
 /*
- * Reads the map's mission script and creates its runtime, which the caller
- * starts or restores. The script's hash goes into replays and saved games,
- * so neither is ever continued with another script.
+ * Creates the runtime of a mission that the game wrote in C. Its hash
+ * stands for code that cannot be read, so it is made of the game's name
+ * and version and the mission's name; a replay or a saved game therefore
+ * continues only with the same build of the game.
  */
-static bool createMission(Match* match, const char* gameFolder, const char* mapName,
-                          uint64_t seed) {
+static bool createNativeMission(Match* match, const GameCode* code, uint64_t seed) {
+    const char* name = match->map.mission;
+    const PhantomMissionDefinition* definition = gameCodeMission(code, name);
+    if (definition == NULL) {
+        snprintf(match->error, sizeof match->error,
+                 "the map names the mission %s, which the game does not have", name);
+        return false;
+    }
+    StateHash hash = stateHashBegin();
+    stateHashBytes(&hash, code->name, strlen(code->name) + 1);
+    stateHashBytes(&hash, code->version, strlen(code->version) + 1);
+    stateHashBytes(&hash, name, strlen(name) + 1);
+    match->missionHash = hash.value;
+    match->mission =
+        missionCreateNative(&match->world, definition, seed, match->error, sizeof match->error);
+    return match->mission != NULL;
+}
+
+/*
+ * Reads the map's mission script and creates its runtime. The script's
+ * hash goes into replays and saved games, so neither is ever continued
+ * with another script.
+ */
+static bool createScriptedMission(Match* match, const char* gameFolder, const char* mapName,
+                                  uint64_t seed) {
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/maps/%s/mission.lua", gameFolder, mapName);
     char* source = mapReadFile(gameFolder, mapName, "mission.lua");
     if (source == NULL) {
-        snprintf(match->error, sizeof match->error, "the map %s has no mission.lua", mapName);
+        snprintf(match->error, sizeof match->error,
+                 "the map %s names no mission and has no mission.lua", mapName);
         return false;
     }
     StateHash hash = stateHashBegin();
@@ -69,7 +94,20 @@ static bool createMission(Match* match, const char* gameFolder, const char* mapN
     match->mission =
         missionCreate(&match->world, chunkName, source, seed, match->error, sizeof match->error);
     free(source);
-    if (match->mission == NULL) {
+    return match->mission != NULL;
+}
+
+/*
+ * Creates the runtime of the map's mission, which the caller starts or
+ * restores: the game's mission in C that map.lua names, or else the
+ * script mission.lua in the map's folder.
+ */
+static bool createMission(Match* match, const MatchSettings* settings, const char* mapName,
+                          uint64_t seed) {
+    bool created = match->map.mission[0] != '\0'
+                       ? createNativeMission(match, settings->code, seed)
+                       : createScriptedMission(match, settings->gameFolder, mapName, seed);
+    if (!created) {
         return false;
     }
     MissionPlace places[MAP_MAX_AREAS];
@@ -575,7 +613,7 @@ bool matchStart(Match* match, const MatchSettings* settings) {
     match->hashInterval =
         match->replaying ? match->reader.header.hashInterval : match->definitions.ticksPerSecond;
     if (!createWorld(match, plan.seed, plan.fogOfWar) ||
-        (plan.isMission && !createMission(match, settings->gameFolder, plan.mapName, plan.seed)) ||
+        (plan.isMission && !createMission(match, settings, plan.mapName, plan.seed)) ||
         (match->replaying && !replayFits(match)) ||
         (match->loaded && !restoreSavedGame(match, settings->gameFolder))) {
         return abandon(match);

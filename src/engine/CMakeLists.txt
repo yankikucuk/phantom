@@ -15,7 +15,7 @@ add_library(phantomCore STATIC
     core/random.c
     core/stateHash.c)
 target_include_directories(phantomCore PUBLIC "${phantomSourceRoot}")
-target_link_libraries(phantomCore PRIVATE phantomWarnings)
+target_link_libraries(phantomCore PUBLIC phantomPublicHeaders PRIVATE phantomWarnings)
 
 # The script host is the only part of the engine that uses the Lua
 # interface. Everything else runs scripts and reads their tables through

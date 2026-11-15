@@ -1,5 +1,7 @@
 #pragma once
 
+#include "strategy/match/gameCode.h"
+
 #include <stdint.h>
 
 /*
@@ -20,6 +22,8 @@ typedef struct ApplicationGame {
     const char* dataFolder;
     /* The map that a run plays when it names none. */
     const char* defaultMap;
+    /* The game's code, which every match of the run gets. */
+    GameCode code;
 } ApplicationGame;
 
 /*

@@ -1,3 +1,4 @@
+#include "strategy/mission/missionActions.h"
 #include "strategy/mission/missionInternal.h"
 
 #include "engine/script/scriptState.h"
@@ -93,7 +94,7 @@ static int runHandler(lua_State* state) {
     return 0;
 }
 
-static void recordError(Mission* mission, const char* message) {
+void missionRecordError(Mission* mission, const char* message) {
     mission->errorCount++;
     snprintf(mission->lastError, sizeof mission->lastError, "%s", message);
     if (mission->errorCount <= PRINTED_ERRORS) {
@@ -102,12 +103,62 @@ static void recordError(Mission* mission, const char* message) {
     }
 }
 
+/* Calls the handler of a mission in C, if the game gave one. */
+static void dispatchNative(Mission* mission, const HandlerCall* call) {
+    const PhantomMissionDefinition* definition = mission->native;
+    PhantomMission* handle = (PhantomMission*)mission;
+    void* state = mission->nativeState;
+    MissionUnit unit = {0};
+    if (call->event != NULL) {
+        unit = missionDescribeEvent(mission, call->event);
+    } else if (call->kind == HANDLER_ENTERED) {
+        unit = missionDescribe(mission, call->index);
+    }
+    PhantomUnit described = missionPublicUnit(mission, &unit);
+    switch (call->kind) {
+    case HANDLER_START:
+        if (definition->onStart != NULL) {
+            definition->onStart(handle, state);
+        }
+        break;
+    case HANDLER_TIMER:
+        if (definition->onTimer != NULL) {
+            definition->onTimer(handle, state, call->name);
+        }
+        break;
+    case HANDLER_INTERVAL:
+        if (definition->onInterval != NULL) {
+            definition->onInterval(handle, state, call->name);
+        }
+        break;
+    case HANDLER_DESTROYED:
+        if (definition->onUnitDestroyed != NULL) {
+            definition->onUnitDestroyed(handle, state, &described);
+        }
+        break;
+    case HANDLER_FINISHED:
+        if (definition->onBuildingFinished != NULL) {
+            definition->onBuildingFinished(handle, state, &described);
+        }
+        break;
+    case HANDLER_ENTERED:
+        if (definition->onUnitEntersArea != NULL) {
+            definition->onUnitEntersArea(handle, state, call->name, &described);
+        }
+        break;
+    }
+}
+
 static void dispatch(Mission* mission, HandlerCall call) {
+    if (mission->native != NULL) {
+        dispatchNative(mission, &call);
+        return;
+    }
     lua_State* state = scriptLuaState(mission->script);
     lua_pushcfunction(state, runHandler);
     lua_pushlightuserdata(state, &call);
     if (!scriptCallProtected(mission->script, 1, 0)) {
-        recordError(mission, scriptError(mission->script));
+        missionRecordError(mission, scriptError(mission->script));
     }
 }
 
@@ -135,6 +186,23 @@ Mission* missionCreate(World* world, const char* chunkName, const char* source, 
     return mission;
 }
 
+Mission* missionCreateNative(World* world, const PhantomMissionDefinition* definition,
+                             uint64_t seed, char* error, size_t errorCapacity) {
+    Mission* mission = calloc(1, sizeof *mission);
+    uint8_t* state = calloc(definition->stateSize > 0 ? definition->stateSize : 1, 1);
+    if (mission == NULL || state == NULL) {
+        snprintf(error, errorCapacity, "there is not enough memory for the mission");
+        free(mission);
+        free(state);
+        return NULL;
+    }
+    mission->world = world;
+    mission->native = definition;
+    mission->nativeState = state;
+    randomSeed(&mission->random, seed, MISSION_RANDOM_STREAM);
+    return mission;
+}
+
 void missionSetPlaces(Mission* mission, const MissionPlace* places, uint32_t count) {
     mission->placeCount = count < MISSION_MAX_PLACES ? count : MISSION_MAX_PLACES;
     memcpy(mission->places, places, sizeof(MissionPlace) * mission->placeCount);
@@ -143,12 +211,20 @@ void missionSetPlaces(Mission* mission, const MissionPlace* places, uint32_t cou
 void missionDestroy(Mission* mission) {
     if (mission != NULL) {
         scriptDestroy(mission->script);
+        free(mission->nativeState);
         free(mission);
     }
 }
 
+/* Gives a script a fresh budget of instructions; a mission in C has none. */
+static void refillBudget(Mission* mission) {
+    if (mission->script != NULL) {
+        scriptRefillBudget(mission->script);
+    }
+}
+
 void missionStart(Mission* mission) {
-    scriptRefillBudget(mission->script);
+    refillBudget(mission);
     dispatch(mission, (HandlerCall){.mission = mission, .kind = HANDLER_START});
 }
 
@@ -247,7 +323,7 @@ void missionTick(Mission* mission) {
     if (mission->status.over) {
         return;
     }
-    scriptRefillBudget(mission->script);
+    refillBudget(mission);
     handleWorldEvents(mission);
     watchAreas(mission);
     runTimers(mission);

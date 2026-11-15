@@ -18,6 +18,8 @@
 
 typedef struct HeadlessMultiplayerSettings {
     const char* gameFolder;
+    /* The game's code, which the match gets. */
+    const GameCode* code;
     const char* mapName;
     /* The game is hosted on this port when it is not zero, and joined at the address otherwise. */
     uint16_t hostPort;

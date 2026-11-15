@@ -23,10 +23,11 @@ players, the starting positions and the rules of the map. It also
 records the tick rate if the map uses a different rate from the game's
 default. A second file, `terrain.bin`, holds the layers of the terrain
 in a compressed binary form, because large maps would be far too big as
-text. Its contents are described in the terrain decision. Missions that
-belong to a campaign also carry a script called `mission.lua`, which
-contains the triggers, the objectives and the cut-scenes. Skirmish maps
-have no such script. Finally, the folders `briefing` and `assets` hold
+text. Its contents are described in the terrain decision. The map of a
+mission names it in `map.lua` with `mission = "name"`, and the game's C
+code gives the mission of that name (`engineSdk.md`); a mod may instead
+bring a script called `mission.lua`, which contains the triggers, the
+objectives and the cut-scenes. Skirmish maps have neither. Finally, the folders `briefing` and `assets` hold
 the briefing and any pictures or sounds that belong only to this map.
 
 ## Campaigns
@@ -46,10 +47,12 @@ The second section holds the simulation, which means every entity
 together with its components. The handle design allows this data to be
 written directly.
 
-The third section holds the state of the mission script. Lua's internal
-state cannot be written to a file, so a mission script has to keep its
-state in a table that the engine provides, and the engine saves that
-table.
+The third section holds the state of the mission. Lua's internal state
+cannot be written to a file, so a mission script has to keep its state in
+a table that the engine provides, and the engine saves that table. A
+mission written in C keeps its state in a block of bytes that the engine
+owns and saves as it is; from its third version the section says which
+of the two follows.
 
 The fourth section holds the state of the interface, such as the camera
 position, the selection and the control groups.

@@ -171,6 +171,10 @@ char* mapPackageDescribe(const GameMap* map, const GameDefinitions* definitions)
                         "-- Its cells lie in terrain.bin beside this file.\n"
                         "map = {\n    title = ");
     appendString(&writer, map->title);
+    if (map->mission[0] != '\0') {
+        appendText(&writer, ",\n    mission = ");
+        appendString(&writer, map->mission);
+    }
     appendText(&writer, ",\n    width = %u,\n    height = %u,\n    terrainSet = ", map->width,
                map->height);
     appendString(&writer, map->terrainSet);

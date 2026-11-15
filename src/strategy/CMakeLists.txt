@@ -32,6 +32,7 @@ target_link_libraries(phantomSimulation PUBLIC phantomCore phantomTerrain PRIVAT
 # gives it the mission interface.
 add_library(phantomMission STATIC
     mission/mission.c
+    mission/missionActions.c
     mission/missionApi.c
     mission/missionState.c)
 target_link_libraries(phantomMission PUBLIC phantomScript phantomSimulation
@@ -65,6 +66,7 @@ target_link_libraries(phantomReplay PUBLIC phantomSimulation PRIVATE phantomWarn
 # A match ties the definitions, the map, the world, the mission and the
 # replays together.
 add_library(phantomMatch STATIC
+    match/gameCode.c
     match/match.c)
 target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission phantomOpponent
     phantomSave

@@ -441,6 +441,7 @@ bool mapReadDescription(Loader* loader, const GameDefinitions* definitions, Game
     int64_t width = 0;
     int64_t height = 0;
     bool valid = loaderText(loader, "map", "title", map->title, sizeof map->title) &&
+                 loaderOptionalText(loader, "map", "mission", map->mission, sizeof map->mission) &&
                  loaderInteger(loader, "map", "width", 1, MAP_MAX_EDGE, &width) &&
                  loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height) &&
                  loaderText(loader, "map", "terrainSet", map->terrainSet, sizeof map->terrainSet) &&

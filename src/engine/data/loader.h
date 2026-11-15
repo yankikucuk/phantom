@@ -49,6 +49,10 @@ bool loaderOpenGlobal(Loader* loader, const char* name);
 /* Reads a string that must exist. */
 bool loaderText(Loader* loader, const char* place, const char* key, char* buffer, size_t capacity);
 
+/* Reads a string under the key, which leaves the buffer empty when the key is absent. */
+bool loaderOptionalText(Loader* loader, const char* place, const char* key, char* buffer,
+                        size_t capacity);
+
 /* Reads a whole number that must exist and lie between the two limits. */
 bool loaderInteger(Loader* loader, const char* place, const char* key, int64_t minimum,
                    int64_t maximum, int64_t* value);

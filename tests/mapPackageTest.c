@@ -133,13 +133,17 @@ static void testRoundTrip(const GameDefinitions* definitions) {
     GameMap original;
     char error[512];
     CHECK(mapLoad(PHANTOM_GAME_FOLDER, "crossing", definitions, &original, error, sizeof error));
+    CHECK(original.mission[0] == '\0');
     decorate(&original);
+    /* The name of a mission in C travels with the map. */
+    snprintf(original.mission, sizeof original.mission, "%s", "outpost");
     CHECK(mapPackageWrite(PACKAGE, &original, definitions, "mission.state.x = 1\n", error,
                           sizeof error));
     GameMap loaded;
     loadPackage(PACKAGE, definitions, &loaded);
     checkSameMap(&original, &loaded);
     checkSameLooks(&original, &loaded);
+    CHECK(strcmp(loaded.mission, "outpost") == 0);
     CHECK(loaded.weights != NULL && loaded.weightLayers == 1);
     CHECK(memcmp(loaded.weights, original.weights, (size_t)48 * 4 * 32 * 4 * 4) == 0);
     char* mission = mapPackageReadFile(PACKAGE, "mission.lua");

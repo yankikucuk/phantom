@@ -2,6 +2,7 @@
 
 #include "engine/save/saveFile.h"
 #include "strategy/data/mapLoader.h"
+#include "strategy/match/gameCode.h"
 #include "strategy/mission/mission.h"
 #include "strategy/opponent/opponent.h"
 #include "strategy/replay/replay.h"
@@ -40,12 +41,15 @@ typedef struct MatchOpponent {
 /* The settings say how a match starts, and the paths may be NULL. */
 typedef struct MatchSettings {
     const char* gameFolder;
+    /* The game's code, such as its missions in C, or NULL for a game of data alone. */
+    const GameCode* code;
     /* This names the map to play, but a replay names its own map, which wins. */
     const char* mapName;
     /*
      * This names a mission to play instead of a map. A mission is a map
-     * whose folder also holds the script mission.lua, as fileFormats.md
-     * describes, so the name is the map's name.
+     * whose map.lua names a mission of the game's code, or whose folder
+     * holds the script mission.lua, as fileFormats.md describes, so the
+     * name is the map's name.
      */
     const char* missionName;
     /* This is the seed of the simulation, and a replay brings its own seed as well. */

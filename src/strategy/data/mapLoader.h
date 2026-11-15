@@ -25,6 +25,8 @@ enum {
     MAP_MAX_PLAYERS = 8,
     MAP_MAX_START_UNITS = 512,
     MAP_NAME_CAPACITY = 64,
+    /* The name of a map's mission has at most 31 bytes, like the names in missions. */
+    MAP_MISSION_CAPACITY = 32,
     /* A map holds resources in at most this many cells, and a cell at most this many units. */
     MAP_MAX_RESOURCE_CELLS = 16384,
     MAP_MAX_CELL_RESOURCES = 65535,
@@ -95,6 +97,12 @@ typedef struct MapUnit {
  */
 typedef struct GameMap {
     char title[MAP_NAME_CAPACITY];
+    /*
+     * The name of the mission written in C that plays on the map, which the
+     * game gives the engine, or empty. A map without one may still hold a
+     * mission script, mission.lua, which a mod brings.
+     */
+    char mission[MAP_MISSION_CAPACITY];
     uint32_t width;
     uint32_t height;
     uint8_t* terrain;

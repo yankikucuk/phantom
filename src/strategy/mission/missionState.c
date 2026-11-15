@@ -25,16 +25,22 @@
  *   timers    count (u32) and each timer's name, due tick (u32), period (u32)
  *   areas     count (u32) and each area's name, x, y, width and height (i32
  *             each) and its bits of the slots inside
- *   state     one value, as stateValue.c writes it
+ *   kind      from the third version on, how the state follows (u8): 0 for
+ *             the table of a Lua script, 1 for the block of a mission in C
+ *   state     the table as one value, as stateValue.c writes it, or the
+ *             block's size (u32) and its bytes
  */
 
 enum {
     /*
-     * The second version added the mission's music. A section of the first
-     * version is still read, with the game's first piece as its music, which
-     * is how saved games are upgraded.
+     * The second version added the mission's music, and the third the kind
+     * of the state, for missions written in C. A section of an older
+     * version is still read, with the game's first piece as its music and
+     * the state of a Lua script, which is how saved games are upgraded.
      */
-    SECTION_VERSION = 2,
+    SECTION_VERSION = 3,
+    STATE_OF_SCRIPT = 0,
+    STATE_OF_BLOCK = 1,
 };
 
 static const char MAGIC[4] = {'P', 'H', 'M', 'S'};
@@ -117,7 +123,8 @@ static void writeRuntime(ByteWriter* writer, const Mission* mission) {
     }
 }
 
-static void readRuntime(ByteReader* reader, Mission* mission) {
+/* Reads the runtime's own data and returns the section's version. */
+static uint32_t readRuntime(ByteReader* reader, Mission* mission) {
     const uint8_t* magic = byteRead(reader, sizeof MAGIC);
     reader->broken |= magic == NULL || memcmp(magic, MAGIC, sizeof MAGIC) != 0;
     uint32_t version = (uint32_t)byteReadNumber(reader, 4);
@@ -147,6 +154,7 @@ static void readRuntime(ByteReader* reader, Mission* mission) {
             memcpy(area->inside, inside, sizeof area->inside);
         }
     }
+    return version;
 }
 
 /* The mission and the buffer or the bytes that a protected save or restore works on. */
@@ -171,10 +179,29 @@ static int saveState(lua_State* state) {
     return 0;
 }
 
+/* Writes the block of a mission in C after the runtime's data, as it is. */
+static bool saveBlock(Mission* mission, ByteWriter* writer, MissionBytes* saved, char* error,
+                      size_t errorCapacity) {
+    byteWriteNumber(writer, STATE_OF_BLOCK, 1);
+    byteWriteNumber(writer, mission->native->stateSize, 4);
+    byteWrite(writer, mission->nativeState, mission->native->stateSize);
+    if (writer->failed) {
+        snprintf(error, errorCapacity, "there is not enough memory to save the mission");
+        byteWriterRelease(writer);
+        return false;
+    }
+    *saved = (MissionBytes){writer->bytes, writer->size};
+    return true;
+}
+
 bool missionSave(Mission* mission, MissionBytes* saved, char* error, size_t errorCapacity) {
     *saved = (MissionBytes){0};
     ByteWriter writer = {0};
     writeRuntime(&writer, mission);
+    if (mission->native != NULL) {
+        return saveBlock(mission, &writer, saved, error, errorCapacity);
+    }
+    byteWriteNumber(&writer, STATE_OF_SCRIPT, 1);
     StateWork work = {mission, &writer, NULL};
     lua_State* state = scriptLuaState(mission->script);
     lua_pushcfunction(state, saveState);
@@ -206,13 +233,39 @@ static int restoreState(lua_State* state) {
     return 0;
 }
 
+/* Reads the block of a mission in C, which must have the size the game states. */
+static bool restoreBlock(Mission* mission, ByteReader* reader, char* error, size_t errorCapacity) {
+    uint64_t blockSize = byteReadNumber(reader, 4);
+    const uint8_t* block = blockSize == mission->native->stateSize && blockSize > 0
+                               ? byteRead(reader, (size_t)blockSize)
+                               : NULL;
+    if (reader->broken || blockSize != mission->native->stateSize ||
+        (blockSize > 0 && block == NULL) || byteReaderRemaining(reader) != 0) {
+        snprintf(error, errorCapacity, "the saved state of the mission does not fit this mission");
+        return false;
+    }
+    if (blockSize > 0) {
+        memcpy(mission->nativeState, block, (size_t)blockSize);
+    }
+    return true;
+}
+
 bool missionRestore(Mission* mission, const uint8_t* bytes, size_t size, char* error,
                     size_t errorCapacity) {
     ByteReader reader = byteReaderOf(bytes, size);
-    readRuntime(&reader, mission);
+    uint32_t version = readRuntime(&reader, mission);
+    uint32_t kind = version >= 3 ? (uint32_t)byteReadNumber(&reader, 1) : STATE_OF_SCRIPT;
     if (reader.broken) {
         snprintf(error, errorCapacity, "the saved mission section is malformed");
         return false;
+    }
+    if ((kind == STATE_OF_BLOCK) != (mission->native != NULL)) {
+        snprintf(error, errorCapacity,
+                 "the saved mission was written in another way than this one");
+        return false;
+    }
+    if (mission->native != NULL) {
+        return restoreBlock(mission, &reader, error, errorCapacity);
     }
     StateWork work = {mission, NULL, &reader};
     lua_State* state = scriptLuaState(mission->script);

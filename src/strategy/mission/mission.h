@@ -1,5 +1,6 @@
 #pragma once
 
+#include "phantom/mission.h"
 #include "strategy/mission/missionStatus.h"
 #include "strategy/simulation/world.h"
 
@@ -21,6 +22,10 @@
  * and its actions change the world at once. A replay therefore needs only
  * the same script to reproduce the game, and the commands of the players
  * stay the only input that it records.
+ *
+ * A game may instead write a mission in C, through include/phantom/mission.h;
+ * the runtime then calls its handlers at the same points and keeps the
+ * game's block of state in place of the table.
  *
  * The script keeps its state in the table mission.state. That table and
  * the runtime's own data, such as its timers and areas, can be written
@@ -47,6 +52,15 @@ typedef struct MissionBytes {
  */
 Mission* missionCreate(World* world, const char* chunkName, const char* source, uint64_t seed,
                        char* error, size_t errorCapacity);
+
+/*
+ * Creates the runtime of a mission that a game wrote in C, with its state
+ * filled with zeros. Like missionCreate, it does not start the mission.
+ * The definition must live as long as the runtime. It returns NULL and
+ * writes the reason into the error buffer when memory runs out.
+ */
+Mission* missionCreateNative(World* world, const PhantomMissionDefinition* definition,
+                             uint64_t seed, char* error, size_t errorCapacity);
 
 /* A named rectangle of cells of the mission's map, which the script finds by its name. */
 typedef struct MissionPlace {

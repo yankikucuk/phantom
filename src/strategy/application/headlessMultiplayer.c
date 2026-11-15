@@ -189,6 +189,7 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
         MatchSettings matchSettings;
         bool prepared = multiplayerMatchSettings(&session.client, settings->gameFolder, statePath,
                                                  &matchSettings);
+        matchSettings.code = settings->code;
         match = prepared ? malloc(sizeof *match) : NULL;
         if (match != NULL && !matchStart(match, &matchSettings)) {
             fprintf(stderr, "phantom: %s\n", match->error);

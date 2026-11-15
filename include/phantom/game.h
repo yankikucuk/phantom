@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phantom/export.h"
+#include "phantom/mission.h"
 #include "phantom/version.h"
 
 /*
@@ -39,12 +40,19 @@ typedef struct PhantomGame {
     const char* dataFolder;
     /* The map that a run plays when the command line names none. */
     const char* defaultMap;
+    /*
+     * The game's missions, which maps name in map.lua. The array must live
+     * as long as phantomRun runs; it may be NULL when the count is zero.
+     */
+    const PhantomMissionDefinition* missions;
+    int missionCount;
 } PhantomGame;
 
 /*
  * Runs the game with the program's command line and returns the exit
  * status for main: zero when everything succeeded. It writes the reason
  * of a failure to the standard error, such as a description that misses
- * a name or was written for another major version.
+ * a name, was written for another major version, or gives two missions
+ * the same name.
  */
 PHANTOM_API int phantomRun(const PhantomGame* game, int argumentCount, char** arguments);

@@ -495,30 +495,40 @@ static void testSoundsAndMusic(void) {
 }
 
 /*
- * A section of the first version, written before missions had music, is
- * read as a mission that plays the game's first piece. The section of a
- * mission without title, objectives or messages holds its music's name, as
- * two bytes of length, right after the 43 bytes of the header, the random
- * numbers and the rest of the status; the first version lacks those two.
+ * Sections of older versions are still read. The section of a mission
+ * without title, objectives, messages, timers or areas holds its music's
+ * name, as two bytes of length, right after the 43 bytes of the header,
+ * the random numbers and the rest of the status; then come the counts of
+ * the timers and the areas, four bytes each, and the kind of the state,
+ * one byte. The second version lacks the kind, which the third added for
+ * missions in C, and the first also lacks the music, so it is read as a
+ * mission that plays the game's first piece.
  */
-static void testFirstVersionIsUpgraded(void) {
+static void testOlderVersionsAreUpgraded(void) {
     Stage* stage = openStage("mission.state.kept = 7");
     MissionBytes saved;
     char error[256];
     CHECK(missionSave(stage->mission, &saved, error, sizeof error));
-    enum { MUSIC_OFFSET = 43 };
-    CHECK(saved.bytes[4] == 2 && saved.bytes[MUSIC_OFFSET] == 0 &&
-          saved.bytes[MUSIC_OFFSET + 1] == 0);
-    memmove(saved.bytes + MUSIC_OFFSET, saved.bytes + MUSIC_OFFSET + 2,
-            saved.size - MUSIC_OFFSET - 2);
-    saved.bytes[4] = 1;
+    enum { MUSIC_OFFSET = 43, KIND_OFFSET = MUSIC_OFFSET + 2 + 4 + 4 };
+    CHECK(saved.bytes[4] == 3 && saved.bytes[MUSIC_OFFSET] == 0 &&
+          saved.bytes[MUSIC_OFFSET + 1] == 0 && saved.bytes[KIND_OFFSET] == 0);
     Mission* restored =
         missionCreate(&stage->world, "=test", "mission.state.kept = 0", 1, error, sizeof error);
     CHECK(restored != NULL);
-    CHECK(missionRestore(restored, saved.bytes, saved.size - 2, error, sizeof error));
+
+    memmove(saved.bytes + KIND_OFFSET, saved.bytes + KIND_OFFSET + 1, saved.size - KIND_OFFSET - 1);
+    size_t secondSize = saved.size - 1;
+    saved.bytes[4] = 2;
+    CHECK(missionRestore(restored, saved.bytes, secondSize, error, sizeof error));
+
+    memmove(saved.bytes + MUSIC_OFFSET, saved.bytes + MUSIC_OFFSET + 2,
+            secondSize - MUSIC_OFFSET - 2);
+    size_t firstSize = secondSize - 2;
+    saved.bytes[4] = 1;
+    CHECK(missionRestore(restored, saved.bytes, firstSize, error, sizeof error));
     CHECK(missionStatus(restored)->music[0] == '\0');
-    saved.bytes[4] = 3;
-    CHECK(!missionRestore(restored, saved.bytes, saved.size - 2, error, sizeof error));
+    saved.bytes[4] = 4;
+    CHECK(!missionRestore(restored, saved.bytes, firstSize, error, sizeof error));
     missionDestroy(restored);
     missionFreeBytes(&saved);
     closeStage(stage);
@@ -556,7 +566,7 @@ int main(void) {
     testStateRoundTrip();
     testStateRefusesFunctions();
     testSoundsAndMusic();
-    testFirstVersionIsUpgraded();
+    testOlderVersionsAreUpgraded();
     testNamedAreas();
     return EXIT_SUCCESS;
 }

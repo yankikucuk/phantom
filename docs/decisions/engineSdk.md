@@ -82,9 +82,14 @@ hash cannot see the game's code.
   removed, and visits entities in id order.
 - **State.** Every piece of game state that the engine keeps for a
   mission, an opponent or a component is a block of plain bytes of a size
-  the game states. The engine owns the memory, saves the bytes as they are
-  and hashes them, so the game never writes save code. Such a block may
+  the game states. The engine owns the memory and saves the bytes as they
+  are, so the game never writes save code; the blocks of components are
+  part of the world and enter its state hash as well. Such a block may
   not hold pointers. All supported machines are little-endian.
+- **Hashes of code.** Replays and saved games keep a hash of their
+  mission, so they are never continued with another one. The code of a
+  mission in C cannot be read, so its hash is made of the game's name and
+  version and the mission's name.
 - **Determinism.** A game's simulation code follows the engine's rules:
   no floating point, randomness only from the engine's generator, no
   dependence on memory addresses or the clock. The CMake package offers a

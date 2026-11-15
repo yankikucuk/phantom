@@ -79,6 +79,20 @@ bool loaderText(Loader* loader, const char* place, const char* key, char* buffer
     return true;
 }
 
+bool loaderOptionalText(Loader* loader, const char* place, const char* key, char* buffer,
+                        size_t capacity) {
+    buffer[0] = '\0';
+    ScriptRead read = scriptReadText(loader->script, key, buffer, capacity);
+    if (read == SCRIPT_READ_WRONG_TYPE) {
+        return loaderFail(loader, "%s: %s must be a string shorter than %zu characters", place, key,
+                          capacity);
+    }
+    if (read != SCRIPT_READ_FOUND) {
+        buffer[0] = '\0';
+    }
+    return true;
+}
+
 bool loaderOptionalBoolean(Loader* loader, const char* place, const char* key, bool fallback,
                            bool* value) {
     *value = fallback;

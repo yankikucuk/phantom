@@ -2,6 +2,7 @@
 
 #include "engine/core/random.h"
 #include "engine/script/script.h"
+#include "phantom/mission.h"
 #include "strategy/mission/mission.h"
 
 #include <lua.h>
@@ -49,8 +50,16 @@ typedef struct MissionArea {
     uint8_t inside[MISSION_AREA_BYTES];
 } MissionArea;
 
+/*
+ * A mission is driven either by a Lua script, for mods, or by the handlers
+ * of a game written in C, as docs/decisions/engineSdk.md decides. Exactly
+ * one of script and native is set.
+ */
 struct Mission {
     Script* script;
+    /* The handlers of a mission in C, and the block of its state, which the runtime owns. */
+    const PhantomMissionDefinition* native;
+    uint8_t* nativeState;
     World* world;
     /* The table that the script knows as mission, kept in the registry under this reference. */
     int missionTable;
@@ -81,6 +90,13 @@ void missionPushEntity(Mission* mission, uint32_t index);
 
 /* Pushes a table that describes an entity at the moment of an event. */
 void missionPushEvent(Mission* mission, const WorldEvent* event);
+
+/*
+ * Counts an error of the mission and keeps its message as the latest,
+ * printing only the first few, so a handler that fails on every tick
+ * cannot flood the log.
+ */
+void missionRecordError(Mission* mission, const char* message);
 
 /*
  * Copies a text into a buffer of the given capacity, cutting it at the end

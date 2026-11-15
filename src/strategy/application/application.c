@@ -202,6 +202,7 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
     MatchSettings* match = &settings->match;
     match->gameFolder = game->dataFolder;
     match->mapName = game->defaultMap;
+    match->code = &game->code;
     for (int index = 1; index < argumentCount; index++) {
         const char* option = arguments[index];
         const char* value = index + 1 < argumentCount ? arguments[index + 1] : "";
@@ -864,7 +865,8 @@ static Match* quickLoad(const Settings* settings, Screen* screen) {
         interfaceShowNotice(&screen->interface, "There is no folder for saved games");
         return NULL;
     }
-    MatchSettings loading = {.gameFolder = settings->match.gameFolder, .loadPath = path};
+    MatchSettings loading = {
+        .gameFolder = settings->match.gameFolder, .code = settings->match.code, .loadPath = path};
     Match* loaded = startMatch(&loading);
     if (loaded == NULL) {
         interfaceShowNotice(&screen->interface, "The quick save could not be loaded");
@@ -1125,9 +1127,10 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
     multiplayerFilePath(session, "state", screen->multiplayerScratchPath,
                         sizeof screen->multiplayerScratchPath);
     MatchSettings started;
-    Match* game = multiplayerMatchSettings(&session->client, match->gameFolder, statePath, &started)
-                      ? startMatch(&started)
-                      : NULL;
+    bool prepared =
+        multiplayerMatchSettings(&session->client, match->gameFolder, statePath, &started);
+    started.code = match->code;
+    Match* game = prepared ? startMatch(&started) : NULL;
     if (game == NULL) {
         multiplayerClose(session);
         return NULL;
@@ -1206,6 +1209,7 @@ static int runHeadlessMultiplayer(const Settings* settings) {
     }
     HeadlessMultiplayerSettings multiplayer = {
         .gameFolder = settings->match.gameFolder,
+        .code = settings->match.code,
         .mapName = settings->match.mapName,
         .hostPort = settings->hostPort,
         .joinAddress = settings->joinAddress,
