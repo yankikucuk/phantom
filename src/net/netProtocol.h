@@ -21,7 +21,9 @@
  */
 
 enum {
-    NET_PROTOCOL_VERSION = 3,
+    NET_PROTOCOL_VERSION = 4,
+    /* A saved state that travels in a message is at most this large, as ENet allows. */
+    NET_MAX_PAYLOAD = 32 * 1024 * 1024 - 4096,
     NET_VERSION_CAPACITY = 64,
     NET_MAX_SLOTS = 8,
     NET_NAME_CAPACITY = 32,
@@ -52,7 +54,11 @@ typedef enum NetMessageKind {
     NET_LOBBY,
     /* A client says whether it is ready, and the hash of its copy of the lobby's map. */
     NET_READY,
-    /* The relay starts the game: the lobby as it stood and the seed. */
+    /*
+     * The relay starts the game: the lobby as it stood, the seed, and the
+     * turn the game starts at, with the saved game it goes on from when it
+     * is resumed or joined while it runs.
+     */
     NET_START,
     /* A client's commands for a turn, which may be none. */
     NET_TURN_COMMANDS,
@@ -64,6 +70,18 @@ typedef enum NetMessageKind {
     NET_DESYNC,
     /* A player left; from the turn on, a computer opponent plays the slot. */
     NET_PLAYER_REPLACED,
+    /* Every machine saves the game before the first tick of the turn. */
+    NET_SAVE_AT,
+    /* The relay asks a client for the game as it stands before the first tick of the turn. */
+    NET_STATE_REQUEST,
+    /* A client's saved game for the turn the relay asked for. */
+    NET_STATE,
+    /* A player who joined has caught up with the game. */
+    NET_CAUGHT_UP,
+    /* A player is back; from the turn on, the slot is theirs again rather than the computer's. */
+    NET_PLAYER_RETURNED,
+    /* A player's connection was lost; the game waits the seconds for them. */
+    NET_PLAYER_WAITING,
 } NetMessageKind;
 
 typedef enum NetSlotKind {
@@ -110,6 +128,13 @@ typedef struct NetMessage {
     uint64_t number;
     char text[NET_REASON_CAPACITY];
     char engineVersion[NET_VERSION_CAPACITY];
+    /*
+     * The saved game that a start or a state carries, or none. A decoded
+     * payload points into the bytes that were decoded, so it lasts as long
+     * as they do.
+     */
+    const uint8_t* payload;
+    uint32_t payloadSize;
     NetLobby lobby;
     NetTurn commands;
 } NetMessage;

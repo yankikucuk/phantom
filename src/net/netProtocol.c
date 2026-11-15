@@ -53,6 +53,23 @@ static bool readLobby(ByteReader* reader, NetLobby* lobby) {
     return !reader->broken;
 }
 
+static void writePayload(const NetMessage* message, ByteWriter* writer) {
+    byteWriteNumber(writer, message->payloadSize, 4);
+    if (message->payloadSize > 0) {
+        byteWrite(writer, message->payload, message->payloadSize);
+    }
+}
+
+static bool readPayload(ByteReader* reader, NetMessage* message) {
+    uint64_t size = byteReadNumber(reader, 4);
+    if (reader->broken || size > NET_MAX_PAYLOAD) {
+        return false;
+    }
+    message->payloadSize = (uint32_t)size;
+    message->payload = size > 0 ? byteRead(reader, (size_t)size) : NULL;
+    return size == 0 || message->payload != NULL;
+}
+
 static void writeTurn(const NetTurn* turn, ByteWriter* writer) {
     byteWriteNumber(writer, turn->turn, 4);
     byteWriteNumber(writer, turn->count, 2);
@@ -106,6 +123,25 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
     case NET_START:
         writeLobby(&message->lobby, writer);
         byteWriteNumber(writer, message->number, 8);
+        byteWriteNumber(writer, message->turn, 4);
+        writePayload(message, writer);
+        break;
+    case NET_SAVE_AT:
+    case NET_STATE_REQUEST:
+    case NET_CAUGHT_UP:
+        byteWriteNumber(writer, message->turn, 4);
+        break;
+    case NET_STATE:
+        byteWriteNumber(writer, message->turn, 4);
+        writePayload(message, writer);
+        break;
+    case NET_PLAYER_RETURNED:
+        byteWriteNumber(writer, message->slot, 1);
+        byteWriteNumber(writer, message->turn, 4);
+        break;
+    case NET_PLAYER_WAITING:
+        byteWriteNumber(writer, message->slot, 1);
+        byteWriteNumber(writer, message->number, 4);
         break;
     case NET_TURN_COMMANDS:
     case NET_TURN:
@@ -158,6 +194,23 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
             return false;
         }
         message->number = byteReadNumber(reader, 8);
+        message->turn = (uint32_t)byteReadNumber(reader, 4);
+        return readPayload(reader, message);
+    case NET_SAVE_AT:
+    case NET_STATE_REQUEST:
+    case NET_CAUGHT_UP:
+        message->turn = (uint32_t)byteReadNumber(reader, 4);
+        return true;
+    case NET_STATE:
+        message->turn = (uint32_t)byteReadNumber(reader, 4);
+        return readPayload(reader, message);
+    case NET_PLAYER_RETURNED:
+        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->turn = (uint32_t)byteReadNumber(reader, 4);
+        return true;
+    case NET_PLAYER_WAITING:
+        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->number = byteReadNumber(reader, 4);
         return true;
     case NET_TURN_COMMANDS:
     case NET_TURN:

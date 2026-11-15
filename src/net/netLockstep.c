@@ -1,6 +1,7 @@
 #include "net/netLockstep.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 bool netLockstepCreate(NetLockstep* lockstep) {
     *lockstep = (NetLockstep){.nextSendTurn = NET_INPUT_DELAY};
@@ -15,6 +16,26 @@ void netLockstepDestroy(NetLockstep* lockstep) {
 
 static bool startsTurn(uint32_t tick) {
     return tick >= 1 && (tick - 1) % NET_TURN_TICKS == 0;
+}
+
+void netLockstepStartAt(NetLockstep* lockstep, uint32_t turn, bool joined) {
+    lockstep->firstTurn = joined ? turn - NET_INPUT_DELAY : turn;
+    /* A joined player sends nothing until the relay hands the slot over. */
+    lockstep->nextSendTurn = joined ? UINT32_MAX : turn + NET_INPUT_DELAY;
+    lockstep->running = false;
+    memset(lockstep->arrived, 0, sizeof lockstep->arrived);
+}
+
+void netLockstepTakeOver(NetLockstep* lockstep, uint32_t fromTurn, uint32_t nextTick,
+                         uint32_t* firstEmpty, uint32_t* lastEmpty) {
+    /* A tick that starts a turn sends for the turn NET_INPUT_DELAY ahead in the usual way. */
+    bool startsTurn = nextTick >= 1 && (nextTick - 1) % NET_TURN_TICKS == 0;
+    uint32_t usual = netTurnOf(nextTick) + NET_INPUT_DELAY + (startsTurn ? 0 : 1);
+    *firstEmpty = fromTurn;
+    *lastEmpty = usual > fromTurn ? usual - 1 : fromTurn - 1;
+    lockstep->nextSendTurn = usual > fromTurn ? usual : fromTurn;
+    /* Orders given while the slot was not the player's are dropped. */
+    lockstep->outbox.count = 0;
 }
 
 bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outgoing) {
@@ -37,7 +58,8 @@ bool netLockstepTakeOutgoing(NetLockstep* lockstep, uint32_t tick, NetTurn* outg
 }
 
 bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn) {
-    uint32_t current = lockstep->running ? lockstep->runningTurn + 1 : NET_INPUT_DELAY;
+    uint32_t current =
+        lockstep->running ? lockstep->runningTurn + 1 : lockstep->firstTurn + NET_INPUT_DELAY;
     uint32_t slot = turn->turn % NET_LOCKSTEP_WINDOW;
     if (turn->turn < current || turn->turn >= current + NET_LOCKSTEP_WINDOW ||
         (lockstep->arrived[slot] && lockstep->arrivedTurn[slot] == turn->turn)) {
@@ -52,15 +74,16 @@ bool netLockstepDeliver(NetLockstep* lockstep, const NetTurn* turn) {
 bool netLockstepMayRun(const NetLockstep* lockstep, uint32_t tick) {
     uint32_t turn = netTurnOf(tick);
     uint32_t slot = turn % NET_LOCKSTEP_WINDOW;
-    return turn < NET_INPUT_DELAY || (lockstep->running && lockstep->runningTurn == turn) ||
+    return turn < lockstep->firstTurn + NET_INPUT_DELAY ||
+           (lockstep->running && lockstep->runningTurn == turn) ||
            (lockstep->arrived[slot] && lockstep->arrivedTurn[slot] == turn);
 }
 
 const NetTurn* netLockstepTurnStartingAt(NetLockstep* lockstep, uint32_t tick) {
     uint32_t turn = netTurnOf(tick);
     uint32_t slot = turn % NET_LOCKSTEP_WINDOW;
-    if (!startsTurn(tick) || turn < NET_INPUT_DELAY || !lockstep->arrived[slot] ||
-        lockstep->arrivedTurn[slot] != turn) {
+    if (!startsTurn(tick) || turn < lockstep->firstTurn + NET_INPUT_DELAY ||
+        !lockstep->arrived[slot] || lockstep->arrivedTurn[slot] != turn) {
         return NULL;
     }
     /* The slot is free for the turn a window ahead once the match has taken this one. */

@@ -6,7 +6,9 @@
  * come, a player's commands must take effect NET_INPUT_DELAY turns later
  * marked as that player's own, the relay must wait for every human slot,
  * hashes must agree or be reported as disagreeing, and a slot whose player
- * left must no longer hold the game up.
+ * left must no longer hold the game up. A start may carry a saved game; a
+ * resumed game starts at its turn, a joined player waits for the slot to
+ * be handed over, and a returning slot is waited for from its turn on.
  */
 
 #include "net/netLockstep.h"
@@ -118,7 +120,7 @@ static void sendTurn(NetLockstep* client, NetRelay* relay, uint8_t slot, uint32_
 static void testLockstep(void) {
     NetLobby lobby = twoPlayerLobby();
     NetRelay relay;
-    CHECK(netRelayCreate(&relay, &lobby));
+    CHECK(netRelayCreate(&relay, &lobby, 0));
     NetLockstep first;
     NetLockstep second;
     CHECK(netLockstepCreate(&first) && netLockstepCreate(&second));
@@ -173,8 +175,68 @@ static void testLockstep(void) {
     netRelayDestroy(&relay);
 }
 
+static void testPayloadAndResuming(void) {
+    static const uint8_t saved[] = {'P', 'H', 'S', 1, 2, 3, 4};
+    NetMessage* start = newMessage(NET_START);
+    start->lobby = twoPlayerLobby();
+    start->turn = 40;
+    start->payload = saved;
+    start->payloadSize = sizeof saved;
+    NetMessage* copy = roundTrip(start);
+    CHECK(copy->turn == 40 && copy->payloadSize == sizeof saved);
+    free(copy);
+    free(start);
+
+    /* A game resumed at turn 40 needs nothing for its first turns, then the relay's. */
+    NetLockstep resumed;
+    CHECK(netLockstepCreate(&resumed));
+    netLockstepStartAt(&resumed, 40, false);
+    CHECK(netLockstepMayRun(&resumed, netFirstTickOf(40)) &&
+          netLockstepMayRun(&resumed, netFirstTickOf(40 + NET_INPUT_DELAY) - 1));
+    CHECK(!netLockstepMayRun(&resumed, netFirstTickOf(40 + NET_INPUT_DELAY)));
+    static NetTurn outgoing;
+    CHECK(netLockstepTakeOutgoing(&resumed, netFirstTickOf(40), &outgoing) &&
+          outgoing.turn == 40 + NET_INPUT_DELAY);
+    netLockstepDestroy(&resumed);
+
+    /* A player joined at turn 50 needs the relay's turns from 50 and sends nothing yet. */
+    NetLockstep joined;
+    CHECK(netLockstepCreate(&joined));
+    netLockstepStartAt(&joined, 50, true);
+    CHECK(!netLockstepMayRun(&joined, netFirstTickOf(50)));
+    CHECK(!netLockstepTakeOutgoing(&joined, netFirstTickOf(50), &outgoing));
+    /* Handed over from turn 60 while the next tick is the middle of turn 57. */
+    uint32_t first = 0;
+    uint32_t last = 0;
+    netLockstepTakeOver(&joined, 60, netFirstTickOf(57) + 1, &first, &last);
+    CHECK(first == 60 && last == 57 + NET_INPUT_DELAY);
+    CHECK(netLockstepTakeOutgoing(&joined, netFirstTickOf(58), &outgoing) &&
+          outgoing.turn == 58 + NET_INPUT_DELAY);
+    netLockstepDestroy(&joined);
+
+    /* A relay of a resumed game hands out from its turn on; a returned slot is waited for. */
+    NetLobby lobby = twoPlayerLobby();
+    NetRelay relay;
+    CHECK(netRelayCreate(&relay, &lobby, 40));
+    CHECK(relay.nextTurn == 40 + NET_INPUT_DELAY);
+    netRelayRemoveSlot(&relay, 1);
+    static NetTurn part;
+    part.turn = relay.nextTurn;
+    CHECK(netRelayAccept(&relay, 0, &part));
+    CHECK(!netRelayAccept(&relay, 1, &part));
+    CHECK(netRelayFirstMissing(&relay, 0) == relay.nextTurn + 1);
+    netRelayReturnSlot(&relay, 1, relay.nextTurn + 1);
+    static NetTurn handed;
+    CHECK(netRelayTakeTurn(&relay, &handed));
+    part.turn = relay.nextTurn;
+    CHECK(netRelayAccept(&relay, 0, &part) && !netRelayTakeTurn(&relay, &handed));
+    CHECK(netRelayAccept(&relay, 1, &part) && netRelayTakeTurn(&relay, &handed));
+    netRelayDestroy(&relay);
+}
+
 int main(void) {
     testMessages();
     testLockstep();
+    testPayloadAndResuming();
     return EXIT_SUCCESS;
 }

@@ -267,7 +267,7 @@ bool netServerStart(NetServer* server, uint64_t seed) {
             server->lobby.slots[slot].kind = NET_SLOT_CLOSED;
         }
     }
-    if (!netRelayCreate(&server->relay, &server->lobby)) {
+    if (!netRelayCreate(&server->relay, &server->lobby, 0)) {
         return false;
     }
     server->started = true;

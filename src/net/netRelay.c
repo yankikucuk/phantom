@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool netRelayCreate(NetRelay* relay, const NetLobby* lobby) {
-    *relay = (NetRelay){.slotCount = lobby->slotCount, .nextTurn = NET_INPUT_DELAY};
+bool netRelayCreate(NetRelay* relay, const NetLobby* lobby, uint32_t firstTurn) {
+    *relay = (NetRelay){.slotCount = lobby->slotCount, .nextTurn = firstTurn + NET_INPUT_DELAY};
     for (uint32_t slot = 0; slot < lobby->slotCount; slot++) {
         relay->waitsFor[slot] = lobby->slots[slot].kind == NET_SLOT_HUMAN;
     }
@@ -33,8 +33,14 @@ static NetRelayTurn* turnEntry(NetRelay* relay, uint32_t turn) {
     return entry;
 }
 
+/* Tells whether the relay waits for the slot's commands of the turn. */
+static bool waitsAt(const NetRelay* relay, uint8_t slot, uint32_t turn) {
+    return slot < relay->slotCount && relay->waitsFor[slot] && turn >= relay->waitsFrom[slot];
+}
+
 bool netRelayAccept(NetRelay* relay, uint8_t slot, const NetTurn* commands) {
-    NetRelayTurn* entry = slot < relay->slotCount ? turnEntry(relay, commands->turn) : NULL;
+    NetRelayTurn* entry =
+        waitsAt(relay, slot, commands->turn) ? turnEntry(relay, commands->turn) : NULL;
     if (entry == NULL || entry->arrived[slot] ||
         entry->commands.count + commands->count > NET_MAX_TURN_COMMANDS) {
         return false;
@@ -62,7 +68,7 @@ static int compareCommands(const void* first, const void* second) {
 bool netRelayTakeTurn(NetRelay* relay, NetTurn* turn) {
     NetRelayTurn* entry = turnEntry(relay, relay->nextTurn);
     for (uint32_t slot = 0; slot < relay->slotCount; slot++) {
-        if (relay->waitsFor[slot] && !entry->arrived[slot]) {
+        if (waitsAt(relay, (uint8_t)slot, relay->nextTurn) && !entry->arrived[slot]) {
             return false;
         }
     }
@@ -101,6 +107,24 @@ NetHashVerdict netRelayAcceptHash(NetRelay* relay, uint8_t slot, uint32_t turn, 
     }
     entry->used = false;
     return NET_HASH_AGREE;
+}
+
+void netRelayReturnSlot(NetRelay* relay, uint8_t slot, uint32_t fromTurn) {
+    if (slot < relay->slotCount) {
+        relay->waitsFor[slot] = true;
+        relay->waitsFrom[slot] = fromTurn;
+    }
+}
+
+uint32_t netRelayFirstMissing(const NetRelay* relay, uint8_t slot) {
+    for (uint32_t turn = relay->nextTurn; turn < relay->nextTurn + NET_RELAY_WINDOW; turn++) {
+        const NetRelayTurn* entry = &relay->turns[turn % NET_RELAY_WINDOW];
+        if (!entry->used || entry->turn != turn || slot >= relay->slotCount ||
+            !entry->arrived[slot]) {
+            return turn;
+        }
+    }
+    return relay->nextTurn + NET_RELAY_WINDOW;
 }
 
 uint32_t netRelayRemoveSlot(NetRelay* relay, uint8_t slot) {
