@@ -1,5 +1,7 @@
 #include "strategy/multiplayer/multiplayerSession.h"
 
+#include "network/netDiscovery.h"
+
 #include "engine/platform/platform.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapLoader.h"
@@ -60,6 +62,10 @@ bool multiplayerHost(MultiplayerSession* session, const char* gameFolder,
     }
     netServerSetTurnLength(session->server,
                            NET_TURN_TICKS * 1000 / session->definitions->ticksPerSecond);
+    /* Players on the local network find the game by its beacon; without one they type the address.
+     */
+    session->beacon = netBeaconCreate(NULL, NET_DISCOVERY_PORT);
+    session->port = port;
     if (!netClientCreate(&session->client, "127.0.0.1", port, playerName, definitions)) {
         snprintf(error, errorCapacity, "the host cannot join its own game");
         multiplayerClose(session);
@@ -117,6 +123,12 @@ static void checkLobbyMap(MultiplayerSession* session) {
 void multiplayerUpdate(MultiplayerSession* session) {
     if (session->server != NULL) {
         netServerUpdate(session->server);
+    }
+    /* The game is announced while it waits in its lobby. */
+    if (session->beacon != NULL && session->server != NULL && !netServerStarted(session->server)) {
+        NetBeaconInfo info = netBeaconOfLobby(netServerLobby(session->server),
+                                              session->definitions->title, session->port);
+        netBeaconAnnounce(session->beacon, &info);
     }
     if (session->connected) {
         netClientUpdate(&session->client);
@@ -186,6 +198,7 @@ void multiplayerClose(MultiplayerSession* session) {
     if (session->connected) {
         netClientDestroy(&session->client);
     }
+    netBeaconDestroy(session->beacon);
     netServerDestroy(session->server);
     free(session->definitions);
     memset(session, 0, sizeof *session);

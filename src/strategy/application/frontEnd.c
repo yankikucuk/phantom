@@ -1,5 +1,8 @@
 #include "strategy/application/frontEnd.h"
 
+#include "network/netDiscovery.h"
+#include "network/netTransport.h"
+
 #include "engine/save/saveFile.h"
 #include "engine/ui/menus.h"
 #include "engine/ui/screenRenderer.h"
@@ -59,6 +62,15 @@ struct FrontEnd {
     /* When the last frame was drawn, by platformNanoseconds, which times the tooltips. */
     uint64_t lastFrame;
     SettingsScreen settingsScreen;
+    /*
+     * The games found on the local network while the multiplayer screen
+     * shows, their labels, the one chosen and the list's scroll.
+     */
+    NetDiscovery* discovery;
+    char foundLabels[NET_DISCOVERY_MAX_GAMES][128];
+    const char* foundLabelPointers[NET_DISCOVERY_MAX_GAMES];
+    int32_t chosenFound;
+    uint32_t foundScroll;
     float width;
     float height;
     const Fonts* fonts;
@@ -153,6 +165,60 @@ static void listSaves(FrontEnd* front) {
 }
 
 /* Goes to another screen, preparing what it lists. */
+/*
+ * Listens for the games on the local network while the multiplayer screen
+ * shows, and stops listening when it goes. Without the discovery port,
+ * which another program may hold, the list simply stays empty.
+ */
+static void listenForGames(FrontEnd* front, bool listening) {
+    if (listening && front->discovery == NULL && netTransportStartup()) {
+        front->discovery = netDiscoveryCreate(NET_DISCOVERY_PORT);
+        front->chosenFound = -1;
+        if (front->discovery == NULL) {
+            netTransportShutdown();
+        }
+    } else if (!listening && front->discovery != NULL) {
+        netDiscoveryDestroy(front->discovery);
+        front->discovery = NULL;
+        netTransportShutdown();
+    }
+}
+
+/*
+ * Lists the games heard on the local network below the buttons; choosing
+ * one puts its address into the field to join.
+ */
+static void describeFoundGames(FrontEnd* front, float top) {
+    if (front->discovery == NULL) {
+        return;
+    }
+    const NetFoundGame* games = NULL;
+    uint32_t count = netDiscoveryPoll(front->discovery, &games);
+    float left = front->width / 2.0F - 260.0F;
+    panelAddFittedText(&front->panel, front->fonts, FONT_ROLE_TEXT,
+                       count > 0 ? "Games on this network" : "No game found on this network yet",
+                       panelBox(left, top, 520.0F, 26.0F), FAINT_COLOR);
+    for (uint32_t number = 0; number < count; number++) {
+        const NetBeaconInfo* info = &games[number].info;
+        snprintf(front->foundLabels[number], sizeof front->foundLabels[number],
+                 "%s on %s, %u of %u free, at %s:%u", info->gameName, info->mapName,
+                 info->freeSlots, info->slots, games[number].address, info->port);
+        front->foundLabelPointers[number] = front->foundLabels[number];
+    }
+    if (count == 0) {
+        return;
+    }
+    int32_t chosen =
+        widgetList(&front->widgets, MULTIPLAYER_WIDGETS + 20,
+                   panelBox(left, top + 30.0F, 520.0F, 4.0F * LIST_ROW_HEIGHT), LIST_ROW_HEIGHT,
+                   front->foundLabelPointers, count, front->chosenFound, &front->foundScroll);
+    if (chosen != front->chosenFound && chosen >= 0 && (uint32_t)chosen < count) {
+        snprintf(front->result->address, sizeof front->result->address, "%s:%u",
+                 games[chosen].address, games[chosen].info.port);
+    }
+    front->chosenFound = chosen;
+}
+
 static void goTo(FrontEnd* front, FrontEndScreen screen) {
     front->screen = screen;
     if (screen == SCREEN_SKIRMISH || screen == SCREEN_MISSIONS) {
@@ -162,6 +228,7 @@ static void goTo(FrontEnd* front, FrontEndScreen screen) {
     } else if (screen == SCREEN_SETTINGS) {
         front->settingsScreen = (SettingsScreen){0};
     }
+    listenForGames(front, screen == SCREEN_MULTIPLAYER);
 }
 
 static void describeMain(FrontEnd* front) {
@@ -387,6 +454,7 @@ static void describeMultiplayer(FrontEnd* front) {
         result->choice = FRONT_END_JOIN;
         front->done = true;
     }
+    describeFoundGames(front, top + 4.8F * step);
     describeActions(front, MULTIPLAYER_WIDGETS + 6, "", false);
 }
 
@@ -476,6 +544,7 @@ bool frontEndFrame(FrontEnd* front, const PlatformInput* input) {
 
 void frontEndDestroy(FrontEnd* front) {
     if (front != NULL) {
+        listenForGames(front, false);
         platformStopTextInput(front->setup->platform);
         screenRendererDestroy(front->renderer);
         free(front);

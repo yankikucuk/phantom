@@ -4,6 +4,7 @@
 # another simulation or a dedicated server.
 add_library(phantomNet STATIC
     netClient.c
+    netDiscovery.c
     netLockstep.c
     netProtocol.c
     netRelay.c

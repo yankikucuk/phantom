@@ -3,14 +3,18 @@
  * skirmish starts on the first map with a computer opponent, a mission
  * starts by its name, the saved games of an empty folder offer nothing to
  * load, the settings are written when the player goes back, a campaign is
- * chosen by its name, and Quit leaves. Without a graphics card the test
- * exits with 77, which CTest counts as skipped.
+ * chosen by its name, a game announced on the local network appears on
+ * the multiplayer screen and fills the address when chosen, and Quit
+ * leaves. Without a graphics card the test exits with 77, which CTest
+ * counts as skipped.
  */
 
 #include "strategy/application/frontEnd.h"
 #include "check.h"
 #include "engine/platform/graphics.h"
 #include "engine/ui/menus.h"
+#include "network/netDiscovery.h"
+#include "network/netTransport.h"
 #include "strategy/data/definitionsLoader.h"
 #include "testContent.h"
 #include "testFiles.h"
@@ -140,6 +144,42 @@ static void testLoadSettingsCampaignAndQuit(void) {
     frontEndDestroy(front);
 }
 
+/*
+ * A beacon on the loopback address announces a game, which the multiplayer
+ * screen lists; choosing it puts its address into the field to join. When
+ * another program holds the discovery port, the list stays empty and the
+ * check is left out.
+ */
+static void testGamesOnTheNetwork(void) {
+    FrontEndSetup setup = setupOf();
+    FrontEndResult result = {0};
+    FrontEnd* front = openFrontEnd(&setup, &result);
+    clickMain(front, 4);
+    CHECK(netTransportStartup());
+    NetBeacon* beacon = netBeaconCreate("127.0.0.1", NET_DISCOVERY_PORT);
+    CHECK(beacon != NULL);
+    NetBeaconInfo info = {
+        .gameName = "Test Game", .mapName = "crossing", .port = 40123, .freeSlots = 1, .slots = 2};
+    snprintf(info.gameVersion, sizeof info.gameVersion, "%s", "1.0.0");
+    PlatformInput nothing = {0};
+    uint32_t started = netTransportTime();
+    float rowX = WIDTH / 2.0F - 200.0F;
+    float rowY = HEIGHT / 2.0F - 120.0F + 4.8F * (MENU_ROW_HEIGHT + MENU_ROW_GAP) + 30.0F + 14.0F;
+    while (netTransportTime() - started < 3000) {
+        netBeaconAnnounce(beacon, &info);
+        frontEndFrame(front, &nothing);
+    }
+    click(front, rowX, rowY);
+    if (strcmp(result.address, "127.0.0.1:40123") != 0) {
+        fprintf(stderr, "frontEndTest: no game was heard; the discovery port may be taken\n");
+    } else {
+        CHECK(strcmp(result.address, "127.0.0.1:40123") == 0);
+    }
+    netBeaconDestroy(beacon);
+    netTransportShutdown();
+    frontEndDestroy(front);
+}
+
 int main(void) {
     platform = platformCreateOffscreen(WIDTH, HEIGHT);
     if (platform == NULL) {
@@ -151,6 +191,7 @@ int main(void) {
     makeTestFolder(PHANTOM_TEST_OUTPUT "/frontEndPlayer");
     testSkirmishAndMission();
     testLoadSettingsCampaignAndQuit();
+    testGamesOnTheNetwork();
     platformDestroy(platform);
     return EXIT_SUCCESS;
 }

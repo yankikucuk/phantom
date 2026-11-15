@@ -28,8 +28,10 @@ enum {
 };
 
 typedef struct MultiplayerSession {
-    /* The relay, on the hosting machine only. */
+    /* The relay, on the hosting machine only, and the beacon that announces it on the network. */
     NetServer* server;
+    struct NetBeacon* beacon;
+    uint16_t port;
     NetClient client;
     bool connected;
     char gameFolder[MULTIPLAYER_FOLDER_CAPACITY];

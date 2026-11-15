@@ -1,6 +1,7 @@
 #include "strategy/application/dedicatedServer.h"
 
 #include "engine/platform/platform.h"
+#include "network/netDiscovery.h"
 #include "network/netServer.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapLoader.h"
@@ -16,7 +17,8 @@ enum {
 
 /* Reads the hash of the game's definitions, with its code, and the map's hash and slots. */
 static bool readHashes(const DedicatedServerSettings* settings, uint64_t* definitions,
-                       uint64_t* map, uint32_t* slots, uint32_t* turnMilliseconds) {
+                       uint64_t* map, uint32_t* slots, uint32_t* turnMilliseconds, char* title,
+                       size_t titleCapacity) {
     char error[ERROR_CAPACITY];
     GameDefinitions* loaded = malloc(sizeof *loaded);
     GameMap* gameMap = malloc(sizeof *gameMap);
@@ -30,6 +32,7 @@ static bool readHashes(const DedicatedServerSettings* settings, uint64_t* defini
         *map = mapHash(gameMap);
         *slots = gameMap->playerCount;
         *turnMilliseconds = NET_TURN_TICKS * 1000 / loaded->ticksPerSecond;
+        snprintf(title, titleCapacity, "%s", loaded->title);
         mapRelease(gameMap);
     } else {
         fprintf(stderr, "phantom: %s\n",
@@ -64,10 +67,18 @@ static bool hasOpenSlot(const NetServer* server) {
     return false;
 }
 
-/* Answers the network until the game has started and every player has left it. */
-static void serve(NetServer* server, const DedicatedServerSettings* settings) {
+/*
+ * Answers the network until the game has started and every player has left
+ * it, announcing the game on the local network while its lobby waits.
+ */
+static void serve(NetServer* server, const DedicatedServerSettings* settings, const char* title) {
+    NetBeacon* beacon = netBeaconCreate(NULL, NET_DISCOVERY_PORT);
     while (!netServerStarted(server) || netServerPlayerCount(server) > 0) {
         netServerUpdate(server);
+        if (beacon != NULL && !netServerStarted(server)) {
+            NetBeaconInfo info = netBeaconOfLobby(netServerLobby(server), title, settings->port);
+            netBeaconAnnounce(beacon, &info);
+        }
         if (!netServerStarted(server) && !hasOpenSlot(server) &&
             netServerStart(server, settings->seed)) {
             printf("server: the game started; players: %u\n", netServerPlayerCount(server));
@@ -75,6 +86,7 @@ static void serve(NetServer* server, const DedicatedServerSettings* settings) {
         }
         platformSleep(WAIT_MILLISECONDS);
     }
+    netBeaconDestroy(beacon);
 }
 
 bool dedicatedServerRun(const DedicatedServerSettings* settings) {
@@ -82,7 +94,8 @@ bool dedicatedServerRun(const DedicatedServerSettings* settings) {
     uint64_t map = 0;
     uint32_t slots = 0;
     uint32_t turnMilliseconds = 0;
-    if (!readHashes(settings, &definitions, &map, &slots, &turnMilliseconds)) {
+    char title[NET_NAME_CAPACITY];
+    if (!readHashes(settings, &definitions, &map, &slots, &turnMilliseconds, title, sizeof title)) {
         return false;
     }
     char error[ERROR_CAPACITY];
@@ -98,7 +111,7 @@ bool dedicatedServerRun(const DedicatedServerSettings* settings) {
     if (seated) {
         printf("server: waiting on port %u for players of %s\n", settings->port, settings->mapName);
         fflush(stdout);
-        serve(server, settings);
+        serve(server, settings, title);
         printf("server: every player left; disagreements: %u\n", netServerDesyncCount(server));
     }
     netServerDestroy(server);

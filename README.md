@@ -522,6 +522,10 @@ testGame --host 41234 --name Yanki --map crossing      # the host's lobby
 testGame --join 192.168.1.20:41234 --name Friend       # another machine joins
 ```
 
+A game waiting in its lobby announces itself on the local network, and
+the Multiplayer screen of the main menu lists the games it hears; choosing
+one fills in the address to join. The announcements go to UDP port 47321.
+
 The lobby shows every slot of the map. The host turns free slots into
 computer opponents or closes them, everyone presses Ready, and the host
 starts the game. Only players with the host's engine version, game

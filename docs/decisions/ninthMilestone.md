@@ -416,3 +416,17 @@ next frame, so the key that opens it does not also end it; Enter sends,
 Escape gives up, and while the line is open the interface hears no keys.
 The lobby shows the same panel. The engine's widgets gained
 `widgetFocus`, which gives a text field the keyboard without a click.
+
+### E1. Games on the local network
+
+The network's part (`network/netDiscovery.c`), with the toolkit's front
+end listing what it finds. A host whose game waits in its lobby, in a
+window or as a dedicated server, broadcasts a small UDP beacon once a
+second to port 47321: the game's name, the engine's version, the
+protocol, the relay's port, the map and the free slots. The Multiplayer
+screen listens on that port while it shows, lists the games it heard in
+the last four seconds, only those of the same protocol, and fills in the
+address of the one chosen. Beacons use ENet's plain sockets apart from
+the game's connections and are not trusted: joining still goes through
+the relay, which checks the engine, the definitions and the map. When
+another program holds the port, the list simply stays empty.
