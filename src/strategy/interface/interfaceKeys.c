@@ -17,6 +17,18 @@ const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT] = {
     [INTERFACE_ACTION_CHAT] = {"chat", "Chat", PLATFORM_KEY_ENTER},
 };
 
+int32_t interfaceReplayViewpoint(const PlatformInput* input, const KeyBindings* bindings,
+                                 uint32_t playerCount) {
+    int32_t chosen = -1;
+    for (uint32_t digit = 0; digit <= 9 && digit <= playerCount; digit++) {
+        PlatformKey key = (PlatformKey)(PLATFORM_KEY_DIGIT0 + digit);
+        if (input->keysPressed[key] && !interfaceKeyIsBound(bindings, key)) {
+            chosen = (int32_t)digit;
+        }
+    }
+    return chosen;
+}
+
 bool interfaceKeyIsBound(const KeyBindings* bindings, PlatformKey key) {
     for (uint32_t action = 0; action < INTERFACE_ACTION_COUNT; action++) {
         if (interfaceKey(bindings, (InterfaceAction)action) == key) {

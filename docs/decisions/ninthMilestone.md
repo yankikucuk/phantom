@@ -444,3 +444,17 @@ then every remembered turn with its ticks, its hash and each command's
 player, sequence, kind, flags, parameter, target and entities. Laid side
 by side, the machines' dumps show the first turn whose hashes differ and
 what was ordered in it. A headless run prints where its dump went.
+
+### E5. The viewpoint of a replay
+
+The toolkit's application. A replay starts by showing everything; the
+digit keys choose whose eyes the picture shows from then on: 0 everything
+again, and a player's number that player's view under the fog of war,
+with their sidebar, their economy and their minimap, and a notice says
+whom the picture follows. A digit bound to an action of the interface
+keeps its action. The fog's view is prepared for replays too, so the
+switch costs nothing, and it changes only what is drawn and heard, so the
+replay still checks every stored hash.
+
+The chat panel of E2 is this group's other part in the toolkit; with E5
+the group is complete.

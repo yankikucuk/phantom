@@ -789,6 +789,33 @@ static const VisibilityView* viewOf(const Screen* screen) {
 }
 
 /*
+ * In a replay, the digit keys choose whose eyes the picture shows: 0
+ * everything, as at the start, and a player's number that player's view
+ * under the fog of war, sidebar and minimap. A digit that the player bound
+ * to an action of the interface keeps that action.
+ */
+static void chooseReplayViewpoint(const Match* match, Screen* screen) {
+    int32_t viewpoint =
+        interfaceReplayViewpoint(&screen->input, &screen->keyBindings, match->world.playerCount);
+    if (viewpoint < 0) {
+        return;
+    }
+    char notice[INTERFACE_NOTICE_CAPACITY];
+    if (viewpoint == 0) {
+        screen->showsFog = false;
+        snprintf(notice, sizeof notice, "Watching everything");
+    } else {
+        screen->localPlayer = (uint8_t)(viewpoint - 1);
+        screen->interface.localPlayer = screen->localPlayer;
+        screen->interface.selectionCount = 0;
+        screen->showsFog = match->world.fogOfWar;
+        publishVisibility(match, screen);
+        snprintf(notice, sizeof notice, "Watching %s", match->map.players[viewpoint - 1].name);
+    }
+    interfaceShowNotice(&screen->interface, notice);
+}
+
+/*
  * Runs one tick of a multiplayer game when its turn has come. It returns
  * false while the turn has not arrived, and stops the game for good when
  * the turn cannot be taken.
@@ -1163,6 +1190,9 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
         if (screen->input.keysPressed[menuKey] && !showsEnd(match)) {
             gameMenuToggle(&screen->menu);
         }
+        if (match->replaying) {
+            chooseReplayViewpoint(match, screen);
+        }
         uint64_t now = platformNanoseconds();
         uint64_t elapsed = now - lastTime;
         lastTime = now;
@@ -1242,10 +1272,14 @@ static GameAudio* startAudio(const Match* match, const Settings* settings,
     return audio;
 }
 
-/* Prepares the local player's view of a match played under the fog of war, but not of a replay. */
+/*
+ * Prepares the local player's view of a match played under the fog of war.
+ * A replay starts by showing everything, and keeps the view ready for a
+ * player's viewpoint, which the digit keys choose.
+ */
 static bool startFog(const Match* match, Screen* screen) {
     screen->showsFog = match->world.fogOfWar && !match->replaying;
-    if (!screen->showsFog) {
+    if (!match->world.fogOfWar) {
         return true;
     }
     size_t cellCount = (size_t)match->map.width * match->map.height;

@@ -141,6 +141,27 @@ static void testKeysPage(void) {
     CHECK(strcmp(platformKeyName(PLATFORM_KEY_DIGIT7), "7") == 0);
 }
 
+/*
+ * In a replay, 0 chooses everything and a player's digit that player's
+ * eyes; digits beyond the players choose nothing, and so does a digit
+ * bound to an action of the interface.
+ */
+static void testReplayViewpoint(void) {
+    PlatformInput input = {0};
+    CHECK(interfaceReplayViewpoint(&input, &bindings, 2) == -1);
+    input.keysPressed[PLATFORM_KEY_DIGIT2] = true;
+    CHECK(interfaceReplayViewpoint(&input, &bindings, 2) == 2);
+    CHECK(interfaceReplayViewpoint(&input, &bindings, 1) == -1);
+    input.keysPressed[PLATFORM_KEY_DIGIT2] = false;
+    input.keysPressed[PLATFORM_KEY_DIGIT0] = true;
+    CHECK(interfaceReplayViewpoint(&input, &bindings, 2) == 0);
+    GameSettings bound = settingsDefaults();
+    settingsBind(&bound, "quickSave", "0");
+    KeyBindings quickSaveOnZero;
+    keyBindingsResolve(&quickSaveOnZero, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT, &bound);
+    CHECK(interfaceReplayViewpoint(&input, &quickSaveOnZero, 2) == -1);
+}
+
 /* Clicks the first button of the end screen and returns the choice. */
 static GameMenuChoice clickEnd(const MissionStatus* status, bool inCampaign) {
     MenuColumn column = menuColumn(WIDTH, HEIGHT, 460.0F, status->objectiveCount + 3);
@@ -174,6 +195,7 @@ int main(void) {
     keyBindingsResolve(&bindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT, NULL);
     testGameMenu();
     testKeysPage();
+    testReplayViewpoint();
     testEndScreen();
     return EXIT_SUCCESS;
 }

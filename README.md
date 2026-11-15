@@ -394,7 +394,10 @@ the state after ten seconds as a picture. A game recorded with
 `testGame --record game.phr` can be watched again with
 `testGame --replay game.phr`. A playback prints whether every stored
 hash matched, and `testGame --headless --replay game.phr` does the same
-without a window and fails when the replay was not reproduced.
+without a window and fails when the replay was not reproduced. While a
+replay plays, 0 shows everything, as it starts, and a player's number shows
+the game through that player's eyes, under the fog of war, with their
+sidebar and minimap.
 
 ## Saved games
 

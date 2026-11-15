@@ -39,6 +39,15 @@ extern const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT];
 PlatformKey interfaceKey(const KeyBindings* bindings, InterfaceAction action);
 
 /*
+ * Returns the viewpoint of a replay that a digit pressed in this frame
+ * chooses: 0 for everything, a player's number from 1 for that player's
+ * eyes, or -1 when no such digit was pressed. Digits beyond the players,
+ * and digits bound to an action of the interface, choose nothing.
+ */
+int32_t interfaceReplayViewpoint(const PlatformInput* input, const KeyBindings* bindings,
+                                 uint32_t playerCount);
+
+/*
  * Tells whether the key belongs to one of the interface's actions, which
  * then go before the hotkeys of the sidebar's buttons.
  */
