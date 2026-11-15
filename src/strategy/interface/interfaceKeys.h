@@ -1,0 +1,35 @@
+#pragma once
+
+#include "engine/ui/keyBindings.h"
+
+/*
+ * The actions of a strategy game's interface that players may bind to
+ * other keys, with their default keys. The engine's settings screen lists
+ * them, and the interface and the application read their keys through
+ * interfaceKey. Escape always cancels and the mouse buttons stay as they
+ * are, so neither is among them.
+ */
+typedef enum InterfaceAction {
+    INTERFACE_ACTION_SCROLL_LEFT,
+    INTERFACE_ACTION_SCROLL_RIGHT,
+    INTERFACE_ACTION_SCROLL_UP,
+    INTERFACE_ACTION_SCROLL_DOWN,
+    /* Held with a click or a drag, it adds to the selection. */
+    INTERFACE_ACTION_ADD_TO_SELECTION,
+    /* Arms an attack move for the next left click. */
+    INTERFACE_ACTION_ATTACK_MOVE,
+    /* Held with a move order, it moves in formation. */
+    INTERFACE_ACTION_FORMATION,
+    INTERFACE_ACTION_QUICK_SAVE,
+    INTERFACE_ACTION_QUICK_LOAD,
+    INTERFACE_ACTION_GAME_MENU,
+    /* Skips a cut-scene, as Escape does. */
+    INTERFACE_ACTION_SKIP,
+    INTERFACE_ACTION_COUNT,
+} InterfaceAction;
+
+/* The actions in the order of InterfaceAction, with their names, labels and default keys. */
+extern const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT];
+
+/* Returns the key of the action: the binding's, or the default without bindings. */
+PlatformKey interfaceKey(const KeyBindings* bindings, InterfaceAction action);

@@ -1,15 +1,18 @@
 /*
  * Tests the menus over a running match without fonts or a window: F10's
  * game menu answers Resume, Save, Leave and Quit and opens the settings,
- * which report their change on the way back, and the end of a mission
+ * which report their change on the way back and rebind the keys of the
+ * interface's actions on their keys page, and the end of a mission
  * offers to continue a campaign only after a victory.
  */
 
 #include "strategy/application/gameMenu.h"
 #include "check.h"
 #include "engine/ui/menus.h"
+#include "strategy/interface/interfaceKeys.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     WIDTH = 1280,
@@ -18,12 +21,14 @@ enum {
 
 static PanelList list;
 static WidgetContext widgets;
+static KeyBindings bindings;
 
 /* Describes the menu once with the input and returns the choice. */
 static GameMenuChoice frame(GameMenu* menu, GameSettings* settings, PlatformInput input) {
     panelClear(&list);
     widgetsBegin(&widgets, &list, NULL, &input, (WidgetFrame){0.1F, 1280.0F, 720.0F});
-    GameMenuChoice choice = gameMenuDescribe(menu, &widgets, NULL, WIDTH, HEIGHT, settings, true);
+    GameMenuChoice choice =
+        gameMenuDescribe(menu, &widgets, NULL, WIDTH, HEIGHT, settings, &bindings, true);
     widgetsEnd(&widgets);
     return choice;
 }
@@ -60,12 +65,80 @@ static void testGameMenu(void) {
     gameMenuToggle(&menu);
     CHECK(click(&menu, &settings, mainRow(2)) == GAME_MENU_NOTHING);
     CHECK(menu.page == GAME_MENU_SETTINGS);
-    MenuColumn column = menuColumn(WIDTH, HEIGHT, 420.0F, SETTINGS_VOLUME_COUNT + 2);
-    CHECK(click(&menu, &settings, menuRow(&column, SETTINGS_VOLUME_COUNT + 1)) ==
+    MenuColumn column = menuColumn(WIDTH, HEIGHT, 420.0F, SETTINGS_VOLUME_COUNT + 3);
+    CHECK(click(&menu, &settings, menuRow(&column, SETTINGS_VOLUME_COUNT + 2)) ==
           GAME_MENU_SETTINGS_CHANGED);
     CHECK(menu.page == GAME_MENU_MAIN);
     CHECK(click(&menu, &settings, mainRow(3)) == GAME_MENU_LEAVE);
     CHECK(click(&menu, &settings, mainRow(4)) == GAME_MENU_QUIT);
+}
+
+/* Returns the box of the key button of the action on the keys page, as menus.c lays it out. */
+static PanelBox keyButton(uint32_t action) {
+    float width = 460.0F;
+    float height = (float)(bindings.count + 1) * 34.0F + MENU_ROW_HEIGHT;
+    float top = (HEIGHT - height) / 2.0F;
+    top = top > 80.0F ? top : 80.0F;
+    float left = (WIDTH - width) / 2.0F;
+    return panelBox(left + width * 0.6F, top + (float)action * 34.0F, width * 0.4F, 28.0F);
+}
+
+static GameMenuChoice pressKey(GameMenu* menu, GameSettings* settings, PlatformKey key) {
+    PlatformInput input = {.mouseX = 5.0F, .mouseY = 5.0F, .mouseInWindow = true};
+    input.keysPressed[key] = true;
+    return frame(menu, settings, input);
+}
+
+/*
+ * The settings' keys page binds the next key pressed to the clicked
+ * action and writes it into the settings; a key that another action had
+ * hands that action the old key, Escape cancels the wait, and Defaults
+ * gives every action its default key again.
+ */
+static void testKeysPage(void) {
+    GameSettings settings = settingsDefaults();
+    keyBindingsResolve(&bindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT, &settings);
+    GameMenu menu = {0};
+    gameMenuToggle(&menu);
+    click(&menu, &settings, mainRow(2));
+    MenuColumn column = menuColumn(WIDTH, HEIGHT, 420.0F, SETTINGS_VOLUME_COUNT + 3);
+    click(&menu, &settings, menuRow(&column, SETTINGS_VOLUME_COUNT + 1));
+    CHECK(menu.settings.page == SETTINGS_PAGE_KEYS);
+
+    click(&menu, &settings, keyButton(INTERFACE_ACTION_ATTACK_MOVE));
+    CHECK(menu.settings.capturing == INTERFACE_ACTION_ATTACK_MOVE + 1);
+    pressKey(&menu, &settings, PLATFORM_KEY_Q);
+    CHECK(menu.settings.capturing == 0);
+    CHECK(interfaceKey(&bindings, INTERFACE_ACTION_ATTACK_MOVE) == PLATFORM_KEY_Q);
+    CHECK(strcmp(settingsBinding(&settings, "attackMove"), "Q") == 0);
+
+    /* F5 belongs to the quick save, which takes the attack move's Q in return. */
+    click(&menu, &settings, keyButton(INTERFACE_ACTION_ATTACK_MOVE));
+    pressKey(&menu, &settings, PLATFORM_KEY_F5);
+    CHECK(interfaceKey(&bindings, INTERFACE_ACTION_ATTACK_MOVE) == PLATFORM_KEY_F5);
+    CHECK(interfaceKey(&bindings, INTERFACE_ACTION_QUICK_SAVE) == PLATFORM_KEY_Q);
+    CHECK(strcmp(settingsBinding(&settings, "quickSave"), "Q") == 0);
+
+    click(&menu, &settings, keyButton(INTERFACE_ACTION_SKIP));
+    pressKey(&menu, &settings, PLATFORM_KEY_ESCAPE);
+    CHECK(menu.settings.capturing == 0);
+    CHECK(interfaceKey(&bindings, INTERFACE_ACTION_SKIP) == PLATFORM_KEY_SPACE);
+
+    float buttonsTop = keyButton(bindings.count).top;
+    click(&menu, &settings, panelBox((WIDTH - 460.0F) / 2.0F, buttonsTop, 100.0F, 30.0F));
+    CHECK(interfaceKey(&bindings, INTERFACE_ACTION_ATTACK_MOVE) == PLATFORM_KEY_A);
+    CHECK(strcmp(settingsBinding(&settings, "quickSave"), "F5") == 0);
+
+    /* The bindings survive the settings file, and a key name of no key keeps the default. */
+    GameSettings reread = settingsDefaults();
+    settingsBind(&reread, "attackMove", "Q");
+    settingsBind(&reread, "gameMenu", "No such key");
+    KeyBindings resolved;
+    keyBindingsResolve(&resolved, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT, &reread);
+    CHECK(interfaceKey(&resolved, INTERFACE_ACTION_ATTACK_MOVE) == PLATFORM_KEY_Q);
+    CHECK(interfaceKey(&resolved, INTERFACE_ACTION_GAME_MENU) == PLATFORM_KEY_F10);
+    CHECK(platformKeyNamed("Page Down") == PLATFORM_KEY_PAGE_DOWN);
+    CHECK(strcmp(platformKeyName(PLATFORM_KEY_DIGIT7), "7") == 0);
 }
 
 /* Clicks the first button of the end screen and returns the choice. */
@@ -98,7 +171,9 @@ static void testEndScreen(void) {
 }
 
 int main(void) {
+    keyBindingsResolve(&bindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT, NULL);
     testGameMenu();
+    testKeysPage();
     testEndScreen();
     return EXIT_SUCCESS;
 }

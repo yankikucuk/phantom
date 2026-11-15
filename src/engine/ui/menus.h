@@ -2,6 +2,7 @@
 
 #include "engine/data/settings.h"
 #include "engine/render/fonts.h"
+#include "engine/ui/keyBindings.h"
 #include "engine/ui/panelBuilder.h"
 #include "engine/ui/widgets.h"
 
@@ -42,14 +43,31 @@ void menuVeil(PanelList* list, float windowWidth, float windowHeight);
 
 /*
  * Describes the screen of the player's settings: a slider for every
- * volume, a field for the language of subtitles, and a button to go back.
- * The sliders and the field change the settings at once; it returns true
- * when the player pressed Back, and the caller then writes the settings.
- * The widget numbers from SETTINGS_SCREEN_FIRST_WIDGET on are its own.
+ * volume, a field for the language of subtitles, a button to the keys when
+ * the game has key bindings, and a button to go back. The keys page lists
+ * every action with its key; clicking one waits for the next key pressed,
+ * which Escape cancels, and binds it, and Defaults gives every action its
+ * default again. Everything changes the settings at once; it returns true
+ * when the player pressed Back on the first page, and the caller then
+ * writes the settings. The widget numbers from SETTINGS_SCREEN_FIRST_WIDGET
+ * on are its own.
  */
 enum {
     SETTINGS_SCREEN_FIRST_WIDGET = 9000,
 };
 
-bool settingsScreenDescribe(WidgetContext* widgets, const Fonts* fonts, float windowWidth,
-                            float windowHeight, GameSettings* settings);
+typedef enum SettingsPage {
+    SETTINGS_PAGE_MAIN,
+    SETTINGS_PAGE_KEYS,
+} SettingsPage;
+
+/* What the settings screen remembers between frames: its page, and the action awaiting a key. */
+typedef struct SettingsScreen {
+    SettingsPage page;
+    /* The action whose key the next key press gives, plus one, or zero for none. */
+    uint32_t capturing;
+} SettingsScreen;
+
+bool settingsScreenDescribe(SettingsScreen* screen, WidgetContext* widgets, const Fonts* fonts,
+                            float windowWidth, float windowHeight, GameSettings* settings,
+                            KeyBindings* bindings);

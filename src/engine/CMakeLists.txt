@@ -68,6 +68,7 @@ add_library(phantomPlatform STATIC
     platform/audioOutput.c
     platform/graphics.c
     platform/platform.c
+    platform/keyNames.c
     platform/fileDialog.c
     "${shaderCode}")
 target_include_directories(phantomPlatform PUBLIC "${phantomSourceRoot}")
@@ -126,6 +127,7 @@ endif()
 # texts of panels, and the panel of a cinematic video.
 add_library(phantomUi STATIC
     ui/menus.c
+    ui/keyBindings.c
     ui/panelBuilder.c
     ui/screenRenderer.c
     ui/tooltip.c

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "strategy/interface/interfaceKeys.h"
+
 #include "engine/core/handle.h"
 #include "engine/render/fonts.h"
 #include "engine/ui/videoPanel.h"
@@ -38,6 +40,8 @@ typedef struct InterfaceView {
      * attacked.
      */
     const VisibilityView* visibility;
+    /* The keys of the interface's actions as the player bound them, or NULL for the defaults. */
+    const KeyBindings* keys;
 } InterfaceView;
 
 /*

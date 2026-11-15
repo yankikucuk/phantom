@@ -173,6 +173,18 @@ static void testRefusals(const GameDefinitions* definitions) {
     writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { volume = { music = 250 } }");
     CHECK(!settingsLoad(folder, &settings, error, sizeof error));
     CHECK(settings.volumes[SETTINGS_VOLUME_MUSIC] == 60);
+
+    /* The bound keys go into the file and come back, and a malformed binding is refused. */
+    CHECK(settingsBind(&settings, "attackMove", "Q") && settingsBind(&settings, "skip", "Enter"));
+    CHECK(settingsBind(&settings, "attackMove", "W") && settings.bindingCount == 2);
+    CHECK(settingsWrite(folder, &settings));
+    GameSettings reread;
+    CHECK(settingsLoad(folder, &reread, error, sizeof error));
+    CHECK(reread.bindingCount == 2 && strcmp(settingsBinding(&reread, "attackMove"), "W") == 0);
+    CHECK(strcmp(settingsBinding(&reread, "skip"), "Enter") == 0);
+    CHECK(settingsBinding(&reread, "gameMenu") == NULL);
+    writeText(PHANTOM_TEST_OUTPUT "/settings.lua", "settings = { keys = { { action = 1 } } }");
+    CHECK(!settingsLoad(folder, &reread, error, sizeof error) && reread.bindingCount == 0);
 }
 
 int main(void) {

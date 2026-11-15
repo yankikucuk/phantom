@@ -228,3 +228,22 @@ same key for half a second, beside the mouse and within the screen, and
 goes as soon as it leaves. Widgets take one with `widgetTooltip`. To time
 them, `widgetsBegin` now takes the frame's length and the screen's size in
 a `WidgetFrame`.
+
+### C2. Key bindings
+
+The machinery is core and the actions are the toolkit's. The platform
+names every key (`platformKeyName`, `platformKeyNamed`: "A", "F10",
+"Page Up"); the player's settings keep bindings by the names of the
+action and the key, in a list under `keys`, and know no actions;
+`engine/ui/keyBindings.h` resolves a game's actions against them, the
+settings' key where it is a key that may be bound and the default
+otherwise, and assigns a new key by swapping it with the action that had
+it. Escape always cancels and binds to nothing. The settings screen has a
+Keys page whenever the game gives bindings: every action with its key, a
+click waits for the next key, and Defaults restores them.
+
+The toolkit's actions are in `strategy/interface/interfaceKeys.h`: the
+four scroll directions, adding to the selection, the attack move, the
+formation, quick save and load, the game menu and skipping a cut-scene.
+The interface reads every key through them, from the bindings that the
+application resolves when a match or the front end starts.

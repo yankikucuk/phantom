@@ -31,25 +31,33 @@ static const Color NOTICE_BACK = {14, 15, 18, 215};
 static const Color NOTICE_TEXT = {240, 242, 246, 255};
 
 /*
- * The arrow keys are bound to the directions in which they scroll, on the
- * screen, so the picture slides the same way in every view.
+ * The scroll actions are bound to the directions in which they scroll, on
+ * the screen, so the picture slides the same way in every view.
  */
 typedef struct ScrollBinding {
-    PlatformKey key;
+    InterfaceAction action;
     float x;
     float y;
 } ScrollBinding;
 
 static const ScrollBinding SCROLL_BINDINGS[] = {
-    {PLATFORM_KEY_LEFT, -1.0F, 0.0F},
-    {PLATFORM_KEY_RIGHT, 1.0F, 0.0F},
-    {PLATFORM_KEY_UP, 0.0F, -1.0F},
-    {PLATFORM_KEY_DOWN, 0.0F, 1.0F},
+    {INTERFACE_ACTION_SCROLL_LEFT, -1.0F, 0.0F},
+    {INTERFACE_ACTION_SCROLL_RIGHT, 1.0F, 0.0F},
+    {INTERFACE_ACTION_SCROLL_UP, 0.0F, -1.0F},
+    {INTERFACE_ACTION_SCROLL_DOWN, 0.0F, 1.0F},
 };
 
-/* A arms an attack move for the next left click, and Alt held moves a group in formation. */
-static const PlatformKey ATTACK_MOVE_KEY = PLATFORM_KEY_A;
-static const PlatformKey FORMATION_KEY = PLATFORM_KEY_ALT;
+/* Tells whether the key of the action is held. */
+static bool actionHeld(const PlatformInput* input, const InterfaceView* view,
+                       InterfaceAction action) {
+    return input->keys[interfaceKey(view->keys, action)];
+}
+
+/* Tells whether the key of the action was pressed in this frame. */
+static bool actionPressed(const PlatformInput* input, const InterfaceView* view,
+                          InterfaceAction action) {
+    return input->keysPressed[interfaceKey(view->keys, action)];
+}
 
 void interfaceCreate(Interface* interface, uint8_t localPlayer) {
     *interface = (Interface){.localPlayer = localPlayer};
@@ -79,7 +87,7 @@ static void scroll(const PlatformInput* input, Camera* camera, const InterfaceVi
     float directionX = 0.0F;
     float directionY = 0.0F;
     for (size_t index = 0; index < sizeof SCROLL_BINDINGS / sizeof SCROLL_BINDINGS[0]; index++) {
-        if (input->keys[SCROLL_BINDINGS[index].key]) {
+        if (actionHeld(input, view, SCROLL_BINDINGS[index].action)) {
             directionX += SCROLL_BINDINGS[index].x;
             directionY += SCROLL_BINDINGS[index].y;
         }
@@ -324,7 +332,7 @@ static void orderToGround(Interface* interface, const PlatformInput* input,
         queueOrderFor(interface, view, harvest, COMPONENT_HARVESTER, 0);
         notMoving = COMPONENT_HARVESTER;
     }
-    if (input->keys[FORMATION_KEY]) {
+    if (actionHeld(input, view, INTERFACE_ACTION_FORMATION)) {
         flags |= COMMAND_FLAG_FORMATION;
     }
     Command move = {.type = COMMAND_MOVE, .flags = flags, .targetPosition = target};
@@ -479,7 +487,7 @@ static void place(Interface* interface, const PlatformInput* input, const Camera
 static void handleMap(Interface* interface, const PlatformInput* input, const Camera* camera,
                       const InterfaceView* view, bool overMap) {
     ScreenPoint mouse = {input->mouseX, input->mouseY};
-    bool adding = input->keys[PLATFORM_KEY_SHIFT];
+    bool adding = actionHeld(input, view, INTERFACE_ACTION_ADD_TO_SELECTION);
     if (interface->attackMoveArmed && overMap && input->leftPressed) {
         giveOrder(interface, input, camera, view, mouse);
         return;
@@ -576,7 +584,8 @@ static void armAttackMove(Interface* interface, const PlatformInput* input,
     for (uint32_t number = 0; number < interface->selectionCount && !canMove; number++) {
         canMove = hasComponents(view, interface->selection[number], COMPONENT_MOVEMENT, 0);
     }
-    if (input->keysPressed[ATTACK_MOVE_KEY] && canMove && !interface->placing) {
+    if (actionPressed(input, view, INTERFACE_ACTION_ATTACK_MOVE) && canMove &&
+        !interface->placing) {
         interface->attackMoveArmed = true;
     }
     if (input->keysPressed[PLATFORM_KEY_ESCAPE] || !canMove) {
@@ -628,8 +637,8 @@ static void describePanel(Interface* interface, const InterfaceView* view) {
 /* Shows the cut-scene alone and notes a request to skip it. */
 static void playCutscene(Interface* interface, const PlatformInput* input,
                          const InterfaceView* view) {
-    interface->skipAsked |=
-        input->keysPressed[PLATFORM_KEY_ESCAPE] || input->keysPressed[PLATFORM_KEY_SPACE];
+    interface->skipAsked |= input->keysPressed[PLATFORM_KEY_ESCAPE] ||
+                            actionPressed(input, view, INTERFACE_ACTION_SKIP);
     interface->dragging = false;
     panelClear(&interface->panel);
     videoPanelDescribeCutscene(&interface->panel, view->fonts, view->windowWidth,
@@ -654,8 +663,8 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
         interface->markerVisible = false;
     }
     interface->noticeAge += seconds;
-    interface->quickSaveAsked |= input->keysPressed[PLATFORM_KEY_F5];
-    interface->quickLoadAsked |= input->keysPressed[PLATFORM_KEY_F9];
+    interface->quickSaveAsked |= actionPressed(input, view, INTERFACE_ACTION_QUICK_SAVE);
+    interface->quickLoadAsked |= actionPressed(input, view, INTERFACE_ACTION_QUICK_LOAD);
     describePanel(interface, view);
 }
 

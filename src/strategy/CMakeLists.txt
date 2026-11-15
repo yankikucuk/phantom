@@ -109,6 +109,7 @@ target_link_libraries(phantomScene PUBLIC phantomRender phantomData PRIVATE phan
 # buildings, and the panels of missions and the lobby.
 add_library(phantomInterface STATIC
     interface/interface.c
+    interface/interfaceKeys.c
     interface/interfaceState.c
     interface/lobbyPanel.c
     interface/missionPanel.c

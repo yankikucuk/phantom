@@ -121,6 +121,15 @@ typedef struct PlatformInput {
 } PlatformInput;
 
 /*
+ * Returns the name of the key as players read it and settings files write
+ * it, such as "A", "F10" or "Page Up".
+ */
+const char* platformKeyName(PlatformKey key);
+
+/* Returns the key of the name that platformKeyName gives, or -1 for a name of no key. */
+int32_t platformKeyNamed(const char* name);
+
+/*
  * Opens a resizable window with the given title and size in window
  * coordinates, and connects it to a GPU device with the pipelines of
  * graphics.h. It returns NULL and prints the reason when that fails. The

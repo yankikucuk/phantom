@@ -19,13 +19,15 @@ void gameMenuToggle(GameMenu* menu) {
 }
 
 GameMenuChoice gameMenuDescribe(GameMenu* menu, WidgetContext* widgets, const Fonts* fonts,
-                                float width, float height, GameSettings* settings, bool canSave) {
+                                float width, float height, GameSettings* settings,
+                                KeyBindings* bindings, bool canSave) {
     if (menu->page == GAME_MENU_CLOSED) {
         return GAME_MENU_NOTHING;
     }
     menuVeil(widgets->list, width, height);
     if (menu->page == GAME_MENU_SETTINGS) {
-        if (settingsScreenDescribe(widgets, fonts, width, height, settings)) {
+        if (settingsScreenDescribe(&menu->settings, widgets, fonts, width, height, settings,
+                                   bindings)) {
             menu->page = GAME_MENU_MAIN;
             return GAME_MENU_SETTINGS_CHANGED;
         }
@@ -48,6 +50,7 @@ GameMenuChoice gameMenuDescribe(GameMenu* menu, WidgetContext* widgets, const Fo
             choice = choices[row];
             if (row == 2) {
                 menu->page = GAME_MENU_SETTINGS;
+                menu->settings = (SettingsScreen){0};
             }
         }
     }

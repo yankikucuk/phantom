@@ -546,8 +546,9 @@ typedef struct Screen {
     uint32_t savesShown;
     GameMenu menu;
     GameMenuChoice menuChoice;
-    /* The player's settings, read when the match starts. */
+    /* The player's settings, read when the match starts, and the keys they bind. */
     GameSettings playerSettings;
+    KeyBindings keyBindings;
     Camera camera;
     PlatformInput input;
     /* The player whose interface the window shows: the first, or the slot of a multiplayer game. */
@@ -883,8 +884,9 @@ static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel
     widgetsBegin(&screen->menuWidgets, list, fonts, &screen->input,
                  (WidgetFrame){seconds, width, height});
     if (screen->menu.page != GAME_MENU_CLOSED) {
-        screen->menuChoice = gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width,
-                                              height, &screen->playerSettings, !match->replaying);
+        screen->menuChoice =
+            gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width, height,
+                             &screen->playerSettings, &screen->keyBindings, !match->replaying);
     } else {
         screen->menuChoice =
             gameMenuDescribeEnd(&screen->menuWidgets, fonts, width, height,
@@ -921,6 +923,7 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         .fonts = rendererFonts(screen->renderer),
         .visibility = viewOf(screen),
         .mission = matchMissionStatus(match),
+        .keys = &screen->keyBindings,
     };
     InterfaceVideo cutscene = {0};
     InterfaceVideo panelVideo = {0};
@@ -1101,7 +1104,8 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
     screen->menu.page = GAME_MENU_CLOSED;
     screen->menuChoice = GAME_MENU_NOTHING;
     while (platformPollEvents(screen->platform, &screen->input)) {
-        if (screen->input.keysPressed[PLATFORM_KEY_F10] && !showsEnd(match)) {
+        PlatformKey menuKey = interfaceKey(&screen->keyBindings, INTERFACE_ACTION_GAME_MENU);
+        if (screen->input.keysPressed[menuKey] && !showsEnd(match)) {
             gameMenuToggle(&screen->menu);
         }
         uint64_t now = platformNanoseconds();
@@ -1233,6 +1237,8 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
         !settingsLoad(screen->saveFolder, &screen->playerSettings, error, sizeof error)) {
         fprintf(stderr, "phantom: %s; the default settings are used\n", error);
     }
+    keyBindingsResolve(&screen->keyBindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT,
+                       &screen->playerSettings);
     screen->audio = startAudio(match, settings, &screen->playerSettings, screen->localPlayer);
     screen->missionMusic[0] = '\0';
     if (!startFog(match, screen)) {
@@ -1382,6 +1388,7 @@ typedef struct FrontEndState {
     GameDefinitions definitions;
     char saveFolder[PATH_CAPACITY];
     GameSettings playerSettings;
+    KeyBindings keyBindings;
     CampaignList campaigns;
 } FrontEndState;
 
@@ -1407,6 +1414,8 @@ static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState*
         !settingsLoad(state->saveFolder, &state->playerSettings, error, sizeof error)) {
         fprintf(stderr, "phantom: %s; the default settings are used\n", error);
     }
+    keyBindingsResolve(&state->keyBindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT,
+                       &state->playerSettings);
     campaignList(&settings->content, &state->campaigns);
     FrontEndSetup setup = {
         .platform = screen->platform,
@@ -1415,6 +1424,7 @@ static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState*
         .content = &settings->content,
         .saveFolder = state->saveFolder,
         .settings = &state->playerSettings,
+        .keys = &state->keyBindings,
         .campaignCount = state->campaigns.count,
     };
     for (uint32_t number = 0; number < state->campaigns.count; number++) {

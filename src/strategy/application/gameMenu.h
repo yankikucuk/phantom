@@ -2,6 +2,7 @@
 
 #include "engine/data/settings.h"
 #include "engine/render/fonts.h"
+#include "engine/ui/menus.h"
 #include "engine/ui/panelBuilder.h"
 #include "engine/ui/widgets.h"
 #include "strategy/mission/missionStatus.h"
@@ -36,6 +37,7 @@ typedef enum GameMenuPage {
 
 typedef struct GameMenu {
     GameMenuPage page;
+    SettingsScreen settings;
 } GameMenu;
 
 /* Opens the menu at its first page, or closes it. */
@@ -43,12 +45,13 @@ void gameMenuToggle(GameMenu* menu);
 
 /*
  * Describes the open menu over the game with its widgets, and returns the
- * player's choice. The settings page changes the settings at once and
- * answers GAME_MENU_SETTINGS_CHANGED when the player leaves it, so the
- * caller writes them and applies the volumes.
+ * player's choice. The settings page changes the settings and the key
+ * bindings at once and answers GAME_MENU_SETTINGS_CHANGED when the player
+ * leaves it, so the caller writes them and applies the volumes.
  */
 GameMenuChoice gameMenuDescribe(GameMenu* menu, WidgetContext* widgets, const Fonts* fonts,
-                                float width, float height, GameSettings* settings, bool canSave);
+                                float width, float height, GameSettings* settings,
+                                KeyBindings* bindings, bool canSave);
 
 /*
  * Describes the screen at the end of a mission for the local player,

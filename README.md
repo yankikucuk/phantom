@@ -313,6 +313,13 @@ drawn at the refresh rate of the display, between the last two ticks.
 
 During a cut-scene, Escape or Space skips it.
 
+Every key of the table, and F10 for the game menu, can be bound to another
+key on the Keys page of the settings, in the main menu or the game menu:
+click an action and press its new key, or Escape to keep the old one. A
+key that another action had goes to that action in return, and Defaults
+restores them all. The bindings are written into `settings.lua` in the
+player's folder, as a list of `{ action = "attackMove", key = "A" }`.
+
 Units answer with a short sound when they are selected or given an order,
 the sidebar clicks, and a refusal buzzes, for example when a building does
 not fit where it is placed.

@@ -3,6 +3,7 @@
 #include "engine/data/content.h"
 #include "engine/data/settings.h"
 #include "engine/platform/platform.h"
+#include "engine/ui/keyBindings.h"
 #include "strategy/data/mapList.h"
 #include "strategy/match/match.h"
 
@@ -45,6 +46,8 @@ typedef struct FrontEndSetup {
     const char* saveFolder;
     /* The player's settings, which the settings screen changes and writes into the folder. */
     GameSettings* settings;
+    /* The keys of the interface's actions, which the settings screen rebinds. */
+    KeyBindings* keys;
     /* The computer opponents that skirmishes offer, the first chosen by default. */
     const char* opponentNames[FRONT_END_MAX_OPPONENT_NAMES];
     uint32_t opponentCount;

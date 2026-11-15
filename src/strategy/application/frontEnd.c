@@ -58,6 +58,7 @@ struct FrontEnd {
     PlatformInput input;
     /* When the last frame was drawn, by platformNanoseconds, which times the tooltips. */
     uint64_t lastFrame;
+    SettingsScreen settingsScreen;
     float width;
     float height;
     const Fonts* fonts;
@@ -158,6 +159,8 @@ static void goTo(FrontEnd* front, FrontEndScreen screen) {
         listMaps(front, screen == SCREEN_MISSIONS);
     } else if (screen == SCREEN_LOAD) {
         listSaves(front);
+    } else if (screen == SCREEN_SETTINGS) {
+        front->settingsScreen = (SettingsScreen){0};
     }
 }
 
@@ -388,8 +391,8 @@ static void describeMultiplayer(FrontEnd* front) {
 }
 
 static void describeSettings(FrontEnd* front) {
-    if (settingsScreenDescribe(&front->widgets, front->fonts, front->width, front->height,
-                               front->setup->settings)) {
+    if (settingsScreenDescribe(&front->settingsScreen, &front->widgets, front->fonts, front->width,
+                               front->height, front->setup->settings, front->setup->keys)) {
         settingsWrite(front->setup->saveFolder, front->setup->settings);
         goTo(front, SCREEN_MAIN);
     }

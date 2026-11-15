@@ -14,7 +14,36 @@ static const char* const VOLUME_NAMES[SETTINGS_VOLUME_COUNT] = {
 };
 
 GameSettings settingsDefaults(void) {
-    return (GameSettings){{80, 60, 100, 100, 100}, "en"};
+    GameSettings settings = {.volumes = {80, 60, 100, 100, 100}, .language = "en"};
+    return settings;
+}
+
+const char* settingsBinding(const GameSettings* settings, const char* action) {
+    for (uint32_t number = 0; number < settings->bindingCount; number++) {
+        if (strcmp(settings->bindings[number].action, action) == 0) {
+            return settings->bindings[number].key;
+        }
+    }
+    return NULL;
+}
+
+bool settingsBind(GameSettings* settings, const char* action, const char* key) {
+    if (strlen(action) >= SETTINGS_ACTION_CAPACITY || strlen(key) >= SETTINGS_KEY_CAPACITY) {
+        return false;
+    }
+    uint32_t number = 0;
+    while (number < settings->bindingCount &&
+           strcmp(settings->bindings[number].action, action) != 0) {
+        number++;
+    }
+    if (number == SETTINGS_MAX_BINDINGS) {
+        return false;
+    }
+    SettingsBinding* binding = &settings->bindings[number];
+    snprintf(binding->action, sizeof binding->action, "%s", action);
+    snprintf(binding->key, sizeof binding->key, "%s", key);
+    settings->bindingCount += number == settings->bindingCount;
+    return true;
 }
 
 bool settingsWrite(const char* folder, const GameSettings* settings) {
@@ -32,7 +61,17 @@ bool settingsWrite(const char* folder, const GameSettings* settings) {
     for (uint32_t volume = 0; volume < SETTINGS_VOLUME_COUNT; volume++) {
         fprintf(file, "        %s = %u,\n", VOLUME_NAMES[volume], settings->volumes[volume]);
     }
-    fprintf(file, "    },\n}\n");
+    fprintf(file, "    },\n");
+    if (settings->bindingCount > 0) {
+        fprintf(file, "    keys = {\n");
+        for (uint32_t number = 0; number < settings->bindingCount; number++) {
+            const SettingsBinding* binding = &settings->bindings[number];
+            fprintf(file, "        { action = \"%s\", key = \"%s\" },\n", binding->action,
+                    binding->key);
+        }
+        fprintf(file, "    },\n");
+    }
+    fprintf(file, "}\n");
     return fclose(file) == 0;
 }
 
@@ -78,6 +117,40 @@ static bool readLanguage(Loader* loader, GameSettings* settings) {
     return true;
 }
 
+/* Reads one binding of the keys list, the table on the top of the loader. */
+static bool readBinding(Loader* loader, uint32_t position, GameSettings* settings) {
+    char place[64];
+    snprintf(place, sizeof place, "settings.keys[%u]", position);
+    char action[SETTINGS_ACTION_CAPACITY];
+    char key[SETTINGS_KEY_CAPACITY];
+    return loaderText(loader, place, "action", action, sizeof action) &&
+           loaderText(loader, place, "key", key, sizeof key) &&
+           (settingsBind(settings, action, key) ||
+            loaderFail(loader, "settings: keys binds more than %d actions", SETTINGS_MAX_BINDINGS));
+}
+
+/* Reads the bound keys, a list of tables of an action and a key, when the settings have one. */
+static bool readBindings(Loader* loader, GameSettings* settings) {
+    if (!scriptHasField(loader->script, "keys")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "settings", "keys")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = true;
+    for (uint32_t position = 1; valid && position <= count; position++) {
+        valid = scriptOpenElement(loader->script, position) ||
+                loaderFail(loader, "settings: keys[%u] must be a table", position);
+        if (valid) {
+            valid = readBinding(loader, position, settings);
+            scriptClose(loader->script);
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
 bool settingsLoad(const char* folder, GameSettings* settings, char* error, size_t errorCapacity) {
     *settings = settingsDefaults();
     char path[PATH_CAPACITY];
@@ -104,7 +177,7 @@ bool settingsLoad(const char* folder, GameSettings* settings, char* error, size_
     }
     bool valid = loaderRun(&loader, trimmed, "settings.lua") &&
                  loaderOpenGlobal(&loader, "settings") && readLanguage(&loader, settings) &&
-                 readVolumes(&loader, settings);
+                 readVolumes(&loader, settings) && readBindings(&loader, settings);
     loaderEnd(&loader);
     if (!valid) {
         *settings = settingsDefaults();
