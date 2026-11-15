@@ -3,6 +3,9 @@
  * the sections in their order, and the header alone as a list of saved
  * games reads it. Damaged, truncated, foreign and newer files must be
  * refused with a reason, and a failed write must keep the older file.
+ * Sections are compressed, so a repetitive one takes little room, and a
+ * file of the first format, whose sections are stored as they are, still
+ * reads.
  */
 
 #include "engine/save/saveFile.h"
@@ -161,9 +164,47 @@ static void testFailedWriteKeepsOldFile(void) {
     saveFileRelease(&file);
 }
 
+/* A section of the same byte over and over is stored in far fewer bytes than it holds. */
+static void testCompression(void) {
+    static uint8_t repetitive[256 * 1024];
+    memset(repetitive, 7, sizeof repetitive);
+    SaveHeader header = sampleHeader();
+    SaveSection section = {{'R', 'E', 'P', 'T'}, 1, repetitive, sizeof repetitive};
+    char error[SAVE_ERROR_CAPACITY];
+    CHECK(saveFileWrite(PATH, &header, &section, 1, error, sizeof error));
+    size_t size = 0;
+    uint8_t* bytes = readBytes(PATH, &size);
+    CHECK(size < sizeof repetitive / 50);
+    free(bytes);
+    SaveFile file;
+    CHECK(saveFileRead(PATH, &file, error, sizeof error));
+    const SaveSection* read = saveFileSection(&file, "REPT");
+    CHECK(read != NULL && read->size == sizeof repetitive);
+    CHECK(memcmp(read->bytes, repetitive, sizeof repetitive) == 0);
+    saveFileRelease(&file);
+}
+
+/* A file of the first format, written before sections were compressed, reads as it did. */
+static void testFirstFormat(void) {
+    const char* path = PHANTOM_FIXTURE_FOLDER "/saves/version1.phs";
+    SaveFile file;
+    char error[SAVE_ERROR_CAPACITY];
+    CHECK(saveFileRead(path, &file, error, sizeof error));
+    checkHeader(&file.header);
+    CHECK(memcmp(file.header.thumbnail, thumbnail, sizeof thumbnail) == 0);
+    const SaveSection* simulation = saveFileSection(&file, "SIMU");
+    CHECK(simulation != NULL && memcmp(simulation->bytes, SIMULATION, sizeof SIMULATION) == 0);
+    saveFileRelease(&file);
+    SaveHeader header;
+    CHECK(saveFileReadHeader(path, &header, error, sizeof error));
+    checkHeader(&header);
+}
+
 int main(void) {
     testRoundTrip();
+    testFirstFormat();
     testRefusals();
     testFailedWriteKeepsOldFile();
+    testCompression();
     return EXIT_SUCCESS;
 }

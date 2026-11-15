@@ -14,8 +14,14 @@
  * numbers are little-endian.
  *
  *   file      "PHANTOMS", format version (u32), section count (u32)
- *   section   tag (4 bytes), version (u32), size (u64), checksum (u64,
- *             FNV-1a over the tag, the version and the bytes), the bytes
+ *   section   tag (4 bytes), version (u32), size (u64), stored size
+ *             (u64), checksum (u64, FNV-1a over the tag, the version and
+ *             the bytes), the stored bytes: the bytes compressed with
+ *             zlib's deflate, or the bytes themselves when the stored size
+ *             equals the size, as when deflate would not make them smaller
+ *
+ * The first version of the format stored every section's bytes as they
+ * are, without the stored size; such files are read as before.
  *   header    engine version, map name, definitions hash (u64), map hash
  *             (u64), whether a mission runs (u8), mission hash (u64), seed
  *             (u64), ticks per second (u32), tick (u32), seconds since 1970
@@ -29,7 +35,7 @@
  */
 
 enum {
-    SAVE_FORMAT_VERSION = 1,
+    SAVE_FORMAT_VERSION = 2,
     SAVE_HEADER_VERSION = 1,
     SAVE_MAX_SECTIONS = 16,
     SAVE_TEXT_CAPACITY = 64,
@@ -65,10 +71,14 @@ typedef struct SaveSection {
     size_t size;
 } SaveSection;
 
-/* A saved game read into memory. Its sections and thumbnail point into its bytes. */
+/*
+ * A saved game read into memory. Its sections and thumbnail point into its
+ * bytes, or, for compressed sections, into the bytes they were unpacked to.
+ */
 typedef struct SaveFile {
     uint8_t* bytes;
     size_t size;
+    uint8_t* unpacked;
     SaveHeader header;
     uint32_t sectionCount;
     SaveSection sections[SAVE_MAX_SECTIONS];

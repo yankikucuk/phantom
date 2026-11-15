@@ -12,6 +12,7 @@
 #include "strategy/application/frontEnd.h"
 #include "check.h"
 #include "engine/platform/graphics.h"
+#include "engine/save/saveFile.h"
 #include "engine/ui/menus.h"
 #include "network/netDiscovery.h"
 #include "network/netTransport.h"
@@ -145,6 +146,40 @@ static void testLoadSettingsCampaignAndQuit(void) {
 }
 
 /*
+ * A saved game with a red thumbnail in the player's folder shows that
+ * thumbnail beside the list of the Load screen, where the game is chosen
+ * first.
+ */
+static void testSavedGameThumbnail(void) {
+    static uint8_t red[8 * 4 * 4];
+    for (size_t pixel = 0; pixel < sizeof red / 4; pixel++) {
+        red[pixel * 4] = 220;
+        red[pixel * 4 + 3] = 255;
+    }
+    SaveHeader header = {.mapName = "crossing",
+                         .ticksPerSecond = 30,
+                         .tick = 900,
+                         .thumbnailWidth = 8,
+                         .thumbnailHeight = 4,
+                         .thumbnail = red};
+    char error[SAVE_ERROR_CAPACITY];
+    CHECK(saveFileWrite(PLAYER_FOLDER "thumbnailed.phs", &header, NULL, 0, error, sizeof error));
+    FrontEndSetup setup = setupOf();
+    FrontEndResult result = {0};
+    FrontEnd* front = openFrontEnd(&setup, &result);
+    clickMain(front, 3);
+    PlatformInput nothing = {0};
+    frontEndFrame(front, &nothing);
+    GraphicsImage picture;
+    CHECK(graphicsReadFrame(platform, &picture));
+    const uint8_t* pixel = picture.pixels + ((size_t)150 * (size_t)picture.width + 1100) * 4;
+    CHECK(pixel[0] > 180 && pixel[1] < 60 && pixel[2] < 60);
+    graphicsFreeImage(&picture);
+    frontEndDestroy(front);
+    remove(PLAYER_FOLDER "thumbnailed.phs");
+}
+
+/*
  * A beacon on the loopback address announces a game, which the multiplayer
  * screen lists; choosing it puts its address into the field to join. When
  * another program holds the discovery port, the list stays empty and the
@@ -192,6 +227,7 @@ int main(void) {
     testSkirmishAndMission();
     testLoadSettingsCampaignAndQuit();
     testGamesOnTheNetwork();
+    testSavedGameThumbnail();
     platformDestroy(platform);
     return EXIT_SUCCESS;
 }

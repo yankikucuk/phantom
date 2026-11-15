@@ -458,3 +458,22 @@ replay still checks every stored hash.
 
 The chat panel of E2 is this group's other part in the toolkit; with E5
 the group is complete.
+
+## F. Saving, sound and text
+
+### F1. Compressed saved games and thumbnails
+
+The format is core (`engine/save/saveFile.c`, its second version): every
+section carries its size and its stored size, and its bytes are deflated
+with miniz unless that would not make them smaller; the checksum covers
+the bytes before compression, so a damaged file is still refused, and the
+first version reads as before, as a committed fixture checks. Saved games
+of the test game shrink from about 78 to 16 kilobytes.
+
+The thumbnail, which the format held room for since the start, is now
+drawn (`rendererThumbnail`, the toolkit's renderer): the minimap's picture
+of the whole map as the local player sees it, with a dot in its owner's
+colour for every entity in sight, at most 192 pixels along its longer
+edge. Every game saved from the window carries one. The engine's panels
+gained an image item (`PANEL_IMAGE`), and the Load screen shows the chosen
+game's thumbnail beside the list.

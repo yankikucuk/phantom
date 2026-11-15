@@ -47,7 +47,7 @@ target_link_libraries(phantomTerrain PUBLIC phantomEngineData PRIVATE phantomWar
 # Saved game files, which store the sections that the other layers write.
 add_library(phantomSave STATIC
     save/saveFile.c)
-target_link_libraries(phantomSave PUBLIC phantomCore PRIVATE phantomWarnings)
+target_link_libraries(phantomSave PUBLIC phantomCore PRIVATE miniz phantomWarnings)
 target_compile_definitions(phantomSave PRIVATE PHANTOM_ENGINE_VERSION="${PROJECT_VERSION}")
 
 # The translated shaders in shaders/compiled are embedded into a generated

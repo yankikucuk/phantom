@@ -126,6 +126,14 @@ bool panelRendererDrawItem(const PanelRenderer* panels, SpriteBatch* batch, cons
     case PANEL_TEXT:
         drawText(panels, batch, item);
         return true;
+    case PANEL_IMAGE:
+        /* The image is its own mask, which the white owner's colour leaves as it is. */
+        if (item->texture != NULL) {
+            spriteBatchUseTextures(batch, item->texture, item->texture);
+            spriteBatchAddRectangle(batch, item->left, item->top, item->width, item->height, whole,
+                                    item->color, WHITE);
+        }
+        return true;
     case PANEL_VIDEO:
         if (item->video != NULL) {
             spriteBatchUseVideo(batch, item->video);

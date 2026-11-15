@@ -2159,3 +2159,56 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     cameraWorldToClip(camera, frame.worldToClip);
     graphicsDrawFrame(renderer->platform, &frame);
 }
+
+/* Paints a square dot of the colour into the picture, kept within its edges. */
+static void paintDot(GraphicsImage* image, int32_t centreX, int32_t centreY, int32_t radius,
+                     Color color) {
+    for (int32_t y = centreY - radius; y <= centreY + radius; y++) {
+        for (int32_t x = centreX - radius; x <= centreX + radius; x++) {
+            if (x < 0 || y < 0 || x >= image->width || y >= image->height) {
+                continue;
+            }
+            uint8_t* pixel = image->pixels + ((size_t)y * (size_t)image->width + (size_t)x) * 4;
+            pixel[0] = color.red;
+            pixel[1] = color.green;
+            pixel[2] = color.blue;
+            pixel[3] = 255;
+        }
+    }
+}
+
+bool rendererThumbnail(Renderer* renderer, const RenderScene* scene, uint32_t largestEdge,
+                       GraphicsImage* image) {
+    const GameMap* map = scene->map;
+    composeMinimap(renderer, scene);
+    uint32_t longest = map->width > map->height ? map->width : map->height;
+    float scale = (float)largestEdge / (float)(longest > 0 ? longest : 1);
+    int width = (int)fmaxf(1.0F, floorf((float)map->width * scale));
+    int height = (int)fmaxf(1.0F, floorf((float)map->height * scale));
+    *image = (GraphicsImage){malloc((size_t)width * (size_t)height * 4), width, height};
+    if (image->pixels == NULL) {
+        return false;
+    }
+    /* Every pixel takes the minimap's cell under its middle, which scales either way. */
+    for (int y = 0; y < height; y++) {
+        uint32_t row = (uint32_t)(((float)y + 0.5F) / scale);
+        row = row < map->height ? row : map->height - 1;
+        for (int x = 0; x < width; x++) {
+            uint32_t column = (uint32_t)(((float)x + 0.5F) / scale);
+            column = column < map->width ? column : map->width - 1;
+            memcpy(image->pixels + ((size_t)y * (size_t)width + (size_t)x) * 4,
+                   renderer->minimapImage.pixels + ((size_t)row * map->width + column) * 4, 4);
+        }
+    }
+    int32_t radius = scale >= 3.0F ? (int32_t)(scale / 3.0F) : 0;
+    for (uint32_t number = 0; number < scene->current->entityCount; number++) {
+        const EntityView* view = &scene->current->entities[number];
+        if (!seesEntity(scene, view)) {
+            continue;
+        }
+        int32_t x = (int32_t)(fixedToFloat(view->position.x) * scale);
+        int32_t y = (int32_t)(((float)map->height - fixedToFloat(view->position.y)) * scale);
+        paintDot(image, x, y, radius, playerColor(map, view->owner));
+    }
+    return true;
+}

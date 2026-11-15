@@ -37,6 +37,16 @@ void panelClear(PanelList* list) {
     list->count = 0;
 }
 
+void panelAddImage(PanelList* list, const GraphicsTexture* texture, PanelBox area) {
+    panelAddItem(list, (PanelItem){.kind = PANEL_IMAGE,
+                                   .left = area.left,
+                                   .top = area.top,
+                                   .width = area.width,
+                                   .height = area.height,
+                                   .color = {255, 255, 255, 255},
+                                   .texture = texture});
+}
+
 void panelAddItem(PanelList* list, PanelItem item) {
     if (list->count < PANEL_MAX_ITEMS) {
         list->items[list->count++] = item;

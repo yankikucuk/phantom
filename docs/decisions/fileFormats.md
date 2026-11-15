@@ -57,6 +57,11 @@ of the two follows.
 The fourth section holds the state of the interface, such as the camera
 position, the selection and the control groups.
 
+From the second version of the format, every section's bytes are stored
+compressed with zlib's deflate, or as they are when that would not make
+them smaller; the checksum covers the bytes as they were before, and files
+of the first version are still read (ninthMilestone.md, F1).
+
 The engine also writes the commands that wait in the queue for a later
 tick and, with the computer opponent, the state of each opponent, each in
 a section of its own. The sections are described in

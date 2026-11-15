@@ -3,6 +3,8 @@
 #include "engine/core/byteStream.h"
 #include "engine/core/stateHash.h"
 
+#include "miniz.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,9 +12,14 @@
 enum {
     MAGIC_SIZE = 8,
     FILE_HEADER_SIZE = MAGIC_SIZE + 8,
-    SECTION_HEADER_SIZE = 24,
+    /* A section's start: the first version had no stored size. */
+    FIRST_SECTION_HEADER_SIZE = 24,
+    SECTION_HEADER_SIZE = 32,
     TEMPORARY_PATH_CAPACITY = 1100,
 };
+
+/* A saved game's sections hold at most this many bytes in all once unpacked. */
+static const uint64_t LARGEST_UNPACKED = 1ULL << 31;
 
 static const char MAGIC[MAGIC_SIZE] = {'P', 'H', 'A', 'N', 'T', 'O', 'M', 'S'};
 static const char HEADER_TAG[4] = {'H', 'E', 'A', 'D'};
@@ -86,13 +93,28 @@ static bool readHeader(ByteReader* reader, SaveHeader* header) {
     return !reader->broken && byteReaderRemaining(reader) == 0;
 }
 
-static void writeSection(ByteWriter* writer, const char tag[4], uint32_t version,
+/*
+ * Writes a section with its bytes compressed, or as they are when deflate
+ * does not make them smaller. It returns false when memory runs out.
+ */
+static bool writeSection(ByteWriter* writer, const char tag[4], uint32_t version,
                          const uint8_t* bytes, size_t size) {
+    mz_ulong packedSize = mz_compressBound((mz_ulong)size);
+    uint8_t* packed = size > 0 ? malloc(packedSize) : NULL;
+    bool compressed =
+        packed != NULL &&
+        mz_compress2(packed, &packedSize, bytes, (mz_ulong)size, MZ_DEFAULT_COMPRESSION) == MZ_OK &&
+        packedSize < size;
+    const uint8_t* stored = compressed ? packed : bytes;
+    size_t storedSize = compressed ? (size_t)packedSize : size;
     byteWrite(writer, tag, 4);
     byteWriteNumber(writer, version, 4);
     byteWriteNumber(writer, size, 8);
+    byteWriteNumber(writer, storedSize, 8);
     byteWriteNumber(writer, checksumOf(tag, version, bytes, size), 8);
-    byteWrite(writer, bytes, size);
+    byteWrite(writer, stored, storedSize);
+    free(packed);
+    return size == 0 || packed != NULL;
 }
 
 /*
@@ -129,12 +151,14 @@ bool saveFileWrite(const char* path, const SaveHeader* header, const SaveSection
     byteWrite(&writer, MAGIC, MAGIC_SIZE);
     byteWriteNumber(&writer, SAVE_FORMAT_VERSION, 4);
     byteWriteNumber(&writer, sectionCount + 1, 4);
-    writeSection(&writer, HEADER_TAG, SAVE_HEADER_VERSION, headerBytes.bytes, headerBytes.size);
+    bool packed =
+        writeSection(&writer, HEADER_TAG, SAVE_HEADER_VERSION, headerBytes.bytes, headerBytes.size);
     for (uint32_t number = 0; number < sectionCount; number++) {
         const SaveSection* section = &sections[number];
-        writeSection(&writer, section->tag, section->version, section->bytes, section->size);
+        packed &=
+            writeSection(&writer, section->tag, section->version, section->bytes, section->size);
     }
-    bool built = !writer.failed && !headerBytes.failed;
+    bool built = packed && !writer.failed && !headerBytes.failed;
     byteWriterRelease(&headerBytes);
     char temporaryPath[TEMPORARY_PATH_CAPACITY];
     int length = snprintf(temporaryPath, sizeof temporaryPath, "%s.part", path);
@@ -174,9 +198,12 @@ static uint8_t* readWholeFile(const char* path, size_t* size) {
     return bytes;
 }
 
-/* Checks the start of the file and returns the number of its sections, or zero. */
-static uint32_t readFileHeader(ByteReader* reader, char* error, size_t errorCapacity,
-                               const char* path) {
+/*
+ * Checks the start of the file and returns the number of its sections, or
+ * zero, and writes the format's version.
+ */
+static uint32_t readFileHeader(ByteReader* reader, uint32_t* format, char* error,
+                               size_t errorCapacity, const char* path) {
     const uint8_t* magic = byteRead(reader, MAGIC_SIZE);
     if (magic == NULL || memcmp(magic, MAGIC, MAGIC_SIZE) != 0) {
         fail(error, errorCapacity, "the file is not a saved game", path);
@@ -192,41 +219,82 @@ static uint32_t readFileHeader(ByteReader* reader, char* error, size_t errorCapa
         fail(error, errorCapacity, "the saved game is damaged", path);
         return 0;
     }
+    *format = (uint32_t)version;
     return (uint32_t)count;
 }
 
-/* The fixed part that starts every section. */
+/* The fixed part that starts every section; the first format stores every section as it is. */
 typedef struct SectionStart {
     char tag[4];
     uint32_t version;
     uint64_t size;
+    uint64_t storedSize;
     uint64_t checksum;
 } SectionStart;
 
-static bool readSectionStart(ByteReader* reader, SectionStart* start) {
+static bool readSectionStart(ByteReader* reader, uint32_t format, SectionStart* start) {
     const uint8_t* tag = byteRead(reader, 4);
     start->version = (uint32_t)byteReadNumber(reader, 4);
     start->size = byteReadNumber(reader, 8);
+    start->storedSize = format >= 2 ? byteReadNumber(reader, 8) : start->size;
     start->checksum = byteReadNumber(reader, 8);
-    if (tag == NULL || reader->broken) {
+    if (tag == NULL || reader->broken || start->storedSize > start->size ||
+        start->size > LARGEST_UNPACKED) {
         return false;
     }
     memcpy(start->tag, tag, 4);
     return true;
 }
 
-/* Reads the next section and checks its checksum. */
-static bool readSection(ByteReader* reader, SaveSection* section) {
+/*
+ * Unpacks a section's stored bytes into the place, which holds its size,
+ * and checks its checksum; a section stored as it is is only checked.
+ */
+static bool unpackSection(const SectionStart* start, const uint8_t* stored, uint8_t* place) {
+    if (start->storedSize == start->size) {
+        memcpy(place, stored, (size_t)start->size);
+    } else {
+        mz_ulong unpacked = (mz_ulong)start->size;
+        if (mz_uncompress(place, &unpacked, stored, (mz_ulong)start->storedSize) != MZ_OK ||
+            unpacked != start->size) {
+            return false;
+        }
+    }
+    return checksumOf(start->tag, start->version, place, (size_t)start->size) == start->checksum;
+}
+
+/*
+ * Reads the starts of every section to find how many bytes they unpack
+ * to, and leaves the reader where it was. It returns false for a file
+ * whose sections run past its end.
+ */
+static bool measureSections(ByteReader reader, uint32_t format, uint32_t count, uint64_t* total) {
+    *total = 0;
+    for (uint32_t number = 0; number < count; number++) {
+        SectionStart start;
+        if (!readSectionStart(&reader, format, &start) ||
+            start.storedSize > byteReaderRemaining(&reader) ||
+            byteRead(&reader, (size_t)start.storedSize) == NULL) {
+            return false;
+        }
+        *total += start.size;
+    }
+    return *total <= LARGEST_UNPACKED;
+}
+
+/* Reads the next section, unpacked into the place, and checks its checksum. */
+static bool readSection(ByteReader* reader, uint32_t format, uint8_t* place, SaveSection* section) {
     SectionStart start;
-    if (!readSectionStart(reader, &start) || start.size > byteReaderRemaining(reader)) {
+    if (!readSectionStart(reader, format, &start) ||
+        start.storedSize > byteReaderRemaining(reader)) {
         return false;
     }
     memcpy(section->tag, start.tag, 4);
     section->version = start.version;
     section->size = (size_t)start.size;
-    section->bytes = byteRead(reader, section->size);
-    return section->bytes != NULL &&
-           checksumOf(start.tag, start.version, section->bytes, section->size) == start.checksum;
+    section->bytes = place;
+    const uint8_t* stored = byteRead(reader, (size_t)start.storedSize);
+    return stored != NULL && unpackSection(&start, stored, place);
 }
 
 /* The header must be the first section, so a list can read it alone. */
@@ -253,14 +321,20 @@ bool saveFileRead(const char* path, SaveFile* file, char* error, size_t errorCap
         return fail(error, errorCapacity, "the saved game cannot be read", path);
     }
     ByteReader reader = byteReaderOf(file->bytes, file->size);
-    uint32_t count = readFileHeader(&reader, error, errorCapacity, path);
+    uint32_t format = 0;
+    uint32_t count = readFileHeader(&reader, &format, error, errorCapacity, path);
     if (count == 0) {
         saveFileRelease(file);
         return false;
     }
-    bool valid = true;
+    uint64_t total = 0;
+    bool valid = measureSections(reader, format, count, &total);
+    file->unpacked = valid ? malloc(total > 0 ? (size_t)total : 1) : NULL;
+    valid = file->unpacked != NULL;
+    uint8_t* place = file->unpacked;
     for (uint32_t number = 0; valid && number < count; number++) {
-        valid = readSection(&reader, &file->sections[number]);
+        valid = readSection(&reader, format, place, &file->sections[number]);
+        place += file->sections[number].size;
     }
     if (!valid || byteReaderRemaining(&reader) != 0) {
         saveFileRelease(file);
@@ -276,14 +350,20 @@ bool saveFileRead(const char* path, SaveFile* file, char* error, size_t errorCap
     return true;
 }
 
-/* Reads the bytes of the first section from a file whose start has been read already. */
+/* Reads and unpacks the first section from a file whose start has been read already. */
 static uint8_t* readFirstSection(FILE* stream, const SectionStart* start) {
     /* A header holds a few texts and numbers and a thumbnail of at most 512 by 512 pixels. */
     uint64_t largest = 4096 + 4ULL * SAVE_MAX_THUMBNAIL_EDGE * SAVE_MAX_THUMBNAIL_EDGE;
-    uint8_t* bytes = start->size > 0 && start->size <= largest ? malloc((size_t)start->size) : NULL;
-    if (bytes != NULL &&
-        (fread(bytes, 1, (size_t)start->size, stream) != start->size ||
-         checksumOf(start->tag, start->version, bytes, (size_t)start->size) != start->checksum)) {
+    if (start->size == 0 || start->size > largest) {
+        return NULL;
+    }
+    uint8_t* stored = malloc((size_t)start->storedSize);
+    uint8_t* bytes = malloc((size_t)start->size);
+    bool read = stored != NULL && bytes != NULL &&
+                fread(stored, 1, (size_t)start->storedSize, stream) == start->storedSize &&
+                unpackSection(start, stored, bytes);
+    free(stored);
+    if (!read) {
         free(bytes);
         bytes = NULL;
     }
@@ -297,17 +377,22 @@ bool saveFileReadHeader(const char* path, SaveHeader* header, char* error, size_
         return fail(error, errorCapacity, "the saved game cannot be read", path);
     }
     uint8_t opening[FILE_HEADER_SIZE + SECTION_HEADER_SIZE];
-    if (fread(opening, 1, sizeof opening, stream) != sizeof opening) {
+    if (fread(opening, 1, FILE_HEADER_SIZE, stream) != FILE_HEADER_SIZE) {
         fclose(stream);
         return fail(error, errorCapacity, "the file is not a saved game", path);
     }
-    ByteReader reader = byteReaderOf(opening, sizeof opening);
-    if (readFileHeader(&reader, error, errorCapacity, path) == 0) {
+    ByteReader fileStart = byteReaderOf(opening, FILE_HEADER_SIZE);
+    uint32_t format = 0;
+    if (readFileHeader(&fileStart, &format, error, errorCapacity, path) == 0) {
         fclose(stream);
         return false;
     }
+    size_t startSize = format >= 2 ? SECTION_HEADER_SIZE : FIRST_SECTION_HEADER_SIZE;
     SectionStart start;
-    uint8_t* bytes = readSectionStart(&reader, &start) ? readFirstSection(stream, &start) : NULL;
+    ByteReader reader = byteReaderOf(opening + FILE_HEADER_SIZE, startSize);
+    bool started = fread(opening + FILE_HEADER_SIZE, 1, startSize, stream) == startSize &&
+                   readSectionStart(&reader, format, &start);
+    uint8_t* bytes = started ? readFirstSection(stream, &start) : NULL;
     fclose(stream);
     if (bytes == NULL) {
         return fail(error, errorCapacity, "the saved game is damaged", path);
@@ -332,5 +417,6 @@ const SaveSection* saveFileSection(const SaveFile* file, const char tag[4]) {
 
 void saveFileRelease(SaveFile* file) {
     free(file->bytes);
+    free(file->unpacked);
     *file = (SaveFile){0};
 }

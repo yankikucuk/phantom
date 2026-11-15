@@ -716,6 +716,33 @@ static bool savedGamePath(const Screen* screen, const char* name, char* path) {
     return length > 0 && length < PATH_CAPACITY;
 }
 
+/* Returns the local player's view for the parts that draw and sound, or NULL for all. */
+static const VisibilityView* viewOf(const Screen* screen) {
+    return screen->showsFog ? &screen->visibility : NULL;
+}
+
+/* A saved game's thumbnail is at most this many pixels along its longer edge. */
+static const uint32_t THUMBNAIL_EDGE = 192;
+
+/*
+ * Draws the thumbnail of a saved game from the snapshot the window shows,
+ * as the local player sees it. It leaves the image empty when it cannot.
+ */
+static void drawThumbnail(Match* match, Screen* screen, GraphicsImage* image) {
+    RenderOverlay overlay = {.localPlayer = screen->interface.localPlayer};
+    RenderScene scene = {.definitions = &match->definitions,
+                         .map = &match->map,
+                         .previous = screen->current,
+                         .current = screen->current,
+                         .blend = 1.0F,
+                         .overlay = &overlay,
+                         .visibility = viewOf(screen)};
+    if (screen->renderer == NULL || screen->current == NULL ||
+        !rendererThumbnail(screen->renderer, &scene, THUMBNAIL_EDGE, image)) {
+        *image = (GraphicsImage){0};
+    }
+}
+
 /* Saves the match with the interface's section and reports the result on the screen. */
 static void saveScreen(Match* match, Screen* screen, const char* name, const char* notice) {
     char path[PATH_CAPACITY];
@@ -729,10 +756,17 @@ static void saveScreen(Match* match, Screen* screen, const char* name, const cha
                            .bytes = interfaceBytes.bytes,
                            .size = interfaceBytes.size};
     memcpy(section.tag, INTERFACE_TAG, sizeof section.tag);
-    MatchSaveExtras extras = {.sections = &section, .sectionCount = 1};
+    GraphicsImage thumbnail;
+    drawThumbnail(match, screen, &thumbnail);
+    MatchSaveExtras extras = {.sections = &section,
+                              .sectionCount = 1,
+                              .thumbnail = thumbnail.pixels,
+                              .thumbnailWidth = (uint32_t)thumbnail.width,
+                              .thumbnailHeight = (uint32_t)thumbnail.height};
     char error[MATCH_ERROR_CAPACITY];
     bool saved = !interfaceBytes.failed && matchSave(match, path, &extras, error, sizeof error);
     byteWriterRelease(&interfaceBytes);
+    graphicsFreeImage(&thumbnail);
     if (saved) {
         interfaceShowNotice(&screen->interface, notice);
         return;
@@ -781,11 +815,6 @@ static void publishVisibility(const Match* match, Screen* screen) {
     if (screen->showsFog) {
         worldPublishVisibility(&match->world, screen->localPlayer, screen->visibilityCells);
     }
-}
-
-/* Returns the local player's view for the parts that draw and sound, or NULL for all. */
-static const VisibilityView* viewOf(const Screen* screen) {
-    return screen->showsFog ? &screen->visibility : NULL;
 }
 
 /*

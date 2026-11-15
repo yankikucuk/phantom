@@ -8,7 +8,7 @@
 /*
  * The items of a panel, such as a sidebar or a tool panel, which the
  * interface lays out and the renderer draws in their order over the world.
- * The engine knows boxes, texts and videos; a toolkit adds kinds of its
+ * The engine knows boxes, texts, videos and images; a toolkit adds kinds of its
  * own from PANEL_FIRST_TOOLKIT_KIND on and draws them itself.
  */
 
@@ -31,6 +31,11 @@ typedef enum PanelItemKind {
      * rectangle; the colour's alpha fades it.
      */
     PANEL_VIDEO,
+    /*
+     * An image shows its texture stretched over the rectangle, as a saved
+     * game's thumbnail; the colour multiplies it.
+     */
+    PANEL_IMAGE,
     /* The first number that a toolkit may give to a kind of its own. */
     PANEL_FIRST_TOOLKIT_KIND,
 } PanelItemKind;
@@ -56,6 +61,8 @@ typedef struct PanelItem {
     char text[PANEL_TEXT_CAPACITY];
     /* The video of a video item, which its owner keeps updated. */
     const GraphicsVideo* video;
+    /* The texture of an image item, which its owner keeps alive while the panel is drawn. */
+    const GraphicsTexture* texture;
 } PanelItem;
 
 /* A panel is a list of items, drawn in their order. */

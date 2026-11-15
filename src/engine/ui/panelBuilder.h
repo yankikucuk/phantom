@@ -48,6 +48,9 @@ typedef struct PanelFit {
 /* Returns the box with the given corner and size. */
 PanelBox panelBox(float left, float top, float width, float height);
 
+/* Adds an image item that shows the texture over the box. */
+void panelAddImage(PanelList* list, const GraphicsTexture* texture, PanelBox area);
+
 /* Empties the list for the next frame. */
 void panelClear(PanelList* list);
 

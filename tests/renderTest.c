@@ -513,6 +513,57 @@ static void checkCulledTerrain(Match* match) {
     }
 }
 
+/*
+ * A saved game's thumbnail shows the whole map within the largest edge,
+ * keeping its proportions, with the blue player's entities as blue dots.
+ */
+static void checkThumbnail(Match* match) {
+    int width = 0;
+    int height = 0;
+    Camera camera;
+    createCamera(&camera, match, VIEW_FRONT, &width, &height);
+    Platform* thumbnailPlatform = platformCreateOffscreen(64, 64);
+    CHECK(thumbnailPlatform != NULL);
+    TerrainSet set;
+    char error[256];
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
+    Renderer* renderer =
+        rendererCreate(thumbnailPlatform, &match->definitions, &match->definitions.view,
+                       &match->map, &set, testContent(PHANTOM_GAME_FOLDER));
+    CHECK(renderer != NULL);
+    static WorldSnapshot snapshot;
+    worldPublish(&match->world, &snapshot);
+    RenderOverlay overlay = {0};
+    RenderScene scene = {&match->definitions,
+                         &match->map,
+                         &snapshot,
+                         &snapshot,
+                         1.0F,
+                         &overlay,
+                         NULL,
+                         NULL,
+                         NULL,
+                         -1};
+    GraphicsImage thumbnail;
+    CHECK(rendererThumbnail(renderer, &scene, 192, &thumbnail));
+    CHECK(thumbnail.width <= 192 && thumbnail.height <= 192);
+    CHECK(thumbnail.width == 192 || thumbnail.height == 192);
+    float mapAspect = (float)match->map.width / (float)match->map.height;
+    float aspect = (float)thumbnail.width / (float)thumbnail.height;
+    CHECK(fabsf(aspect - mapAspect) < 0.05F);
+    bool blue = false;
+    for (int pixel = 0; pixel < thumbnail.width * thumbnail.height; pixel++) {
+        const uint8_t* color = thumbnail.pixels + (size_t)pixel * 4;
+        blue |= isBlue((Pixel){color[0], color[1], color[2]});
+    }
+    CHECK(blue);
+    CHECK(graphicsSaveImage(PHANTOM_TEST_OUTPUT "/thumbnail.png", &thumbnail));
+    graphicsFreeImage(&thumbnail);
+    rendererDestroy(renderer);
+    platformDestroy(thumbnailPlatform);
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -537,6 +588,7 @@ int main(void) {
     checkLighting(match);
     checkTerrainShadows(match);
     checkCulledTerrain(match);
+    checkThumbnail(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

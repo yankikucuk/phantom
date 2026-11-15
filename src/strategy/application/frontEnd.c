@@ -88,6 +88,10 @@ struct FrontEnd {
     const char* saveLabels[MAX_SAVES];
     uint32_t saveCount;
     int32_t chosenSave;
+    /* The thumbnail of the chosen saved game, uploaded when the choice changes, and whose. */
+    GraphicsTexture* thumbnail;
+    int32_t thumbnailSave;
+    float thumbnailAspect;
     uint32_t saveScroll;
     int32_t chosenCampaign;
     uint32_t campaignScroll;
@@ -124,6 +128,7 @@ static void listSaves(FrontEnd* front) {
     front->saveCount = 0;
     front->chosenSave = -1;
     front->saveScroll = 0;
+    front->thumbnailSave = -2;
     DIR* directory = opendir(front->setup->saveFolder);
     if (directory == NULL) {
         return;
@@ -392,9 +397,40 @@ static void describeCampaigns(FrontEnd* front) {
     }
 }
 
+/* Uploads the thumbnail of the chosen saved game when the choice changed, or none. */
+static void loadThumbnail(FrontEnd* front) {
+    if (front->thumbnailSave == front->chosenSave) {
+        return;
+    }
+    graphicsDestroyTexture(front->setup->platform, front->thumbnail);
+    front->thumbnail = NULL;
+    front->thumbnailSave = front->chosenSave;
+    if (front->chosenSave < 0) {
+        return;
+    }
+    char path[FRONT_END_TEXT_CAPACITY * 4];
+    snprintf(path, sizeof path, "%s%s", front->setup->saveFolder,
+             front->saves[front->chosenSave].file);
+    SaveFile file;
+    char error[SAVE_ERROR_CAPACITY];
+    if (!saveFileRead(path, &file, error, sizeof error)) {
+        return;
+    }
+    if (file.header.thumbnail != NULL) {
+        GraphicsImage image = {(uint8_t*)file.header.thumbnail, (int)file.header.thumbnailWidth,
+                               (int)file.header.thumbnailHeight};
+        front->thumbnail = graphicsCreateTexture(front->setup->platform, &image);
+        front->thumbnailAspect =
+            (float)file.header.thumbnailWidth / (float)file.header.thumbnailHeight;
+    }
+    saveFileRelease(&file);
+}
+
 static void describeLoad(FrontEnd* front) {
     screenTitle(front, "Load game");
-    PanelBox area = panelBox(40.0F, 90.0F, front->width - 80.0F, front->height - 190.0F);
+    /* The list leaves room at the right for the chosen game's thumbnail. */
+    float preview = front->width > 900.0F ? 300.0F : 0.0F;
+    PanelBox area = panelBox(40.0F, 90.0F, front->width - 80.0F - preview, front->height - 190.0F);
     if (front->saveCount == 0) {
         panelAddFittedText(&front->panel, front->fonts, FONT_ROLE_TEXT,
                            "No game has been saved yet.",
@@ -403,6 +439,13 @@ static void describeLoad(FrontEnd* front) {
         front->chosenSave =
             widgetList(&front->widgets, LOAD_WIDGETS, area, LIST_ROW_HEIGHT, front->saveLabels,
                        front->saveCount, front->chosenSave, &front->saveScroll);
+        loadThumbnail(front);
+        if (front->thumbnail != NULL && preview > 0.0F) {
+            float width = preview - 20.0F;
+            panelAddImage(&front->panel, front->thumbnail,
+                          panelBox(area.left + area.width + 20.0F, area.top, width,
+                                   width / front->thumbnailAspect));
+        }
     }
     if (describeActions(front, LOAD_WIDGETS + 4, "Load", front->chosenSave >= 0)) {
         FrontEndResult* result = front->result;
@@ -545,6 +588,7 @@ bool frontEndFrame(FrontEnd* front, const PlatformInput* input) {
 void frontEndDestroy(FrontEnd* front) {
     if (front != NULL) {
         listenForGames(front, false);
+        graphicsDestroyTexture(front->setup->platform, front->thumbnail);
         platformStopTextInput(front->setup->platform);
         screenRendererDestroy(front->renderer);
         free(front);

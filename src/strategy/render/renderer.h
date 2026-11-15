@@ -200,3 +200,14 @@ const Fonts* rendererFonts(const Renderer* renderer);
  * The renderer reads only the snapshots, never the simulation itself.
  */
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene);
+
+/*
+ * Draws a small picture of the scene for a saved game: the whole map as
+ * the minimap shows it, the ground, the fields and the fog of the scene's
+ * view, with a dot in its owner's colour for every entity the local player
+ * sees, scaled to at most the given edge in pixels. The image is the
+ * caller's to free with graphicsFreeImage; it returns false when memory
+ * runs out.
+ */
+bool rendererThumbnail(Renderer* renderer, const RenderScene* scene, uint32_t largestEdge,
+                       GraphicsImage* image);
