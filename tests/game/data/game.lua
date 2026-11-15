@@ -8,6 +8,10 @@ game = {
     title = "Proving Ground",
     ticksPerSecond = 30,
 
+    -- The video of the videos folder that plays once before the menus, at
+    -- every start of the game; Escape skips it and --no-intro leaves it out.
+    intro = "tour",
+
     -- The front view looks north and down at the given angle, so the grid
     -- appears as squares on the screen. The projection "isometric" turns
     -- the camera by 45 degrees instead, so the grid appears as diamonds;

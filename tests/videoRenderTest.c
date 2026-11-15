@@ -16,6 +16,8 @@
 #include "engine/platform/graphics.h"
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
+#include "engine/ui/screenRenderer.h"
+#include "engine/ui/videoScreen.h"
 #include "engine/video/videoDecoder.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/match/match.h"
@@ -219,6 +221,55 @@ static void testTransparency(Stage* stage) {
     videoDecoderClose(decoder);
 }
 
+/* Presses one key in the next frame of the video screen. */
+static bool frameWithKey(VideoScreen* screen, PlatformKey key) {
+    static PlatformInput input;
+    input = (PlatformInput){0};
+    input.keysPressed[key] = true;
+    return videoScreenFrame(screen, &input, 1.0 / 30.0);
+}
+
+/*
+ * Plays the transparent video on the video screen that shows an intro
+ * before the menus: frames draw the picture over black, P pauses it so
+ * that time no longer ends it, P lets it go on and Escape skips it.
+ */
+static void testVideoScreen(Stage* stage) {
+    ScreenRenderer* renderer = screenRendererCreate(
+        stage->platform, stage->match->definitions.fonts, testContent(PHANTOM_GAME_FOLDER));
+    CHECK(renderer != NULL);
+    VideoScreenSettings settings = {
+        .videoPath = PHANTOM_FIXTURE_FOLDER "/videos/transparent.webm",
+        .masterVolume = 100,
+        .videoVolume = 100,
+        .keys = {PLATFORM_KEY_SPACE, PLATFORM_KEY_LEFT, PLATFORM_KEY_RIGHT},
+    };
+    VideoScreen* screen = videoScreenOpen(stage->platform, renderer, &settings);
+    CHECK(screen != NULL);
+    PlatformInput quiet = {0};
+    CHECK(videoScreenFrame(screen, &quiet, 1.0 / 30.0));
+    GraphicsImage image;
+    CHECK(graphicsReadFrame(stage->platform, &image));
+    /*
+     * The window is black around the picture, and at the start the disc,
+     * and with it the colour, stands in the middle; the rest is clear.
+     */
+    const uint8_t* corner = image.pixels;
+    const uint8_t* middle =
+        image.pixels + ((size_t)(image.height / 2) * image.width + image.width / 2) * 4;
+    CHECK(corner[0] == 0 && corner[1] == 0 && corner[2] == 0);
+    CHECK(middle[0] + middle[1] + middle[2] > 60);
+    graphicsFreeImage(&image);
+    CHECK(frameWithKey(screen, PLATFORM_KEY_P) && videoScreenPaused(screen));
+    for (uint32_t frame = 0; frame < 90; frame++) {
+        CHECK(videoScreenFrame(screen, &quiet, 1.0 / 30.0));
+    }
+    CHECK(frameWithKey(screen, PLATFORM_KEY_P) && !videoScreenPaused(screen));
+    CHECK(!frameWithKey(screen, PLATFORM_KEY_ESCAPE));
+    videoScreenClose(screen);
+    screenRendererDestroy(renderer);
+}
+
 int main(void) {
     Stage stage;
     if (!openStage(&stage, 520, 270)) {
@@ -232,6 +283,7 @@ int main(void) {
     testColours(&stage, PHANTOM_FIXTURE_FOLDER "/videos/deepColor.webm", FORMAT_PICTURE_NUMBER,
                 deepPoints, sizeof deepPoints / sizeof deepPoints[0]);
     testTransparency(&stage);
+    testVideoScreen(&stage);
     /* The map stays beside the video. */
     GraphicsImage map = drawFrame(&stage, NULL, 0, 0);
     graphicsFreeImage(&map);

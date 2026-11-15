@@ -31,6 +31,11 @@ static void testGameSettings(void) {
     GameDefinitions definitions;
     loadProvingGround(&definitions);
     CHECK(strcmp(definitions.title, "Proving Ground") == 0);
+    /* The intro only plays, so naming another one leaves the definitions hash alone. */
+    CHECK(strcmp(definitions.introVideo, "tour") == 0);
+    uint64_t hash = definitionsHash(&definitions);
+    snprintf(definitions.introVideo, sizeof definitions.introVideo, "%s", "other");
+    CHECK(definitionsHash(&definitions) == hash);
     CHECK(definitions.ticksPerSecond == 30);
     CHECK(definitions.view.projection == VIEW_FRONT);
     CHECK(definitions.view.pitchDegrees == 45 && definitions.view.pixelsPerCell == 32);

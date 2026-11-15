@@ -641,6 +641,26 @@ static bool runDefinitionFiles(Loader* loader, const char* gameFolder) {
     return valid;
 }
 
+/*
+ * Reads the optional name of the intro video, which must hold letters and
+ * digits alone, as the names of a mission's videos do, so it stays in the
+ * videos folder.
+ */
+static bool readIntroVideo(Loader* loader, GameDefinitions* definitions) {
+    if (!loaderOptionalText(loader, "game", "intro", definitions->introVideo,
+                            sizeof definitions->introVideo)) {
+        return false;
+    }
+    for (const char* letter = definitions->introVideo; *letter != '\0'; letter++) {
+        bool plain = (*letter >= 'a' && *letter <= 'z') || (*letter >= 'A' && *letter <= 'Z') ||
+                     (*letter >= '0' && *letter <= '9');
+        if (!plain) {
+            return loaderFail(loader, "game: intro must name a video by letters and digits");
+        }
+    }
+    return true;
+}
+
 static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* definitions) {
     int64_t ticksPerSecond = 0;
     if (!loaderRun(loader, gameFolder, "game.lua") || !loaderOpenGlobal(loader, "game")) {
@@ -652,8 +672,8 @@ static bool readGame(Loader* loader, const char* gameFolder, GameDefinitions* de
         loaderOptionalBoolean(loader, "game", "fogOfWar", true, &definitions->fogOfWar) &&
         loaderOptionalPositive(loader, "game", "sightEyeHeight", DEFINITIONS_DEFAULT_EYE_HEIGHT,
                                &definitions->sightEyeHeight) &&
-        readView(loader, &definitions->view) && readFonts(loader, definitions) &&
-        runDefinitionFiles(loader, gameFolder);
+        readIntroVideo(loader, definitions) && readView(loader, &definitions->view) &&
+        readFonts(loader, definitions) && runDefinitionFiles(loader, gameFolder);
     scriptClose(loader->script);
     definitions->ticksPerSecond = (uint32_t)ticksPerSecond;
     return valid;

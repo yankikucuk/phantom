@@ -328,6 +328,12 @@ typedef struct GameRules {
 /* The game definitions hold all definitions of one game. */
 typedef struct GameDefinitions {
     char title[DEFINITIONS_NAME_CAPACITY * 2];
+    /*
+     * The video of the game's videos folder that plays before the menus,
+     * by its name of letters and digits, or empty for none. It only plays,
+     * so it stays out of the definitions hash like the title.
+     */
+    char introVideo[DEFINITIONS_NAME_CAPACITY];
     /* Each player sees only what its entities see, unless the game or the match turns it off. */
     bool fogOfWar;
     /*

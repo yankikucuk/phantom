@@ -24,6 +24,7 @@
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
+#include "engine/ui/videoScreen.h"
 #include "engine/video/videoControls.h"
 #include "engine/video/videoPlayer.h"
 #include "strategy/application/dedicatedServer.h"
@@ -91,6 +92,8 @@ typedef struct Settings {
     bool headless;
     bool viewChosen;
     bool autopiloted;
+    /* --no-intro: the game's intro video does not play before the menus. */
+    bool skipIntro;
     /*
      * Whether the command line chose what to play. Without a choice the
      * window opens on the front end's menus.
@@ -149,7 +152,7 @@ static void printUsage(const char* program) {
                     "               [--name player]\n"
                     "               [--autopilot script[:easy|normal|hard]] [--save-at tick]\n"
                     "               [--mod folder|file.phm] ...\n"
-                    "               [--no-fog]\n"
+                    "               [--no-fog] [--no-intro]\n"
                     "               [--dump file.png]\n");
 }
 
@@ -235,6 +238,10 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
         }
         if (strcmp(option, "--no-fog") == 0) {
             match->fogDisabled = true;
+            continue;
+        }
+        if (strcmp(option, "--no-intro") == 0) {
+            settings->skipIntro = true;
             continue;
         }
         if (strcmp(option, "--ticks") == 0 && parseNumber(value, UINT32_MAX, &number)) {
@@ -587,6 +594,20 @@ typedef struct Screen {
 /* The sound queued for the sound card is heard this long after the mixer has taken it. */
 static const double SOUND_LATENCY = 0.06;
 
+/*
+ * Writes the path of a video's subtitles: the stem followed by the
+ * language and .srt, or by en.srt when there are none in the language.
+ */
+static void chooseSubtitles(const char* stem, const char* language, char path[PATH_CAPACITY]) {
+    snprintf(path, PATH_CAPACITY, "%s.%s.srt", stem, language);
+    FILE* subtitles = fopen(path, "rb");
+    if (subtitles != NULL) {
+        fclose(subtitles);
+    } else {
+        snprintf(path, PATH_CAPACITY, "%s.en.srt", stem);
+    }
+}
+
 /* Stops a video, its sound first, because the mixer pulls from it. */
 static void stopVideo(Screen* screen, VideoPlayer** player) {
     if (*player == NULL) {
@@ -609,13 +630,7 @@ static void startVideo(Screen* screen, const char* stem, bool cutscene) {
     char videoPath[PATH_CAPACITY];
     char subtitlePath[PATH_CAPACITY];
     snprintf(videoPath, sizeof videoPath, "%s.webm", stem);
-    snprintf(subtitlePath, sizeof subtitlePath, "%s.%s.srt", stem, screen->playerSettings.language);
-    FILE* subtitles = fopen(subtitlePath, "rb");
-    if (subtitles != NULL) {
-        fclose(subtitles);
-    } else {
-        snprintf(subtitlePath, sizeof subtitlePath, "%s.en.srt", stem);
-    }
+    chooseSubtitles(stem, screen->playerSettings.language, subtitlePath);
     stopVideo(screen, &screen->panelVideo);
     VideoPlayer** slot = cutscene ? &screen->cutscene : &screen->panelVideo;
     stopVideo(screen, slot);
@@ -1536,11 +1551,11 @@ typedef struct FrontEndState {
 } FrontEndState;
 
 /*
- * Shows the front end and writes what the player chose. It returns false
- * when the game's definitions cannot be read, which the menus need.
+ * Reads what the front end needs: the game's definitions, the player's
+ * folder, settings and keys. It returns false when the definitions cannot
+ * be read.
  */
-static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState* state,
-                        FrontEndResult* result) {
+static bool loadFrontEndState(const Settings* settings, FrontEndState* state) {
     char error[MATCH_ERROR_CAPACITY];
     if (!definitionsLoadForGame(settings->match.gameFolder,
                                 gameCodeSimulation(settings->match.code), settings->match.mods,
@@ -1559,6 +1574,57 @@ static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState*
     }
     keyBindingsResolve(&state->keyBindings, INTERFACE_ACTIONS, INTERFACE_ACTION_COUNT,
                        &state->playerSettings);
+    return true;
+}
+
+/*
+ * Plays the game's intro video, which game.lua names, before the menus,
+ * with the player's volumes, language and keys. It returns false when the
+ * window was closed while it played; a game without an intro, or whose
+ * intro cannot be played, goes on to the menus.
+ */
+static bool playIntro(Screen* screen, const Settings* settings, FrontEndState* state) {
+    if (!loadFrontEndState(settings, state) || state->definitions.introVideo[0] == '\0') {
+        return true;
+    }
+    const char* name = state->definitions.introVideo;
+    char file[PATH_CAPACITY];
+    snprintf(file, sizeof file, "videos/%s.webm", name);
+    char stem[PATH_CAPACITY * 2];
+    snprintf(stem, sizeof stem, "%s/videos/%s", contentFolderOf(&settings->content, file), name);
+    char videoPath[PATH_CAPACITY * 2 + 8];
+    snprintf(videoPath, sizeof videoPath, "%s.webm", stem);
+    char subtitlePath[PATH_CAPACITY];
+    chooseSubtitles(stem, state->playerSettings.language, subtitlePath);
+    ScreenRenderer* renderer =
+        screenRendererCreate(screen->platform, state->definitions.fonts, &settings->content);
+    if (renderer == NULL) {
+        return true;
+    }
+    VideoScreenSettings video = {
+        .videoPath = videoPath,
+        .subtitlePath = subtitlePath,
+        .masterVolume = state->playerSettings.volumes[SETTINGS_VOLUME_MASTER],
+        .videoVolume = state->playerSettings.volumes[SETTINGS_VOLUME_VIDEO],
+        .keys = {interfaceKey(&state->keyBindings, INTERFACE_ACTION_SKIP),
+                 interfaceKey(&state->keyBindings, INTERFACE_ACTION_SCROLL_LEFT),
+                 interfaceKey(&state->keyBindings, INTERFACE_ACTION_SCROLL_RIGHT)},
+        .withSound = true,
+    };
+    VideoScreenEnd end = videoScreenPlay(screen->platform, renderer, &video);
+    screenRendererDestroy(renderer);
+    return end != VIDEO_SCREEN_CLOSED;
+}
+
+/*
+ * Shows the front end and writes what the player chose. It returns false
+ * when the game's definitions cannot be read, which the menus need.
+ */
+static bool runFrontEnd(Screen* screen, const Settings* settings, FrontEndState* state,
+                        FrontEndResult* result) {
+    if (!loadFrontEndState(settings, state)) {
+        return false;
+    }
     campaignList(&settings->content, &state->campaigns);
     FrontEndSetup setup = {
         .platform = screen->platform,
@@ -1648,6 +1714,10 @@ static int runWindowed(const Settings* settings) {
         menus = played && screen.leave && !screen.quit;
     }
     static FrontEndState state;
+    /* The intro plays once per start, before the first menu. */
+    if (menus && !settings->skipIntro && !playIntro(&screen, settings, &state)) {
+        screen.quit = true;
+    }
     while (menus && !screen.quit) {
         static FrontEndResult result;
         if (!runFrontEnd(&screen, settings, &state, &result) || result.choice == FRONT_END_QUIT) {

@@ -148,8 +148,9 @@ add_library(phantomUi STATIC
     ui/screenRenderer.c
     ui/tooltip.c
     ui/videoPanel.c
+    ui/videoScreen.c
     ui/widgets.c)
-target_link_libraries(phantomUi PUBLIC phantomRender PRIVATE phantomWarnings)
+target_link_libraries(phantomUi PUBLIC phantomRender phantomVideo PRIVATE phantomWarnings)
 
 # The parts of the sprite pipeline that know nothing of a game: the packer
 # of atlas pages and the cache of rendered models.
