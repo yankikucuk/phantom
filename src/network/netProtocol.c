@@ -153,6 +153,9 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
         byteWriteNumber(writer, message->slot, 1);
         byteWriteNumber(writer, message->number, 4);
         break;
+    case NET_CHOOSE_SLOT:
+        byteWriteNumber(writer, message->slot, 1);
+        break;
     case NET_TURN_COMMANDS:
     case NET_TURN:
         writeTurn(&message->commands, writer);
@@ -188,6 +191,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         }
         return true;
     case NET_WELCOME:
+    case NET_CHOOSE_SLOT:
         message->slot = (uint8_t)byteReadNumber(reader, 1);
         return true;
     case NET_REFUSE:

@@ -11,7 +11,9 @@
  * the interface's widgets: the map, every slot with its player or computer
  * opponent and whether they are ready, the local player's Ready button,
  * and for the host a button per free slot that cycles it through open,
- * the computer's difficulties and closed, and the Start button. The panel
+ * the computer's difficulties and closed, and the Start button. Every
+ * player may sit in an open slot, such as the one a resumed game keeps for
+ * a player of another name. The panel
  * only tells what the player chose; the program sends it to the relay.
  */
 
@@ -20,6 +22,8 @@ typedef enum LobbyAction {
     LOBBY_TOGGLE_READY,
     /* The host cycles a slot that no human holds to its next kind. */
     LOBBY_CYCLE_SLOT,
+    /* The local player moves to an open slot. */
+    LOBBY_CHOOSE_SLOT,
     LOBBY_START,
     LOBBY_LEAVE,
 } LobbyAction;

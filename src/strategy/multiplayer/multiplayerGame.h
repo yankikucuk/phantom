@@ -81,10 +81,11 @@ bool multiplayerSave(const NetClient* client, Match* match, const char* path, ch
                      size_t errorCapacity);
 
 /*
- * Reads a saved multiplayer game for a host to resume: its lobby, the turn
- * it was saved before, and its whole bytes, which the caller frees. It
+ * Reads a saved multiplayer game for a host to resume: its lobby, the slots
+ * the computer had taken over from players who left, one bit per slot, the
+ * turn it was saved before, and its whole bytes, which the caller frees. It
  * returns false and writes the reason when the file cannot be read or is
  * no saved multiplayer game.
  */
-bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint32_t* turn, uint8_t** bytes,
-                          uint32_t* size, char* error, size_t errorCapacity);
+bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint8_t* takenOver, uint32_t* turn,
+                          uint8_t** bytes, uint32_t* size, char* error, size_t errorCapacity);

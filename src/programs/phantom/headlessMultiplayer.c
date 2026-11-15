@@ -115,8 +115,12 @@ static bool play(MultiplayerSession* session, Match* match, Opponent* autopilot,
     Command commands[OPPONENT_MAX_COMMANDS];
     giveOrders(match, commands, opponentStart(autopilot, commands, OPPONENT_MAX_COMMANDS));
     uint64_t lastProgress = platformNanoseconds();
+    bool saveAsked = settings->saveTick == 0;
     while (match->world.tick < settings->tickLimit) {
         multiplayerUpdate(session);
+        if (!saveAsked && multiplayerHosting(session) && match->world.tick >= settings->saveTick) {
+            saveAsked = netServerRequestSave(session->server);
+        }
         if (session->client.state == NET_CLIENT_LOST) {
             fprintf(stderr, "phantom: the connection to the host was lost\n");
             return false;
@@ -170,7 +174,11 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
     char savePath[PATH_CAPACITY];
     char scratchPath[PATH_CAPACITY];
     multiplayerFilePath(&session, "start", statePath, sizeof statePath);
-    multiplayerFilePath(&session, "save", savePath, sizeof savePath);
+    if (settings->savePath != NULL) {
+        snprintf(savePath, sizeof savePath, "%s", settings->savePath);
+    } else {
+        multiplayerFilePath(&session, "save", savePath, sizeof savePath);
+    }
     multiplayerFilePath(&session, "state", scratchPath, sizeof scratchPath);
     MultiplayerStepSettings steps = {settings->gameFolder, settings->replacement, savePath,
                                      scratchPath};
@@ -195,6 +203,11 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
                worldHash(&match->world));
         printf("multiplayer: player %u, %s\n", session.client.slot + 1,
                session.client.desynced ? "the machines disagreed" : "the machines agreed");
+        if (session.client.joined) {
+            printf("multiplayer: joined the running game\n");
+        } else if (session.client.startTurn > 0) {
+            printf("multiplayer: went on from a saved game\n");
+        }
         serveTheRest(&session);
     }
     bool agreed = !session.client.desynced;

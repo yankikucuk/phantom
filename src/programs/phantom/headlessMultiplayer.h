@@ -11,8 +11,9 @@
  * local player, and its orders travel through the network like a human's.
  * The host starts the game as soon as no slot is open and everyone is
  * ready, which headless players are at once. At the end the run prints its
- * tick and state hash, which must be the same on every machine, and
- * whether the relay found the machines to disagree.
+ * tick and state hash, which must be the same on every machine, whether
+ * the relay found the machines to disagree, and whether this machine
+ * joined a running game or went on from a saved one.
  */
 
 typedef struct HeadlessMultiplayerSettings {
@@ -24,6 +25,13 @@ typedef struct HeadlessMultiplayerSettings {
     const char* playerName;
     /* A saved multiplayer game the host resumes, or NULL for a new game. */
     const char* loadPath;
+    /*
+     * Where this machine writes the saves the relay asks for, or NULL for
+     * the player's own folder, and the tick at which the host asks for one,
+     * or zero for none.
+     */
+    const char* savePath;
+    uint32_t saveTick;
     uint64_t seed;
     uint32_t tickLimit;
     MatchOpponent autopilot;

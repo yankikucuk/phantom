@@ -107,6 +107,12 @@ void netClientUpdate(NetClient* client);
 void netClientSetReady(NetClient* client, bool ready, uint64_t mapHash);
 
 /*
+ * Asks the relay, while the game has not started, to move this player to
+ * an open slot; the relay's welcome then names the new slot.
+ */
+void netClientChooseSlot(NetClient* client, uint8_t slot);
+
+/*
  * Before the match runs the tick, sends the local player's commands for
  * the turn ahead when the tick starts a turn.
  */

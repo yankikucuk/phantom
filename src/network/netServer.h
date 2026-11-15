@@ -66,12 +66,14 @@ void netServerSetFogOfWar(NetServer* server, bool fogOfWar);
 
 /*
  * Makes the lobby that of a resumed game: the saved lobby, whose human
- * slots wait for the players of the names they were saved with, the turn
+ * slots wait for the players of the names they were saved with and whose
+ * slots that the computer took over, one bit per slot in takenOver, a
+ * newcomer may take once the game runs, as during the saved game; the turn
  * the game was saved before, and the saved game, which goes to every
  * player when the game starts. It returns false once the game has started
  * or when the saved game is empty, too large, or memory runs out.
  */
-bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint32_t turn,
+bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint8_t takenOver, uint32_t turn,
                          const uint8_t* state, uint32_t size);
 
 /*

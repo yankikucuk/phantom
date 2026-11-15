@@ -53,8 +53,14 @@ typedef struct Settings {
     ViewProjection view;
     /* A headless run draws its last tick into this PNG file when it is set. */
     const char* dumpPath;
-    /* A headless run saves the game it ends with into this file when it is set. */
+    /*
+     * A headless run saves the game it ends with into this file when it is
+     * set; a headless multiplayer game writes there the saves the relay
+     * asks for.
+     */
     const char* savePath;
+    /* In a headless multiplayer game, the host asks every machine to save at this tick. */
+    uint32_t saveTick;
     /* This video plays as a cut-scene before the game, when it is set. */
     const char* videoPath;
     /* A multiplayer game is hosted on this port when it is not zero, or joined at the address. */
@@ -121,7 +127,8 @@ static void printUsage(void) {
                     "               [--video file.webm]\n"
                     "               [--opponent player=script[:easy|normal|hard]] ...\n"
                     "               [--host port | --join host:port] [--name player]\n"
-                    "               [--autopilot script[:easy|normal|hard]] [--no-fog]\n"
+                    "               [--autopilot script[:easy|normal|hard]] [--save-at tick]\n"
+                    "               [--no-fog]\n"
                     "               [--dump file.png]\n");
 }
 
@@ -205,6 +212,8 @@ static bool parseSettings(int argumentCount, char** arguments, Settings* setting
         }
         if (strcmp(option, "--ticks") == 0 && parseNumber(value, UINT32_MAX, &number)) {
             settings->tickLimit = (uint32_t)number;
+        } else if (strcmp(option, "--save-at") == 0 && parseNumber(value, UINT32_MAX, &number)) {
+            settings->saveTick = (uint32_t)number;
         } else if (strcmp(option, "--view") == 0 && viewParseProjection(value, &settings->view)) {
             settings->viewChosen = true;
         } else if (strcmp(option, "--seed") == 0 && parseNumber(value, UINT64_MAX, &number)) {
@@ -1202,6 +1211,8 @@ static int runHeadlessMultiplayer(const Settings* settings) {
         .autopilot = settings->autopilot,
         .fogOfWar = !settings->match.fogDisabled,
         .loadPath = settings->match.loadPath,
+        .savePath = settings->savePath,
+        .saveTick = settings->saveTick,
         .replacement = {.difficulty = OPPONENT_NORMAL},
     };
     snprintf(multiplayer.replacement.script, sizeof multiplayer.replacement.script, "%s",

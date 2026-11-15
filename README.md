@@ -486,7 +486,11 @@ Both print the same tick and hash.
 The host saves a multiplayer game with F5: every machine writes the same
 saved game into its player's folder, and `phantom --host 41234 --load
 "file.phs"` resumes it, sending it to every player, whose saved names get
-their slots back. When a player's connection is lost, the game waits
+their slots back; a player of another name can press Sit here on an open
+slot of the lobby to take it, and a slot the computer had taken over can
+be joined once the resumed game runs. Headless, `--save-at tick` makes the
+host ask for a save at that tick, and `--save file.phs` names the file each
+machine writes it to. When a player's connection is lost, the game waits
 thirty seconds for them before the computer takes over; a player may then
 come back, or a new player join the running game into a slot the computer
 took, and the computer hands the slot over once the joiner has caught up.

@@ -100,6 +100,27 @@ static int32_t lobbySlotFor(const NetServer* server, const char* name) {
     return first;
 }
 
+/*
+ * Moves a player of the lobby to an open slot of their choosing, which may
+ * be one that a resumed game keeps for a player of another name. The player
+ * is no longer ready, the old slot becomes open and keeps whatever name it
+ * waits for, and the player is welcomed to the new slot.
+ */
+static void moveToSlot(NetServer* server, uint32_t peer, uint8_t from, uint8_t to) {
+    if (to >= server->lobby.slotCount || to == from ||
+        server->lobby.slots[to].kind != NET_SLOT_OPEN) {
+        return;
+    }
+    NetSlot moved = server->lobby.slots[from];
+    moved.ready = false;
+    server->lobby.slots[to] = moved;
+    server->lobby.slots[from] = (NetSlot){.kind = NET_SLOT_OPEN};
+    server->slotOfPeer[peer] = to;
+    *server->message = (NetMessage){.kind = NET_WELCOME, .slot = to};
+    serverSend(server, peer, server->message);
+    serverSendLobby(server);
+}
+
 static void welcome(NetServer* server, uint32_t peer, const NetMessage* hello) {
     char reason[NET_REASON_CAPACITY];
     if (hello->version != NET_PROTOCOL_VERSION ||
@@ -157,6 +178,8 @@ static void answer(NetServer* server, uint32_t peer, const uint8_t* bytes, size_
         server->lobby.slots[slot].ready =
             message->ready && message->number == server->lobby.mapHash;
         serverSendLobby(server);
+    } else if (message->kind == NET_CHOOSE_SLOT && slot != SERVER_NO_SLOT) {
+        moveToSlot(server, peer, slot, message->slot);
     }
 }
 
@@ -229,7 +252,7 @@ bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, u
     return true;
 }
 
-bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint32_t turn,
+bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint8_t takenOver, uint32_t turn,
                          const uint8_t* state, uint32_t size) {
     if (server->started || saved->slotCount == 0 || saved->slotCount > NET_MAX_SLOTS || size == 0 ||
         size > NET_MAX_PAYLOAD) {
@@ -254,6 +277,9 @@ bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint32_t turn
                      "%s", place->name);
             *place = (NetSlot){.kind = NET_SLOT_OPEN};
         }
+        /* A slot the computer took over stays the computer's until a newcomer joins. */
+        server->slots[slot].replaced =
+            place->kind == NET_SLOT_COMPUTER && (takenOver & (1U << slot)) != 0;
     }
     serverSendLobby(server);
     return true;

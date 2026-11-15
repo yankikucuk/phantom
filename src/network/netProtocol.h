@@ -84,6 +84,12 @@ typedef enum NetMessageKind {
     NET_PLAYER_RETURNED,
     /* A player's connection was lost; the game waits the seconds for them. */
     NET_PLAYER_WAITING,
+    /*
+     * A player in the lobby asks to move to an open slot, such as the slot a
+     * resumed game keeps for a player of another name; the relay answers
+     * with a welcome to the new slot.
+     */
+    NET_CHOOSE_SLOT,
 } NetMessageKind;
 
 typedef enum NetSlotKind {

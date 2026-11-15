@@ -230,4 +230,8 @@ if(UNIX)
     add_test(NAME headlessMultiplayer
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessMultiplayer.sh $<TARGET_FILE:phantom>
             ${PROJECT_SOURCE_DIR}/games/proving ${CMAKE_CURRENT_BINARY_DIR} 44123)
+    # Separate processes join a running game and resume a saved one; it uses two ports.
+    add_test(NAME headlessJoinResume
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessJoinResume.sh $<TARGET_FILE:phantom>
+            ${PROJECT_SOURCE_DIR}/games/proving ${CMAKE_CURRENT_BINARY_DIR} 44125)
 endif()

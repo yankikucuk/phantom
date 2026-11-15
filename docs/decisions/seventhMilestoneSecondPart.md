@@ -66,6 +66,34 @@ that gives the same world on both machines, a resumed game whose players
 take their saved slots, and a refused joiner after a disagreement. The
 machines' states are compared after each part.
 
+### Leftovers closed later
+
+The owner later put the leftovers of this part in the queue, and they were
+closed as follows.
+
+- **Taken-over slots across a save.** The saved section MULT reached its
+  second version, which stores, between the local player's slot and the
+  lobby, the slots the computer had taken over from players who left: a
+  slot left more often than it was handed back. A resumed relay marks
+  those slots as taken over again, so a newcomer may join them once the
+  game runs, exactly as during the saved game. Saved games of the first
+  version read with none taken over.
+- **Choosing a slot.** A player in the lobby may move to any open slot
+  with the new message `NET_CHOOSE_SLOT`, which the lobby offers as a Sit
+  here button on every open slot. The relay moves the player, who is no
+  longer ready, opens the old slot, which keeps any name it waits for, and
+  welcomes the player to the new slot. In a resumed game this lets a
+  player of another name take the slot saved for someone else.
+- **Separate processes.** `tests/headlessJoinResume.sh` plays with separate
+  processes of the engine: a guest's process ends, a new one joins under
+  the guest's name, receives the running game and plays on to the host's
+  hash; then the host resumes the game it saved at tick 300 and a guest of
+  the saved name ends with it alike. Headless runs gained `--save-at tick`
+  and `--save file.phs` for this, and they say when they joined a running
+  game or went on from a saved one, which the script checks.
+- `netJoinTest` now also has a player of another name sit in a saved slot
+  and a latecomer join a slot the computer took over before the save.
+
 ### A detail of ENet
 
 Sending a saved game splits it into fragments, and ENet marks fragments
@@ -75,9 +103,4 @@ of ENet in the sanitizing builds.
 
 ## Postponed
 
-- A slot that the computer took over before a game was saved cannot be
-  joined after the game is resumed, because the resumed relay cannot tell
-  it from a slot that was the computer's from the start.
-- Choosing a slot by hand in a resumed game's lobby.
-- A test of joining and resuming with separate processes; the in-process
-  test uses the real network over the loopback address.
+- None of the earlier leftovers; see Leftovers closed later.

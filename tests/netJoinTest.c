@@ -10,9 +10,13 @@
  *   and a new player who joins the running game takes it back from the
  *   computer the same way. Every machine stays in the same state.
  * - The host asks every machine to save; both saved games hold the same
- *   world. A host resumes one of them, the players of the saved names take
- *   their slots, the saved game reaches every machine, and the machines
- *   play on alike.
+ *   world. A host resumes one of them; a player of another name sits in
+ *   the slot kept for a saved name by choosing it, the host takes the slot
+ *   saved under the host's name, the saved game reaches every machine, and
+ *   the machines play on alike.
+ * - A slot the computer took over before the game was saved stays the
+ *   computer's in the resumed game until a latecomer joins and takes it
+ *   back, as during the saved game.
  * - Once the machines have disagreed, nobody may join the game.
  */
 
@@ -195,7 +199,8 @@ static void createServer(void) {
 }
 
 /* Lets the connected players into the lobby, makes them ready and starts the game. */
-static void startGame(uint64_t seed) {
+/* Starts the game once the given number of human players are ready in the lobby. */
+static void startGame(uint64_t seed, uint32_t humans) {
     bool started = false;
     for (uint32_t number = 0; number < ROUND_LIMIT && !started; number++) {
         playRound(0);
@@ -205,7 +210,7 @@ static void startGame(uint64_t seed) {
                 inLobby &= machines[index].client.state == NET_CLIENT_LOBBY;
             }
         }
-        if (inLobby && netServerPlayerCount(server) == 2) {
+        if (inLobby && netServerPlayerCount(server) == humans) {
             for (uint32_t index = 0; index < MACHINE_CAPACITY; index++) {
                 if (machines[index].connected) {
                     netClientSetReady(&machines[index].client, true, lobbyMapHash);
@@ -310,23 +315,91 @@ static void testResuming(void) {
     port++;
     createServer();
     NetLobby lobby;
+    uint8_t takenOver = 0xFF;
     uint32_t turn = 0;
     uint8_t* bytes = NULL;
     uint32_t size = 0;
     char error[256];
-    CHECK(multiplayerReadSaved(saved, &lobby, &turn, &bytes, &size, error, sizeof error));
+    CHECK(
+        multiplayerReadSaved(saved, &lobby, &takenOver, &turn, &bytes, &size, error, sizeof error));
     CHECK(strcmp(lobby.slots[1].name, "Newcomer") == 0 && turn > 0);
-    CHECK(netServerSetResumed(server, &lobby, turn, bytes, size));
+    /* The newcomer had taken the slot back from the computer, so nothing was taken over. */
+    CHECK(takenOver == 0);
+    CHECK(netServerSetResumed(server, &lobby, takenOver, turn, bytes, size));
     free(bytes);
-    /* The newcomer arrives first but gets the slot saved under the name. */
-    connectMachine(1, "Newcomer");
+    /*
+     * A player of another name arrives first and gets the first open slot,
+     * the host's; the player then sits in the slot kept for the newcomer.
+     */
+    connectMachine(1, "Stranger");
+    for (uint32_t number = 0; number < ROUND_LIMIT && machines[1].client.state != NET_CLIENT_LOBBY;
+         number++) {
+        playRound(0);
+    }
+    CHECK(machines[1].client.slot == 0);
+    netClientChooseSlot(&machines[1].client, 1);
+    for (uint32_t number = 0; number < ROUND_LIMIT && machines[1].client.slot != 1; number++) {
+        playRound(0);
+    }
+    CHECK(machines[1].client.slot == 1);
     connectMachine(0, "Host");
-    startGame(1);
+    startGame(1, 2);
     playUntil(netFirstTickOf(turn));
     CHECK(machines[0].client.slot == 0 && machines[1].client.slot == 1);
     CHECK(savedWorldHash(saved) == savedHash);
     playUntil(netFirstTickOf(turn) + 300);
     checkSameWorld(0, 1);
+}
+
+static bool hostSaveMissing(void) {
+    return machines[0].client.savesWritten == 0;
+}
+
+/*
+ * The second player leaves for good and the computer takes the slot; the
+ * host saves, then resumes the game alone, and a latecomer joins the
+ * resumed game and takes the slot back from the computer.
+ */
+static void testResumingTakenOverSlot(void) {
+    netServerSetPatience(server, 0);
+    endMachine(&machines[1]);
+    playWhile(replacementMissing, machines[0].match->world.tick + 2000);
+    CHECK(netServerRequestSave(server));
+    playWhile(hostSaveMissing, machines[0].match->world.tick + 4000);
+    char saved[PATH_CAPACITY];
+    snprintf(saved, sizeof saved, "%s/joinTakenOver.phs", PHANTOM_TEST_OUTPUT);
+    CHECK(rename(machines[0].savePath, saved) == 0);
+    endMachine(&machines[0]);
+    netServerDestroy(server);
+    port++;
+    createServer();
+    NetLobby lobby;
+    uint8_t takenOver = 0;
+    uint32_t turn = 0;
+    uint8_t* bytes = NULL;
+    uint32_t size = 0;
+    char error[256];
+    CHECK(
+        multiplayerReadSaved(saved, &lobby, &takenOver, &turn, &bytes, &size, error, sizeof error));
+    CHECK(takenOver == 1U << 1 && lobby.slots[1].kind == NET_SLOT_COMPUTER);
+    CHECK(netServerSetResumed(server, &lobby, takenOver, turn, bytes, size));
+    free(bytes);
+    connectMachine(0, "Host");
+    startGame(3, 1);
+    playUntil(netFirstTickOf(turn) + 60);
+    /* The computer that took the slot over plays it in the resumed game. */
+    uint32_t opponents = machines[0].match->opponentCount;
+    connectMachine(1, "Latecomer");
+    for (uint32_t number = 0; number < ROUND_LIMIT && !machines[1].client.tookOver; number++) {
+        playRound(machines[0].match->world.tick + 2000);
+    }
+    CHECK(machines[1].client.joined && machines[1].client.slot == 1);
+    uint32_t handover = netFirstTickOf(machines[1].client.returns[0].turn);
+    uint32_t ahead = machines[0].match->world.tick;
+    playUntil((ahead > handover ? ahead : handover) + 300);
+    checkSameWorld(0, 1);
+    CHECK(machines[0].match->opponentCount == opponents - 1 &&
+          machines[1].match->opponentCount == opponents - 1);
 }
 
 static bool desyncMissing(void) {
@@ -358,11 +431,12 @@ int main(void) {
     createServer();
     connectMachine(0, "Host");
     connectMachine(1, "Guest");
-    startGame(5);
+    startGame(5, 2);
     testComingBack();
     testJoiningRunningGame();
     testSaving();
     testResuming();
+    testResumingTakenOverSlot();
     testNoJoiningAfterDisagreement();
     for (uint32_t number = 0; number < MACHINE_CAPACITY; number++) {
         endMachine(&machines[number]);

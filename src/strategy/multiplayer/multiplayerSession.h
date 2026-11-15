@@ -57,6 +57,9 @@ void multiplayerUpdate(MultiplayerSession* session);
 /* Tells the relay whether the player is ready, with this machine's copy of the lobby's map. */
 void multiplayerSetReady(MultiplayerSession* session, bool ready);
 
+/* Asks the relay to move the player to an open slot of the lobby. */
+void multiplayerChooseSlot(MultiplayerSession* session, uint8_t slot);
+
 /* Tells whether this machine's copy of the lobby's map is the host's. */
 bool multiplayerMapMatches(const MultiplayerSession* session);
 

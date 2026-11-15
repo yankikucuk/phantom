@@ -11,7 +11,12 @@
 static const char MULTIPLAYER_TAG[4] = {'M', 'U', 'L', 'T'};
 
 enum {
-    MULTIPLAYER_SECTION_VERSION = 1,
+    /*
+     * The first version held the local player's slot and the lobby; the
+     * second holds, between them, the slots the computer took over from
+     * players who left, one bit per slot.
+     */
+    MULTIPLAYER_SECTION_VERSION = 2,
     ERROR_CAPACITY = 512,
 };
 
@@ -73,10 +78,31 @@ bool multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
     return true;
 }
 
+/*
+ * Returns the slots that the computer plays because their players left and
+ * did not come back, one bit per slot: a slot left more often than it was
+ * handed back.
+ */
+static uint8_t takenOverSlots(const NetClient* client) {
+    int32_t balance[NET_MAX_SLOTS] = {0};
+    for (uint32_t number = 0; number < client->replacementCount; number++) {
+        balance[client->replacements[number].slot % NET_MAX_SLOTS]++;
+    }
+    for (uint32_t number = 0; number < client->returnCount; number++) {
+        balance[client->returns[number].slot % NET_MAX_SLOTS]--;
+    }
+    uint8_t slots = 0;
+    for (uint32_t slot = 0; slot < NET_MAX_SLOTS; slot++) {
+        slots |= balance[slot] > 0 ? (uint8_t)(1U << slot) : 0;
+    }
+    return slots;
+}
+
 bool multiplayerSave(const NetClient* client, Match* match, const char* path, char* error,
                      size_t errorCapacity) {
     ByteWriter section = {0};
     byteWriteNumber(&section, client->slot, 1);
+    byteWriteNumber(&section, takenOverSlots(client), 1);
     NetMessage* lobby = calloc(1, sizeof *lobby);
     if (lobby == NULL) {
         snprintf(error, errorCapacity, "there is not enough memory to save");
@@ -95,8 +121,8 @@ bool multiplayerSave(const NetClient* client, Match* match, const char* path, ch
     return saved;
 }
 
-bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint32_t* turn, uint8_t** bytes,
-                          uint32_t* size, char* error, size_t errorCapacity) {
+bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint8_t* takenOver, uint32_t* turn,
+                          uint8_t** bytes, uint32_t* size, char* error, size_t errorCapacity) {
     SaveFile file;
     if (!saveFileRead(path, &file, error, errorCapacity)) {
         return false;
@@ -107,13 +133,17 @@ bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint32_t* turn, uin
             section = &file.sections[number];
         }
     }
+    /* The second version holds the slots taken over after the local player's slot. */
+    size_t lobbyStart = section != NULL && section->version >= 2 ? 2 : 1;
     NetMessage* message = calloc(1, sizeof *message);
-    bool read = section != NULL && section->version == MULTIPLAYER_SECTION_VERSION &&
-                section->size > 1 && message != NULL &&
-                netDecode(section->bytes + 1, section->size - 1, message) &&
+    bool read = section != NULL && section->version >= 1 &&
+                section->version <= MULTIPLAYER_SECTION_VERSION && section->size > lobbyStart &&
+                message != NULL &&
+                netDecode(section->bytes + lobbyStart, section->size - lobbyStart, message) &&
                 message->kind == NET_LOBBY;
     if (read) {
         *lobby = message->lobby;
+        *takenOver = lobbyStart == 2 ? section->bytes[1] : 0;
         *turn = netTurnOf(file.header.tick + 1);
     }
     free(message);

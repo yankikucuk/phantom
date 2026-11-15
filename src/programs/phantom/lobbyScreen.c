@@ -87,6 +87,9 @@ static bool carryOut(MultiplayerSession* session, const LobbySettings* settings,
                          next.difficulty);
         break;
     }
+    case LOBBY_CHOOSE_SLOT:
+        multiplayerChooseSlot(session, choice.slot);
+        break;
     case LOBBY_START:
         netServerStart(session->server, settings->seed);
         break;

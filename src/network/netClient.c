@@ -173,6 +173,13 @@ void netClientSetReady(NetClient* client, bool ready, uint64_t mapHash) {
     sendMessage(client, client->message);
 }
 
+void netClientChooseSlot(NetClient* client, uint8_t slot) {
+    memset(client->message, 0, sizeof *client->message);
+    client->message->kind = NET_CHOOSE_SLOT;
+    client->message->slot = slot;
+    sendMessage(client, client->message);
+}
+
 void netClientSendCommands(NetClient* client, uint32_t tick) {
     NetMessage* message = client->message;
     if (netLockstepTakeOutgoing(&client->lockstep, tick, &message->commands)) {

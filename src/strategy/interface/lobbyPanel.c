@@ -12,13 +12,16 @@ static const float ROW_HEIGHT = 30.0F;
 static const float MARGIN = 16.0F;
 static const float GAP = 8.0F;
 static const float BUTTON_WIDTH = 150.0F;
+static const float SIT_WIDTH = 100.0F;
 
 enum {
     WIDGET_READY = 1,
     WIDGET_START,
     WIDGET_LEAVE,
-    /* The buttons of the slots take the numbers from here on. */
+    /* The buttons that change the slots take the numbers from here on, then those that sit in them.
+     */
     WIDGET_FIRST_SLOT,
+    WIDGET_FIRST_SIT = WIDGET_FIRST_SLOT + NET_MAX_SLOTS,
 };
 
 static const char* const DIFFICULTIES[] = {"easy", "normal", "hard"};
@@ -106,14 +109,20 @@ LobbyChoice lobbyPanelUpdate(WidgetContext* widgets, const LobbyView* view) {
         const NetSlot* place = &lobby->slots[slot];
         describeSlot(place, slot, slot == view->localSlot, line, sizeof line);
         bool ready = place->kind == NET_SLOT_HUMAN && place->ready;
-        addLeftLine(widgets, panelBox(left + MARGIN, row, inner - BUTTON_WIDTH - GAP, ROW_HEIGHT),
-                    line, ready ? READY : FAINT);
+        float buttonsWidth = BUTTON_WIDTH + SIT_WIDTH + 2.0F * GAP;
+        addLeftLine(widgets, panelBox(left + MARGIN, row, inner - buttonsWidth, ROW_HEIGHT), line,
+                    ready ? READY : FAINT);
+        float changeLeft = left + PANEL_WIDTH - MARGIN - BUTTON_WIDTH;
         if (view->hosting && place->kind != NET_SLOT_HUMAN &&
-            widgetButton(
-                widgets, WIDGET_FIRST_SLOT + slot,
-                panelBox(left + PANEL_WIDTH - MARGIN - BUTTON_WIDTH, row, BUTTON_WIDTH, ROW_HEIGHT),
-                "Change", false)) {
+            widgetButton(widgets, WIDGET_FIRST_SLOT + slot,
+                         panelBox(changeLeft, row, BUTTON_WIDTH, ROW_HEIGHT), "Change", false)) {
             choice = (LobbyChoice){LOBBY_CYCLE_SLOT, (uint8_t)slot};
+        }
+        if (place->kind == NET_SLOT_OPEN &&
+            widgetButton(widgets, WIDGET_FIRST_SIT + slot,
+                         panelBox(changeLeft - GAP - SIT_WIDTH, row, SIT_WIDTH, ROW_HEIGHT),
+                         "Sit here", false)) {
+            choice = (LobbyChoice){LOBBY_CHOOSE_SLOT, (uint8_t)slot};
         }
         row += ROW_HEIGHT + GAP;
     }

@@ -126,6 +126,10 @@ void multiplayerSetReady(MultiplayerSession* session, bool ready) {
     netClientSetReady(&session->client, ready && session->mapMatches, session->checkedMapHash);
 }
 
+void multiplayerChooseSlot(MultiplayerSession* session, uint8_t slot) {
+    netClientChooseSlot(&session->client, slot);
+}
+
 bool multiplayerMapMatches(const MultiplayerSession* session) {
     return session->mapMatches;
 }
@@ -139,17 +143,18 @@ void multiplayerSetFogOfWar(MultiplayerSession* session, bool fogOfWar) {
 bool multiplayerResume(MultiplayerSession* session, const char* path, char* error,
                        size_t errorCapacity) {
     NetLobby lobby;
+    uint8_t takenOver = 0;
     uint32_t turn = 0;
     uint8_t* bytes = NULL;
     uint32_t size = 0;
-    if (session->server == NULL ||
-        !multiplayerReadSaved(path, &lobby, &turn, &bytes, &size, error, errorCapacity)) {
+    if (session->server == NULL || !multiplayerReadSaved(path, &lobby, &takenOver, &turn, &bytes,
+                                                         &size, error, errorCapacity)) {
         return false;
     }
     const NetLobby* hosted = netServerLobby(session->server);
     bool resumed = strcmp(lobby.mapName, hosted->mapName) == 0 &&
                    lobby.mapHash == hosted->mapHash &&
-                   netServerSetResumed(session->server, &lobby, turn, bytes, size);
+                   netServerSetResumed(session->server, &lobby, takenOver, turn, bytes, size);
     free(bytes);
     if (!resumed) {
         snprintf(error, errorCapacity, "%s was saved on another map or version of it", path);
