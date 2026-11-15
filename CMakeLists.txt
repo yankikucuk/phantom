@@ -9,6 +9,7 @@ project(Phantom VERSION 0.1.0 LANGUAGES C)
 # that games use.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+include(GNUInstallDirs)
 include(cmake/vendor.cmake)
 
 set(CMAKE_C_STANDARD 17)
@@ -28,6 +29,8 @@ option(PHANTOM_FUZZ "Build the libFuzzer programs of the fuzz targets (needs LLV
 
 add_subdirectory(src)
 add_subdirectory(fuzz)
+
+include(cmake/install.cmake)
 
 enable_testing()
 add_subdirectory(tests)

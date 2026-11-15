@@ -25,9 +25,12 @@ set_target_properties(phantomLibrary PROPERTIES
     C_VISIBILITY_PRESET hidden
     VERSION "${PROJECT_VERSION}"
     SOVERSION "${PROJECT_VERSION_MAJOR}")
-target_link_libraries(phantomLibrary
-    PUBLIC phantomPublicHeaders
-    PRIVATE phantomApplication phantomWarnings)
+# A game finds the public headers in the source and build trees while the
+# engine builds, and in the kit's include folder once it is installed.
+target_include_directories(phantomLibrary PUBLIC
+    "$<BUILD_INTERFACE:${phantomPublicHeaders};${phantomGeneratedHeaders}>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(phantomLibrary PRIVATE phantomApplication phantomWarnings)
 
 # The static libraries inside were compiled with default visibility, so the
 # linker is told to export only the public names as well. On Windows only

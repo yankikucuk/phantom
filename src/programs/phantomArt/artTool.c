@@ -2,8 +2,9 @@
  * The art tool phantomArt turns a game's models into the sprites that the
  * engine draws, as docs/decisions/spritesAndViews.md and
  * docs/decisions/thirdMilestoneSecondPart.md describe. It has two
- * commands; the game folder defaults to the current folder, and the frames
- * and the render scripts to their places in the engine's repository:
+ * commands. The game folder defaults to the current folder and the frames
+ * to build/art/frames in it; the render scripts are tools/blender when the
+ * tool runs in the engine's repository and the kit's own otherwise:
  *
  *   phantomArt render [--game folder] [--frames folder] [--blender program]
  *                     [--tools folder] [--force]
@@ -69,6 +70,37 @@ static void printUsage(void) {
                     "       phantomArt pack [--game folder] [--frames folder]\n");
 }
 
+/* Tells whether a file can be opened for reading. */
+static bool fileExists(const char* path) {
+    FILE* file = fopen(path, "rb");
+    if (file != NULL) {
+        fclose(file);
+    }
+    return file != NULL;
+}
+
+/*
+ * Chooses the folder of the render scripts when the command line names
+ * none: tools/blender when the tool runs in the engine's repository, or
+ * else the scripts that the kit installs beside the tool, in
+ * share/phantom/blender next to its bin folder.
+ */
+static void chooseToolsFolder(const char* program, ToolSettings* settings, char* buffer,
+                              size_t capacity) {
+    if (fileExists("tools/blender/renderSprites.py")) {
+        return;
+    }
+    const char* slash = strrchr(program, '/');
+    const char* backslash = strrchr(program, '\\');
+    if (backslash != NULL && (slash == NULL || backslash > slash)) {
+        slash = backslash;
+    }
+    int folderLength = slash != NULL ? (int)(slash - program) : 1;
+    const char* folder = slash != NULL ? program : ".";
+    snprintf(buffer, capacity, "%.*s/../share/phantom/blender", folderLength, folder);
+    settings->toolsFolder = buffer;
+}
+
 static bool parseSettings(int argumentCount, char** arguments, ToolSettings* settings) {
     *settings = (ToolSettings){
         .gameFolder = ".",
@@ -79,6 +111,8 @@ static bool parseSettings(int argumentCount, char** arguments, ToolSettings* set
     if (argumentCount < 2) {
         return false;
     }
+    static char installedTools[PATH_CAPACITY];
+    chooseToolsFolder(arguments[0], settings, installedTools, sizeof installedTools);
     settings->render = strcmp(arguments[1], "render") == 0;
     if (!settings->render && strcmp(arguments[1], "pack") != 0) {
         return false;

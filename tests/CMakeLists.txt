@@ -158,6 +158,19 @@ add_test(NAME shaderCheckDetectsChanges
             -P "${PROJECT_SOURCE_DIR}/cmake/shaderCheck.cmake")
 set_tests_properties(shaderCheckDetectsChanges PROPERTIES WILL_FAIL TRUE)
 
+# The kit is installed and the project template is built against it, as a
+# game outside the repository is built. A cross build cannot run the result.
+if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME kitCheck
+        COMMAND ${CMAKE_COMMAND} -D "build=${PROJECT_BINARY_DIR}"
+                -D "output=${CMAKE_CURRENT_BINARY_DIR}/kitCheck"
+                -D "template=${PROJECT_SOURCE_DIR}/templates/game"
+                -D "generator=${CMAKE_GENERATOR}" -D "compiler=${CMAKE_C_COMPILER}"
+                -D "flags=${CMAKE_C_FLAGS}" -D "linkerFlags=${CMAKE_EXE_LINKER_FLAGS}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/kitCheck.cmake")
+    set_tests_properties(kitCheck PROPERTIES TIMEOUT 300)
+endif()
+
 # The test game is a program of its own, made like any outside game.
 add_subdirectory(game)
 set(testGameFolder "${CMAKE_CURRENT_SOURCE_DIR}/game")

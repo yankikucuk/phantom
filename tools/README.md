@@ -5,7 +5,7 @@ build itself never runs them.
 
 | Script | Purpose |
 |---|---|
-| `format.sh` | Formats `src/`, `include/`, `tests/` and `fuzz/` with clang-format, or only reports with `--check` |
+| `format.sh` | Formats `src/`, `include/`, `tests/`, `fuzz/` and `templates/` with clang-format, or only reports with `--check` |
 | `tidy.sh` | Runs clang-tidy over `src/` and `tests/`, using a configured build folder |
 | `sineTable.sh` | Prints the sine table that `src/core/angle.c` contains |
 | `compileShaders.sh` | Translates the HLSL shaders in `shaders/` and writes their hash manifest |
