@@ -960,15 +960,15 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
         hashEntityType(&hash, &definitions->entityTypes[index]);
     }
     hashGameComponents(&hash, definitions);
+    /* Active mods join the hash, so only machines with the same mods play together. */
+    if (definitions->modsHash != 0) {
+        stateHashUint64(&hash, definitions->modsHash);
+    }
     /*
      * The minimap changes nothing in the simulation, but games that differ
      * in it are different games; it joins only when a game uses it, so the
      * hashes of the others stay as they were.
      */
-    /* Active mods join the hash, so only machines with the same mods play together. */
-    if (definitions->modsHash != 0) {
-        stateHashUint64(&hash, definitions->modsHash);
-    }
     if (definitions->minimapNeedsProvider) {
         for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
             stateHashUint32(&hash, definitions->entityTypes[index].building.providesMinimap);

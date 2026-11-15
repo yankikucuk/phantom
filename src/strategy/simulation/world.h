@@ -486,7 +486,8 @@ void worldDestroy(World* world);
  * Puts the resources of the map into the cells before the first tick. The
  * arrays hold the resource type and the amount of every cell, in the order
  * of the cells, where an amount of zero means none. Every cell may hold
- * resources, and the index of the fields is built from them.
+ * resources, and the index of the fields is built from them. Since the
+ * list has room for every cell, it always returns true.
  */
 bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts);
 
