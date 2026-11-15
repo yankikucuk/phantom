@@ -205,7 +205,9 @@ in a milestone:
   system and the fog of war.
 - Voices and videos in missions, which wait for the audio and video of the
   fifth milestone.
-- A radar building that enables a minimap panel.
+- A radar building that enables a minimap panel. (The minimap itself was
+  done after the second part of the seventh milestone, always shown; see
+  `docs/decisions/minimap.md`. The radar building is still open.)
 - The `.phx` packages of maps and missions, campaigns, and the generated
   documentation and version number of the mission interface.
 - Missions that create buildings.

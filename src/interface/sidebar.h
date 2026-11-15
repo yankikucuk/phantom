@@ -44,6 +44,8 @@ typedef enum SidebarTarget {
     SIDEBAR_SELL,
     SIDEBAR_REPAIR,
     SIDEBAR_PRIMARY,
+    /* The minimap, where a click moves the camera and a right click orders the selection. */
+    SIDEBAR_MINIMAP,
 } SidebarTarget;
 
 /* What lies under a point: the part, and the tab or the entity type of a button. */
@@ -55,6 +57,8 @@ typedef struct SidebarHit {
 /* The layout of the sidebar for one frame. */
 typedef struct Sidebar {
     PanelBox panel;
+    /* The whole map fitted into the top of the sidebar, keeping its proportions. */
+    PanelBox minimap;
     PanelBox tabs[SIDEBAR_TAB_COUNT];
     PanelBox sell;
     PanelBox repair;
@@ -90,11 +94,16 @@ typedef struct ProductionStatus {
 } ProductionStatus;
 
 /*
- * Lays out the sidebar along the right edge of a window of the given size,
- * with a button for every entity type of the open tab that can be built.
+ * Lays out the sidebar along the right edge of a window of the given size:
+ * the minimap of a map of the size at its top, and a button for every
+ * entity type of the open tab that can be built.
  */
-void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float windowWidth,
-                   float windowHeight);
+void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, uint32_t mapWidth,
+                   uint32_t mapHeight, float windowWidth, float windowHeight);
+
+/* Writes the map place under a point of the minimap, which must lie on it. */
+void sidebarMinimapPlace(const Sidebar* sidebar, uint32_t mapWidth, uint32_t mapHeight, float x,
+                         float y, float* mapX, float* mapY);
 
 /* Tells which part of the sidebar lies under the point. */
 SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y);

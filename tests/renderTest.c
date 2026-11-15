@@ -4,7 +4,10 @@
  * must show its materials, with dark rock in the middle of a cliff, and
  * the entities must appear in their owner's colour through the mask of
  * their atlas, at the place where the camera puts them, whether they are
- * drawn from sprites or as placeholders.
+ * drawn from sprites or as placeholders. The minimap of the sidebar must
+ * show the ground, the entities in their owner's colour and the camera's
+ * frame, and under the fog of war it must hide what was never seen and dim
+ * what is out of sight.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -16,6 +19,7 @@
 #include "platform/graphics.h"
 #include "render/camera.h"
 #include "render/renderer.h"
+#include "simulation/world.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +27,10 @@
 enum {
     SKIPPED = 77,
     MARGIN = 32,
+    /* The minimap is drawn at two pixels per cell, in the frame's top-left corner. */
+    MINIMAP_LEFT = 4,
+    MINIMAP_TOP = 4,
+    MINIMAP_PIXELS_PER_CELL = 2,
 };
 
 typedef struct Pixel {
@@ -55,9 +63,12 @@ static void createCamera(Camera* camera, const Match* match, ViewProjection proj
     cameraSetViewSize(camera, (float)*width, (float)*height);
 }
 
-/* Draws the match's first tick in the view and returns the frame, or false without a GPU. */
-static bool drawFrame(const Match* match, ViewProjection projection, Camera* camera,
-                      GraphicsImage* image) {
+/*
+ * Draws the match's first tick in the view, with the panel and the view of
+ * the fog when they are given, and returns the frame, or false without a GPU.
+ */
+static bool drawFrame(const Match* match, ViewProjection projection, const RenderPanel* panel,
+                      const VisibilityView* visibility, Camera* camera, GraphicsImage* image) {
     int width = 0;
     int height = 0;
     createCamera(camera, match, projection, &width, &height);
@@ -78,13 +89,27 @@ static bool drawFrame(const Match* match, ViewProjection projection, Camera* cam
     worldPublish(&match->world, &snapshot);
     RenderOverlay overlay = {0};
     RenderScene scene = {
-        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, NULL, NULL};
+        &match->definitions, &match->map, &snapshot, &snapshot, 1.0F, &overlay, panel, visibility};
     renderFrame(renderer, camera, &scene);
     CHECK(graphicsReadFrame(platform, image));
     CHECK(image->width == width && image->height == height);
     rendererDestroy(renderer);
     platformDestroy(platform);
     return true;
+}
+
+static int brightness(Pixel pixel) {
+    return pixel.red + pixel.green + pixel.blue;
+}
+
+/* Tells whether the pixel shows the blue player rather than ground. */
+static bool isBlue(Pixel pixel) {
+    return pixel.blue > pixel.red + 80 && pixel.blue > pixel.green + 30;
+}
+
+/* Tells whether the pixel shows the red player rather than ground. */
+static bool isRed(Pixel pixel) {
+    return pixel.red > pixel.blue + 80 && pixel.red > pixel.green + 80;
 }
 
 /*
@@ -98,9 +123,7 @@ static bool showsColour(const GraphicsImage* image, const Camera* camera, const 
     for (int y = -2 * reach; y <= reach; y++) {
         for (int x = -reach; x <= reach; x++) {
             Pixel pixel = pixelAt(image, (ScreenPoint){centre.x + (float)x, centre.y + (float)y});
-            bool shows = blue ? pixel.blue > pixel.red + 80 && pixel.blue > pixel.green + 30
-                              : pixel.red > pixel.blue + 80 && pixel.red > pixel.green + 80;
-            if (shows) {
+            if (blue ? isBlue(pixel) : isRed(pixel)) {
                 return true;
             }
         }
@@ -131,6 +154,72 @@ static void checkFrame(const Match* match, const Camera* camera, const GraphicsI
     CHECK(showsColour(image, camera, rifleman, false));
 }
 
+/* Returns the place on the minimap item of a world place, as the renderer puts it. */
+static ScreenPoint onMinimap(const PanelItem* item, const GameMap* map, float x, float y) {
+    return (ScreenPoint){item->left + x / (float)map->width * item->width,
+                         item->top + (1.0F - y / (float)map->height) * item->height};
+}
+
+/*
+ * Draws the minimap in the front view, first without the fog, then with
+ * nothing explored, then with everything explored but nothing in sight.
+ * Returns false without a graphics card.
+ */
+static bool checkMinimap(const Match* match) {
+    const GameMap* map = &match->map;
+    PanelItem item = {.kind = PANEL_MINIMAP,
+                      .left = MINIMAP_LEFT,
+                      .top = MINIMAP_TOP,
+                      .width = (float)(map->width * MINIMAP_PIXELS_PER_CELL),
+                      .height = (float)(map->height * MINIMAP_PIXELS_PER_CELL)};
+    RenderPanel panel = {&item, 1};
+    Camera camera;
+    GraphicsImage image;
+    if (!drawFrame(match, VIEW_FRONT, &panel, NULL, &camera, &image)) {
+        return false;
+    }
+    /* The cliff's dark rock and the open ground keep their look on the minimap. */
+    Pixel cliff = pixelAt(&image, onMinimap(&item, map, 23.5F, 26.0F));
+    Pixel ground = pixelAt(&image, onMinimap(&item, map, 2.5F, 26.5F));
+    CHECK(brightness(cliff) < 150 && brightness(ground) > 2 * brightness(cliff));
+    /* The blue outpost and the red rifleman are squares in their owner's colour. */
+    const MapUnit* outpost = &map->units[0];
+    const MapUnit* rifleman = &map->units[15];
+    CHECK(isBlue(pixelAt(&image, onMinimap(&item, map, toFloat(outpost->x), toFloat(outpost->y)))));
+    CHECK(
+        isRed(pixelAt(&image, onMinimap(&item, map, toFloat(rifleman->x), toFloat(rifleman->y)))));
+    /*
+     * The camera shows the whole map with a margin, so its frame, held to
+     * the map's edges, runs along the minimap's top edge in white.
+     */
+    Pixel frame = pixelAt(&image, (ScreenPoint){item.left + item.width / 2.0F, item.top});
+    CHECK(frame.red > 200 && frame.green > 200 && frame.blue > 200);
+    graphicsFreeImage(&image);
+
+    /* With nothing explored, the ground is black, own units show and enemies are hidden. */
+    size_t cellCount = (size_t)map->width * map->height;
+    uint8_t* cells = calloc(cellCount, 1);
+    CHECK(cells != NULL);
+    VisibilityView fog = {cells, map->width, map->height};
+    CHECK(drawFrame(match, VIEW_FRONT, &panel, &fog, &camera, &image));
+    CHECK(brightness(pixelAt(&image, onMinimap(&item, map, 2.5F, 26.5F))) == 0);
+    CHECK(isBlue(pixelAt(&image, onMinimap(&item, map, toFloat(outpost->x), toFloat(outpost->y)))));
+    CHECK(
+        !isRed(pixelAt(&image, onMinimap(&item, map, toFloat(rifleman->x), toFloat(rifleman->y)))));
+    graphicsFreeImage(&image);
+
+    /* Ground explored but out of sight is drawn at about half its brightness. */
+    for (size_t cell = 0; cell < cellCount; cell++) {
+        cells[cell] = VISIBILITY_EXPLORED;
+    }
+    CHECK(drawFrame(match, VIEW_FRONT, &panel, &fog, &camera, &image));
+    int dimmed = brightness(pixelAt(&image, onMinimap(&item, map, 2.5F, 26.5F)));
+    CHECK(dimmed > brightness(ground) / 2 - 12 && dimmed < brightness(ground) / 2 + 12);
+    graphicsFreeImage(&image);
+    free(cells);
+    return true;
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -140,7 +229,7 @@ int main(void) {
     for (size_t index = 0; index < sizeof views / sizeof views[0]; index++) {
         Camera camera;
         GraphicsImage image;
-        if (!drawFrame(match, views[index], &camera, &image)) {
+        if (!drawFrame(match, views[index], NULL, NULL, &camera, &image)) {
             fprintf(stderr, "renderTest: no graphics card is available, so the test is skipped\n");
             matchEnd(match);
             free(match);
@@ -149,6 +238,7 @@ int main(void) {
         checkFrame(match, &camera, &image);
         graphicsFreeImage(&image);
     }
+    CHECK(checkMinimap(match));
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

@@ -64,6 +64,9 @@ void cameraSetViewSize(Camera* camera, float width, float height);
  */
 void cameraScroll(Camera* camera, float screenX, float screenY);
 
+/* Puts the world point in the middle of the view, as far as the map's edges allow. */
+void cameraCentreOn(Camera* camera, float x, float y);
+
 /* Returns where a world position appears on the screen. */
 ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z);
 

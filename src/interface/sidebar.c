@@ -64,13 +64,29 @@ static void layoutButtons(Sidebar* sidebar, const GameDefinitions* definitions, 
     }
 }
 
-void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float windowWidth,
-                   float windowHeight) {
+/* Fits the map into a square of the sidebar's width, keeping its proportions and centring it. */
+static PanelBox minimapBox(float left, float top, float side, uint32_t mapWidth,
+                           uint32_t mapHeight) {
+    float width = side;
+    float height = side;
+    if (mapWidth > mapHeight) {
+        height = side * (float)mapHeight / (float)mapWidth;
+    } else if (mapHeight > mapWidth) {
+        width = side * (float)mapWidth / (float)mapHeight;
+    }
+    return panelBox(left + (side - width) / 2.0F, top + (side - height) / 2.0F, width, height);
+}
+
+void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, uint32_t mapWidth,
+                   uint32_t mapHeight, float windowWidth, float windowHeight) {
     sidebar->panel = panelBox(windowWidth - SIDEBAR_WIDTH, 0.0F, SIDEBAR_WIDTH, windowHeight);
     float left = sidebar->panel.left + MARGIN;
     float inner = SIDEBAR_WIDTH - 2.0F * MARGIN;
     float half = (inner - MARGIN) / 2.0F;
-    sidebar->stockTop = MARGIN;
+    sidebar->minimap =
+        minimapBox(left, MARGIN, inner, mapWidth > 0 ? mapWidth : 1, mapHeight > 0 ? mapHeight : 1);
+    float mapBottom = sidebar->minimap.top + sidebar->minimap.height;
+    sidebar->stockTop = mapBottom + MARGIN;
     sidebar->powerTop = sidebar->stockTop + LINE_HEIGHT * (float)definitions->resourceCount;
     float tabTop = sidebar->powerTop + LINE_HEIGHT + 16.0F;
     for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
@@ -85,6 +101,13 @@ void sidebarLayout(Sidebar* sidebar, const GameDefinitions* definitions, float w
     sidebar->primary = panelBox(left + 2.0F * (third + MARGIN), actionTop, third, ACTION_HEIGHT);
 }
 
+void sidebarMinimapPlace(const Sidebar* sidebar, uint32_t mapWidth, uint32_t mapHeight, float x,
+                         float y, float* mapX, float* mapY) {
+    const PanelBox* box = &sidebar->minimap;
+    *mapX = (x - box->left) / box->width * (float)mapWidth;
+    *mapY = (1.0F - (y - box->top) / box->height) * (float)mapHeight;
+}
+
 static bool contains(PanelBox area, float x, float y) {
     return x >= area.left && x < area.left + area.width && y >= area.top &&
            y < area.top + area.height;
@@ -93,6 +116,9 @@ static bool contains(PanelBox area, float x, float y) {
 SidebarHit sidebarHitTest(const Sidebar* sidebar, float x, float y) {
     if (!contains(sidebar->panel, x, y)) {
         return (SidebarHit){SIDEBAR_OUTSIDE, 0};
+    }
+    if (contains(sidebar->minimap, x, y)) {
+        return (SidebarHit){SIDEBAR_MINIMAP, 0};
     }
     for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
         if (contains(sidebar->tabs[tab], x, y)) {
@@ -336,6 +362,11 @@ void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t 
     panelAddBox(panel, sidebar->panel, PANEL_BACK);
     panelAddBox(panel, panelBox(sidebar->panel.left, 0.0F, 2.0F, sidebar->panel.height),
                 PANEL_EDGE);
+    panelAddItem(panel, (PanelItem){.kind = PANEL_MINIMAP,
+                                    .left = sidebar->minimap.left,
+                                    .top = sidebar->minimap.top,
+                                    .width = sidebar->minimap.width,
+                                    .height = sidebar->minimap.height});
     describeStock(sidebar, view, player, panel);
     describePower(sidebar, view, &view->snapshot->players[player], panel);
     describeTabs(sidebar, view->fonts, panel);

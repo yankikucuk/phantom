@@ -60,7 +60,7 @@ static void testLabelsFit(const Game* game) {
     uint32_t checked = 0;
     for (uint32_t tab = 0; tab < SIDEBAR_TAB_COUNT; tab++) {
         sidebar.tab = (uint8_t)tab;
-        sidebarLayout(&sidebar, &game->definitions, 1280.0F, 720.0F);
+        sidebarLayout(&sidebar, &game->definitions, 48, 32, 1280.0F, 720.0F);
         for (uint32_t number = 0; number < sidebar.buttonCount; number++) {
             const char* label = game->definitions.entityTypes[sidebar.buttonTypes[number]].label;
             PanelBox box = sidebarLabelBox(sidebar.buttons[number]);

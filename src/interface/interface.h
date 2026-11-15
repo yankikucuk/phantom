@@ -80,6 +80,8 @@ typedef struct Interface {
     bool dragging;
     ScreenPoint dragStart;
     ScreenPoint dragNow;
+    /* The left button went down on the minimap, so moving the mouse moves the camera. */
+    bool minimapDragging;
     /* The marker of the last order shows at once, while the order waits for its tick. */
     bool markerVisible;
     bool markerIsAttack;

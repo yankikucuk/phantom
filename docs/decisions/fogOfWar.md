@@ -67,5 +67,6 @@ replay shows everything.
 
 - Soft edges of the fog, drawn from a texture rather than by cells.
 - Sight that heights and cliffs block.
-- A minimap, which would show the explored map.
+- A minimap, which would show the explored map. (Done; see
+  `docs/decisions/minimap.md`.)
 - Choosing whose view a replay shows.

@@ -33,6 +33,7 @@ static const Color PROJECTILE_TRAIL = {255, 190, 110, 150};
 static const Color IMPACT = {255, 170, 70, 220};
 static const Color FOG_EXPLORED = {0, 0, 0, 140};
 static const Color FOG_UNEXPLORED = {0, 0, 0, 255};
+static const Color MINIMAP_FRAME = {255, 255, 255, 230};
 static const Color BOX_FILL = {120, 220, 120, 40};
 static const Color BOX_EDGE = {140, 240, 140, 255};
 static const Color MOVE_MARKER = {120, 240, 120, 255};
@@ -153,6 +154,16 @@ struct Renderer {
     uint32_t decalCount;
     TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
     GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
+    /*
+     * The minimap: the colour of every cell's ground, made once from the
+     * materials, and the picture on the graphics card, made from it with
+     * the fields and the fog of war again whenever the snapshot is newer.
+     */
+    uint8_t* minimapGround;
+    GraphicsImage minimapImage;
+    GraphicsTexture* minimapTexture;
+    uint32_t minimapTick;
+    bool minimapDrawn;
     /* The props of the game and the sprite of each in the sheet, or -1 for the placeholder. */
     PropSet props;
     int32_t spriteOfProp[PROP_SET_MAX_PROPS];
@@ -240,6 +251,72 @@ static float* convertHeights(const GameMap* map) {
     return heights;
 }
 
+/* Returns the average colour of an image, from every seventh pixel. */
+static void averageColour(const GraphicsImage* image, float colour[3]) {
+    float totals[3] = {0.0F, 0.0F, 0.0F};
+    size_t count = 0;
+    size_t pixelCount = (size_t)image->width * (size_t)image->height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel += 7) {
+        for (int channel = 0; channel < 3; channel++) {
+            totals[channel] += (float)image->pixels[pixel * 4 + (size_t)channel];
+        }
+        count++;
+    }
+    for (int channel = 0; channel < 3; channel++) {
+        colour[channel] = count > 0 ? totals[channel] / (float)count : 0.0F;
+    }
+}
+
+/*
+ * Makes the minimap's ground: each cell takes the colours of the
+ * materials, mixed by the weights at its middle, and the picture of the
+ * graphics card that the minimap is drawn from.
+ */
+static bool prepareMinimap(Renderer* renderer, const GameMap* map, const TerrainSet* set,
+                           const GraphicsImage* images, const TerrainWeights* weights) {
+    float colours[TERRAIN_SET_MAX_MATERIALS][3];
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        averageColour(&images[material], colours[material]);
+    }
+    size_t cellCount = (size_t)map->width * map->height;
+    renderer->minimapGround = malloc(cellCount * 3);
+    renderer->minimapImage =
+        (GraphicsImage){malloc(cellCount * 4), (int)map->width, (int)map->height};
+    if (renderer->minimapGround == NULL || renderer->minimapImage.pixels == NULL) {
+        return false;
+    }
+    size_t layerBytes = (size_t)weights->width * weights->height * 4;
+    uint32_t middle = weights->weightsPerCell / 2;
+    for (uint32_t y = 0; y < map->height; y++) {
+        for (uint32_t x = 0; x < map->width; x++) {
+            size_t sampleRow = (size_t)y * weights->weightsPerCell + middle;
+            size_t sampleColumn = (size_t)x * weights->weightsPerCell + middle;
+            size_t sample = sampleRow * weights->width + sampleColumn;
+            float mixed[3] = {0.0F, 0.0F, 0.0F};
+            float total = 0.0F;
+            for (uint32_t material = 0; material < set->materialCount; material++) {
+                /* Each layer of the weights holds four materials, one per channel. */
+                size_t layer = material / 4;
+                size_t byte = layer * layerBytes + sample * 4 + material % 4;
+                float weight = (float)weights->bytes[byte];
+                total += weight;
+                for (int channel = 0; channel < 3; channel++) {
+                    mixed[channel] += colours[material][channel] * weight;
+                }
+            }
+            /* The minimap shows row 0, the southern edge, at its bottom. */
+            uint8_t* ground =
+                &renderer->minimapGround[((size_t)(map->height - 1 - y) * map->width + x) * 3];
+            for (int channel = 0; channel < 3; channel++) {
+                ground[channel] = (uint8_t)(total > 0.0F ? mixed[channel] / total : 0.0F);
+            }
+        }
+    }
+    memset(renderer->minimapImage.pixels, 255, cellCount * 4);
+    renderer->minimapTexture = graphicsCreateTexture(renderer->platform, &renderer->minimapImage);
+    return renderer->minimapTexture != NULL;
+}
+
 /* Uploads the terrain. The images, weights and heights are only needed until then. */
 static bool uploadTerrain(Renderer* renderer, const GameMap* map, const TerrainSet* set,
                           const char* gameFolder) {
@@ -248,6 +325,9 @@ static bool uploadTerrain(Renderer* renderer, const GameMap* map, const TerrainS
     float* heights = convertHeights(map);
     bool ready = heights != NULL && loadMaterialImages(set, gameFolder, images) &&
                  terrainWeightsOfMap(map, set, &weights);
+    if (ready) {
+        ready = prepareMinimap(renderer, map, set, images, &weights);
+    }
     if (ready) {
         GraphicsTerrainInfo info = {
             .width = map->width,
@@ -403,6 +483,9 @@ void rendererDestroy(Renderer* renderer) {
     fontsDestroy(renderer->fonts);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
+    free(renderer->minimapGround);
+    free(renderer->minimapImage.pixels);
+    graphicsDestroyTexture(renderer->platform, renderer->minimapTexture);
     free(renderer->ghosts);
     free(renderer->viewOfSlot);
     free(renderer->fieldCells);
@@ -1615,11 +1698,133 @@ static void drawIcon(Renderer* renderer, const RenderScene* scene, const PanelIt
     }
 }
 
+/*
+ * Paints the minimap's picture from its ground: the resource fields in the
+ * colours of their resources, cells never seen black and cells seen before
+ * darker, from the local player's view; then uploads it.
+ */
+static void composeMinimap(Renderer* renderer, const RenderScene* scene) {
+    const GameMap* map = scene->map;
+    if (map->width == 0 || map->height == 0) {
+        return;
+    }
+    uint8_t* pixels = renderer->minimapImage.pixels;
+    const VisibilityView* view = scene->visibility;
+    for (uint32_t y = 0; y < map->height; y++) {
+        for (uint32_t x = 0; x < map->width; x++) {
+            size_t row = map->height - 1 - y;
+            const uint8_t* ground = &renderer->minimapGround[(row * map->width + x) * 3];
+            uint8_t* pixel = &pixels[(row * map->width + x) * 4];
+            pixel[0] = ground[0];
+            pixel[1] = ground[1];
+            pixel[2] = ground[2];
+            pixel[3] = 255;
+            if (view == NULL) {
+                continue;
+            }
+            uint8_t bits = view->cells[(size_t)y * view->width + x];
+            if (!(bits & (VISIBILITY_EXPLORED | VISIBILITY_REVEALED))) {
+                pixel[0] = pixel[1] = pixel[2] = 0;
+            } else if (!(bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED))) {
+                pixel[0] = (uint8_t)(pixel[0] / 2);
+                pixel[1] = (uint8_t)(pixel[1] / 2);
+                pixel[2] = (uint8_t)(pixel[2] / 2);
+            }
+        }
+    }
+    const WorldSnapshot* snapshot = scene->current;
+    uint32_t count = snapshot->resourceCount < renderer->fieldCount ? snapshot->resourceCount
+                                                                    : renderer->fieldCount;
+    for (uint32_t slot = 0; slot < count; slot++) {
+        uint32_t cell = renderer->fieldCells[slot];
+        uint32_t x = cell % map->width;
+        uint32_t y = cell / map->width;
+        bool explored =
+            view == NULL || (view->cells[cell] & (VISIBILITY_EXPLORED | VISIBILITY_REVEALED));
+        if (snapshot->resourceAmounts[slot] == 0 || !explored) {
+            continue;
+        }
+        const ResourceType* resource = &scene->definitions->resources[renderer->fieldTypes[slot]];
+        uint8_t* pixel = &pixels[((size_t)(map->height - 1 - y) * map->width + x) * 4];
+        pixel[0] = resource->red;
+        pixel[1] = resource->green;
+        pixel[2] = resource->blue;
+    }
+    graphicsUpdateTexture(renderer->platform, renderer->minimapTexture, &renderer->minimapImage);
+}
+
+/* Returns where a world place lies on the minimap's rectangle. */
+static ScreenPoint minimapPoint(const PanelItem* item, const GameMap* map, float x, float y) {
+    return (ScreenPoint){item->left + x / (float)map->width * item->width,
+                         item->top + (1.0F - y / (float)map->height) * item->height};
+}
+
+/* Draws the frame of the ground that the camera shows, as its corners pick it. */
+static void drawCameraFrame(Renderer* renderer, const Camera* camera, const GameMap* map,
+                            const PanelItem* item) {
+    ScreenPoint corners[4] = {
+        {0.0F, 0.0F},
+        {camera->viewWidth, 0.0F},
+        {camera->viewWidth, camera->viewHeight},
+        {0.0F, camera->viewHeight},
+    };
+    ScreenPoint onMap[4];
+    for (int corner = 0; corner < 4; corner++) {
+        float x = 0.0F;
+        float y = 0.0F;
+        (void)cameraPickGround(camera, corners[corner], &x, &y);
+        x = fminf(fmaxf(x, 0.0F), (float)map->width);
+        y = fminf(fmaxf(y, 0.0F), (float)map->height);
+        onMap[corner] = minimapPoint(item, map, x, y);
+    }
+    for (int corner = 0; corner < 4; corner++) {
+        spriteBatchAddLine(&renderer->batch, onMap[corner], onMap[(corner + 1) % 4], 1.5F,
+                           renderer->atlas.plain, MINIMAP_FRAME);
+    }
+}
+
+/* Draws the minimap: the picture, the entities in sight and the camera's frame. */
+static void drawMinimap(Renderer* renderer, const Camera* camera, const RenderScene* scene,
+                        const PanelItem* item) {
+    const GameMap* map = scene->map;
+    if (!renderer->minimapDrawn || renderer->minimapTick != scene->current->tick) {
+        composeMinimap(renderer, scene);
+        renderer->minimapTick = scene->current->tick;
+        renderer->minimapDrawn = true;
+    }
+    spriteBatchUseTextures(&renderer->batch, renderer->minimapTexture, renderer->fontMask);
+    AtlasRegion whole = {0.0F, 0.0F, 1.0F, 1.0F};
+    spriteBatchAddRectangle(&renderer->batch, item->left, item->top, item->width, item->height,
+                            whole, WHITE, WHITE);
+    usePlaceholderAtlas(renderer);
+    float cellWidth = item->width / (float)map->width;
+    for (uint32_t number = 0; number < scene->current->entityCount; number++) {
+        const EntityView* view = &scene->current->entities[number];
+        if (!seesEntity(scene, view)) {
+            continue;
+        }
+        const EntityDefinition* type = &scene->definitions->entityTypes[view->entityType];
+        float size = (type->components & COMPONENT_BUILDING)
+                         ? fmaxf((float)type->building.width * cellWidth, 3.0F)
+                         : fmaxf(cellWidth * 1.5F, 2.0F);
+        ScreenPoint place =
+            minimapPoint(item, map, fixedToFloat(view->position.x), fixedToFloat(view->position.y));
+        spriteBatchAddRectangle(&renderer->batch, place.x - size / 2.0F, place.y - size / 2.0F,
+                                size, size, renderer->atlas.plain, playerColor(map, view->owner),
+                                WHITE);
+    }
+    drawCameraFrame(renderer, camera, map, item);
+}
+
 /* Draws the items of the panel in their order, over everything else. */
-static void drawPanel(Renderer* renderer, const RenderScene* scene) {
+static void drawPanel(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     const RenderPanel* panel = scene->panel;
     for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
         const PanelItem* item = &panel->items[number];
+        if (item->kind == PANEL_MINIMAP) {
+            drawMinimap(renderer, camera, scene, item);
+            continue;
+        }
         if (item->kind == PANEL_ICON) {
             drawIcon(renderer, scene, item);
             continue;
@@ -1695,7 +1900,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     }
     drawGroundFrames(renderer, camera, scene->overlay);
     drawOverlay(renderer, camera, scene->overlay);
-    drawPanel(renderer, scene);
+    drawPanel(renderer, camera, scene);
 
     int windowWidth = 0;
     int windowHeight = 0;

@@ -140,7 +140,10 @@ colours, shadows and turrets that point away from their hulls. The sidebar
 test plays the scripted game until a power plant waits to be placed, drives
 the interface in its own process to place it, saves `sidebarFront.png` and
 `sidebarIsometric.png` there as well, and checks the green and red
-footprints, the ore fields and the sidebar. None of the tests needs
+footprints, the ore fields and the sidebar; it then presses, drags and
+right-clicks on the minimap and checks the camera and the order. The
+render test also draws the minimap, with and without the fog. None of the
+tests needs
 Blender.
 
 The text test decodes UTF-8 with Turkish letters and malformed bytes,
@@ -220,8 +223,8 @@ build/default/src/phantom
 
 This opens a window titled "Phantom" with the map called the crossing.
 You command the blue side on the left, and the red side on the right
-waits for you. The sidebar on the right of the window shows your ore,
-your power and what you can build. The ground is grassy, and a ridge of grey stones runs
+waits for you. The sidebar on the right of the window shows the minimap,
+your ore, your power and what you can build. The ground is grassy, and a ridge of grey stones runs
 through the middle of the map, with dark cliffs inside it. Riflemen can
 climb over the rock, tanks crawl slowly across it, and scouts have to
 drive through the open pass in the middle. Nothing crosses a cliff. Each
@@ -281,6 +284,8 @@ every shot.
 
 | Input | Action |
 |---|---|
+| Left click or drag on the minimap | Moves the camera to that place, following the mouse while the button is down |
+| Right click on the minimap | Orders the selection to that place, as a right click on the ground does |
 | Left click on Buildings or Units | Shows the buildings or the units |
 | Left click on a button | Queues one of that type in the primary factory of a kind that produces it, or else in the factory with the shortest queue |
 | Right click on a button | Cancels the last order of that type and refunds what it paid |
@@ -290,7 +295,10 @@ every shot.
 | Left click on Sell or Repair | Sells the selected buildings, or starts or stops their repair |
 | Left click on Primary | Makes each selected factory the primary one of its kind, which is its type |
 
-A button shows its type's icon and label, the progress of the order that is
+The minimap at the top shows the whole map: the ground, the ore fields,
+every unit and building you can see in its owner's colour, the fog of war
+and a white frame around what the camera shows. A button shows its type's
+icon and label, the progress of the order that is
 being produced, the number of orders in the queues and Ready for a
 building that waits to be placed. A dimmed button lacks a prerequisite or a
 factory, and a slightly darker one costs more than you have; it can still
@@ -629,6 +637,7 @@ The decisions below are listed in the order in which they were made.
 25. [Projectiles](docs/decisions/projectiles.md)
 26. [Sight and the fog of war](docs/decisions/fogOfWar.md)
 27. [Decisions of the second part of the seventh milestone](docs/decisions/seventhMilestoneSecondPart.md)
+28. [The minimap](docs/decisions/minimap.md)
 
 ## Layout
 

@@ -6,7 +6,9 @@
  * in both views and saved as PNG files in build/<preset>/tests. The
  * sidebar must show its panel and the stock, the footprint must be green
  * beside the yard and red far from it, and the ore fields must show their
- * colour.
+ * colour. On the minimap at the top of the sidebar, a left press centres
+ * the camera on the place under the mouse, dragging keeps it following
+ * until the button comes up, and a right press orders the selection there.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -19,6 +21,7 @@
 #include "platform/graphics.h"
 #include "scriptedGame.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -152,6 +155,87 @@ static bool showsOre(const GraphicsImage* image, const Camera* camera, int32_t x
     return false;
 }
 
+/* Returns the screen point of the minimap that stands for the world place. */
+static ScreenPoint minimapPoint(const Interface* interface, const GameMap* map, float x, float y) {
+    PanelBox box = interface->sidebar.minimap;
+    return (ScreenPoint){box.left + x / (float)map->width * box.width,
+                         box.top + (1.0F - y / (float)map->height) * box.height};
+}
+
+/* Lets the interface handle one frame with the mouse at the point and the buttons as given. */
+static void pressMouse(Interface* interface, Stage* stage, ScreenPoint mouse, PlatformInput input) {
+    input.mouseX = mouse.x;
+    input.mouseY = mouse.y;
+    interfaceUpdate(interface, &input, &stage->camera, &stage->view, 0.0F);
+}
+
+static float toFloat(Fixed value) {
+    return (float)value / (float)FIXED_ONE;
+}
+
+static bool centredNear(const Camera* camera, float x, float y) {
+    return fabsf(camera->centreX - x) < 0.1F && fabsf(camera->centreY - y) < 0.1F;
+}
+
+/* Returns a unit of the first player that can move, which the snapshot must hold. */
+static Handle firstMovingUnit(const Match* match, const WorldSnapshot* snapshot) {
+    for (uint32_t number = 0; number < snapshot->entityCount; number++) {
+        const EntityView* view = &snapshot->entities[number];
+        const EntityDefinition* type = &match->definitions.entityTypes[view->entityType];
+        if (view->owner == 0 && (type->components & COMPONENT_MOVEMENT)) {
+            return view->entity;
+        }
+    }
+    CHECK(false);
+    return (Handle){0};
+}
+
+/*
+ * Clicks and drags on the minimap with a view much smaller than the map, so
+ * the camera can follow, and orders a unit there with a right press.
+ */
+static void checkMinimap(Match* match, Stage* stage) {
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    stage->view.queue = &match->queue;
+    handleInput(&interface, stage, (ScreenPoint){0.0F, 0.0F}, false);
+    cameraSetViewSize(&stage->camera, 320.0F, 240.0F);
+    const GameMap* map = &match->map;
+
+    PlatformInput press = {.leftPressed = true, .leftDown = true};
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 20.0F, 12.0F), press);
+    CHECK(interface.minimapDragging && centredNear(&stage->camera, 20.0F, 12.0F));
+
+    /* Dragging follows the mouse, and past the minimap's edge the camera stays on the map. */
+    PlatformInput held = {.leftDown = true};
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 26.0F, 18.0F), held);
+    CHECK(centredNear(&stage->camera, 26.0F, 18.0F));
+    pressMouse(&interface, stage, (ScreenPoint){40.0F, 40.0F}, held);
+    CHECK(interface.minimapDragging && !interface.dragging);
+    CHECK(stage->camera.centreX >= 0.0F && stage->camera.centreX <= (float)map->width);
+
+    /* Once the button is up, the mouse moves over the minimap without moving the camera. */
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 26.0F, 18.0F), (PlatformInput){0});
+    CHECK(!interface.minimapDragging);
+    float centreX = stage->camera.centreX;
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 8.0F, 8.0F), (PlatformInput){0});
+    CHECK(stage->camera.centreX == centreX);
+
+    /* A right press orders the selected unit to the place, without moving the camera. */
+    interface.selection[0] = firstMovingUnit(match, stage->view.snapshot);
+    interface.selectionCount = 1;
+    uint32_t queued = match->queue.count;
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 10.0F, 6.0F),
+               (PlatformInput){.rightPressed = true, .rightDown = true});
+    CHECK(match->queue.count == queued + 1);
+    const Command* move = &match->queue.commands[queued];
+    CHECK(move->type == COMMAND_MOVE);
+    CHECK(fabsf(toFloat(move->targetPosition.x) - 10.0F) < 0.1F);
+    CHECK(fabsf(toFloat(move->targetPosition.y) - 6.0F) < 0.1F);
+    CHECK(stage->camera.centreX == centreX);
+    match->queue.count = queued;
+}
+
 static void checkView(Match* match, ViewProjection projection, const char* name,
                       const WorldSnapshot* snapshot) {
     Stage stage;
@@ -185,6 +269,7 @@ static void checkView(Match* match, ViewProjection projection, const char* name,
     drawStage(&stage, match, &interface, &image);
     CHECK(showsPreview(&image, &stage.camera, 19.0F, 15.0F, false));
     graphicsFreeImage(&image);
+    checkMinimap(match, &stage);
     closeStage(&stage);
 }
 

@@ -486,9 +486,46 @@ static void handleMap(Interface* interface, const PlatformInput* input, const Ca
     }
 }
 
-static void handleMouse(Interface* interface, const PlatformInput* input, const Camera* camera,
+/*
+ * Answers the minimap: the left button, pressed there and held while the
+ * mouse moves, puts the place under the mouse in the middle of the view,
+ * and the right button orders the selection to the place. It returns true
+ * when the minimap took the mouse.
+ */
+static bool useMinimap(Interface* interface, const PlatformInput* input, Camera* camera,
+                       const InterfaceView* view, SidebarHit hit) {
+    if (!input->leftDown) {
+        interface->minimapDragging = false;
+    }
+    bool onMinimap = hit.target == SIDEBAR_MINIMAP;
+    if (onMinimap && input->leftPressed) {
+        interface->minimapDragging = true;
+    }
+    if (!interface->minimapDragging && !(onMinimap && input->rightPressed)) {
+        return false;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    sidebarMinimapPlace(&interface->sidebar, view->map->width, view->map->height, input->mouseX,
+                        input->mouseY, &x, &y);
+    x = fminf(fmaxf(x, 0.0F), (float)view->map->width);
+    y = fminf(fmaxf(y, 0.0F), (float)view->map->height);
+    if (interface->minimapDragging) {
+        cameraCentreOn(camera, x, y);
+    }
+    if (onMinimap && input->rightPressed && interface->selectionCount > 0 && view->queue != NULL) {
+        orderToGround(interface, view, x, y);
+        answerWith(interface, view, INTERFACE_CUE_MOVE);
+    }
+    return true;
+}
+
+static void handleMouse(Interface* interface, const PlatformInput* input, Camera* camera,
                         const InterfaceView* view) {
     SidebarHit hit = sidebarHitTest(&interface->sidebar, input->mouseX, input->mouseY);
+    if (!interface->placing && useMinimap(interface, input, camera, view, hit)) {
+        return;
+    }
     bool overMap = hit.target == SIDEBAR_OUTSIDE;
     if (!overMap && (input->leftPressed || input->rightPressed)) {
         addCue(interface, INTERFACE_CUE_CLICK, 0);
@@ -555,7 +592,8 @@ static void playCutscene(Interface* interface, const PlatformInput* input,
 
 void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* camera,
                      const InterfaceView* view, float seconds) {
-    sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
+    sidebarLayout(&interface->sidebar, view->definitions, view->map->width, view->map->height,
+                  view->windowWidth, view->windowHeight);
     interface->cueCount = 0;
     if (view->cutscene != NULL) {
         playCutscene(interface, input, view);
@@ -575,7 +613,8 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
 }
 
 void interfaceDescribe(Interface* interface, const InterfaceView* view) {
-    sidebarLayout(&interface->sidebar, view->definitions, view->windowWidth, view->windowHeight);
+    sidebarLayout(&interface->sidebar, view->definitions, view->map->width, view->map->height,
+                  view->windowWidth, view->windowHeight);
     describePanel(interface, view);
 }
 

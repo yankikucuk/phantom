@@ -100,6 +100,13 @@ typedef enum PanelItemKind {
      * rectangle; the colour's alpha fades it.
      */
     PANEL_VIDEO,
+    /*
+     * The minimap: the whole map fitted into the rectangle, its ground in
+     * the colours of its materials, the resource fields, the local
+     * player's fog of war, the entities in sight as dots of their owner's
+     * colour, and the frame of what the camera shows.
+     */
+    PANEL_MINIMAP,
 } PanelItemKind;
 
 /*

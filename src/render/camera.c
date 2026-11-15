@@ -101,6 +101,12 @@ void cameraScroll(Camera* camera, float screenX, float screenY) {
     keepOverMap(camera);
 }
 
+void cameraCentreOn(Camera* camera, float x, float y) {
+    camera->centreX = x;
+    camera->centreY = y;
+    keepOverMap(camera);
+}
+
 ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z) {
     float deltaX = x - camera->centreX;
     float deltaY = y - camera->centreY;

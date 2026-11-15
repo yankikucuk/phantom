@@ -19,6 +19,8 @@
 
 struct GraphicsTexture {
     SDL_GPUTexture* texture;
+    Uint32 width;
+    Uint32 height;
 };
 
 /* The fragment uniforms of the terrain shader, laid out as its TerrainLook buffer. */
@@ -318,6 +320,8 @@ GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* 
         .num_levels = 1,
     };
     texture->texture = SDL_CreateGPUTexture(platform->device, &info);
+    texture->width = info.width;
+    texture->height = info.height;
     const uint8_t* layers[1] = {image->pixels};
     if (texture->texture == NULL ||
         !uploadToTexture(platform, texture->texture, info.width, info.height, 1, layers, false)) {
@@ -326,6 +330,16 @@ GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* 
         return NULL;
     }
     return texture;
+}
+
+bool graphicsUpdateTexture(Platform* platform, GraphicsTexture* texture,
+                           const GraphicsImage* image) {
+    if ((Uint32)image->width != texture->width || (Uint32)image->height != texture->height) {
+        return false;
+    }
+    const uint8_t* layers[1] = {image->pixels};
+    return uploadToTexture(platform, texture->texture, texture->width, texture->height, 1, layers,
+                           false);
 }
 
 void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture) {

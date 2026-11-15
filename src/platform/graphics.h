@@ -52,6 +52,10 @@ typedef struct GraphicsTexture GraphicsTexture;
  */
 GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image);
 
+/* Uploads a new picture of the texture's size into it. It returns false when the size differs. */
+bool graphicsUpdateTexture(Platform* platform, GraphicsTexture* texture,
+                           const GraphicsImage* image);
+
 /* Releases a texture. */
 void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture);
 
