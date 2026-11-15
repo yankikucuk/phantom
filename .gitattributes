@@ -3,3 +3,7 @@
 # committed, without line-ending conversion on checkout.
 shaders/** -text
 tests/fixtures/shaders/** -text
+
+# The vendored shaper header mixes line endings upstream. vendor/README.md
+# records its SHA-256, so it is kept byte for byte as downloaded.
+vendor/kb/kb_text_shape.h -text
