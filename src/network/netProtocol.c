@@ -1,5 +1,7 @@
 #include "network/netProtocol.h"
 
+#include "network/buildStamp.h"
+
 #include <string.h>
 
 const char* netEngineVersion(void) {

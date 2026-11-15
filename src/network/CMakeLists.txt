@@ -13,13 +13,15 @@ add_library(phantomNet STATIC
     netTransport.c)
 target_link_libraries(phantomNet PUBLIC phantomCore PRIVATE enet phantomWarnings)
 # The relay refuses players of another build, so the build's commit is
-# compiled in; it is read when CMake configures the build.
-execute_process(COMMAND git rev-parse --short HEAD
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
-    OUTPUT_VARIABLE phantomBuild OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
-    RESULT_VARIABLE phantomBuildResult)
-if(NOT phantomBuildResult EQUAL 0 OR phantomBuild STREQUAL "")
-    set(phantomBuild "unknown")
-endif()
-target_compile_definitions(phantomNet PRIVATE
-    PHANTOM_VERSION="${PROJECT_VERSION}" PHANTOM_BUILD="${phantomBuild}")
+# compiled in. cmake/buildStamp.cmake writes it into a header on every
+# build (the target always runs, the header changes only with the commit).
+set(phantomBuildStamp "${CMAKE_CURRENT_BINARY_DIR}/generated/network/buildStamp.h")
+add_custom_target(phantomBuildStamp
+    COMMAND "${CMAKE_COMMAND}" -D "SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        -D "OUTPUT=${phantomBuildStamp}" -P "${PROJECT_SOURCE_DIR}/cmake/buildStamp.cmake"
+    BYPRODUCTS "${phantomBuildStamp}"
+    COMMENT "Naming the commit of the build"
+    VERBATIM)
+add_dependencies(phantomNet phantomBuildStamp)
+target_include_directories(phantomNet PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_compile_definitions(phantomNet PRIVATE PHANTOM_VERSION="${PROJECT_VERSION}")
