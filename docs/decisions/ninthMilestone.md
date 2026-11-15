@@ -262,3 +262,16 @@ tooltip, with its label and hotkey, its cost and time, the buildings it
 still needs and the type's `description`, and so do the tabs and the
 actions. The interface times the tooltip with the engine's `Tooltip` and
 draws it last over the panel.
+
+### C4. Buildings rise and sink
+
+A picture alone, so it lives in the toolkit's renderer and changes nothing
+in the simulation, its hashes or its saves. The renderer reads each
+snapshot's events once: a building placed rises from the ground over 0.8
+seconds of play, and a building sold sinks where it stood over the same
+time after the snapshots no longer hold it. A sprite is drawn from its
+bottom up to the share that has risen, and a placeholder block grows from
+its middle. The time is counted in ticks and the blend between them, so
+the animation follows the game's speed and stops with a paused game, and
+loading a game, whose snapshots go back in time, forgets what was under
+way.

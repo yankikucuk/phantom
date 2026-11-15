@@ -374,6 +374,112 @@ static void checkSidebarKeys(Match* match, Stage* stage) {
     CHECK(sidebar->scrollRow == 0);
 }
 
+/* Steps the match until its snapshot reports an event of the kind, and publishes it. */
+static void stepUntilEvent(Match* match, WorldSnapshot* snapshot, WorldEventKind kind) {
+    for (int tick = 0; tick < 60; tick++) {
+        matchStep(match);
+        worldPublish(&match->world, snapshot);
+        for (uint32_t number = 0; number < snapshot->eventCount; number++) {
+            if (snapshot->events[number].kind == kind) {
+                return;
+            }
+        }
+    }
+    CHECK(false);
+}
+
+static void stepAndPublish(Match* match, WorldSnapshot* snapshot, int ticks) {
+    for (int tick = 0; tick < ticks; tick++) {
+        matchStep(match);
+    }
+    worldPublish(&match->world, snapshot);
+}
+
+/* Sums how much two pictures differ over a square of the given half size around the point. */
+static long differenceAround(const GraphicsImage* first, const GraphicsImage* second,
+                             ScreenPoint point, int half) {
+    long sum = 0;
+    for (int y = (int)point.y - half; y < (int)point.y + half; y++) {
+        for (int x = (int)point.x - half; x < (int)point.x + half; x++) {
+            Pixel a = pixelAt(first, (float)x, (float)y);
+            Pixel b = pixelAt(second, (float)x, (float)y);
+            sum += abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue);
+        }
+    }
+    return sum;
+}
+
+static void saveFrame(Stage* stage, const Match* match, const Interface* interface,
+                      const char* name, GraphicsImage* image) {
+    drawStage(stage, match, interface, image);
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s.png", PHANTOM_TEST_OUTPUT, name);
+    CHECK(graphicsSaveImage(path, image));
+}
+
+/*
+ * The waiting power plant, once placed, rises from the ground: the frame
+ * of its placement shows less of it than a frame a second later. Sold, it
+ * sinks: the frame of its sale still shows it, and a second later it is
+ * gone.
+ */
+static void checkRisingAndSinking(Match* match, WorldSnapshot* snapshot) {
+    Stage stage;
+    CHECK(openStage(&stage, match, VIEW_FRONT, snapshot));
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    handleInput(&interface, &stage, (ScreenPoint){0.0F, 0.0F}, false);
+    uint16_t plant = (uint16_t)definitionsFindEntityType(&match->definitions, "powerPlant");
+    Handle yard = HANDLE_NONE;
+    for (uint32_t number = 0; number < snapshot->factoryCount; number++) {
+        const FactoryView* factory = &snapshot->factories[number];
+        const EntityView* owner = interfaceFindEntity(snapshot, factory->entity);
+        if (factory->ready && factory->queueCount > 0 && factory->queue[0] == plant &&
+            owner != NULL && owner->owner == 0) {
+            yard = factory->entity;
+        }
+    }
+    CHECK(!handleIsNone(yard));
+    Command place = {.tick = match->world.tick + 1,
+                     .type = COMMAND_PLACE,
+                     .parameter = plant,
+                     .targetPosition = {fixedFromInt(2), fixedFromInt(26), 0},
+                     .entityCount = 1};
+    place.entities[0] = yard;
+    CHECK(commandQueuePush(&match->queue, &place));
+    stepUntilEvent(match, snapshot, WORLD_EVENT_BUILDING_FINISHED);
+    ScreenPoint site = cameraToScreen(&stage.camera, 2.0F, 26.0F, 0.0F);
+    GraphicsImage rising;
+    GraphicsImage risen;
+    saveFrame(&stage, match, &interface, "buildingRising", &rising);
+    stepAndPublish(match, snapshot, 40);
+    saveFrame(&stage, match, &interface, "buildingRisen", &risen);
+    CHECK(differenceAround(&rising, &risen, site, 20) > 20000);
+
+    Handle built = HANDLE_NONE;
+    for (uint32_t number = 0; number < snapshot->entityCount; number++) {
+        if (snapshot->entities[number].entityType == plant &&
+            snapshot->entities[number].owner == 0) {
+            built = snapshot->entities[number].entity;
+        }
+    }
+    Command sell = {.tick = match->world.tick + 1, .type = COMMAND_SELL, .entityCount = 1};
+    sell.entities[0] = built;
+    CHECK(commandQueuePush(&match->queue, &sell));
+    stepUntilEvent(match, snapshot, WORLD_EVENT_REMOVED);
+    GraphicsImage sinking;
+    GraphicsImage gone;
+    saveFrame(&stage, match, &interface, "buildingSinking", &sinking);
+    stepAndPublish(match, snapshot, 40);
+    saveFrame(&stage, match, &interface, "buildingGone", &gone);
+    CHECK(differenceAround(&risen, &sinking, site, 20) < differenceAround(&risen, &gone, site, 20));
+    graphicsFreeImage(&rising);
+    graphicsFreeImage(&risen);
+    graphicsFreeImage(&sinking);
+    graphicsFreeImage(&gone);
+    closeStage(&stage);
+}
+
 static void checkView(Match* match, ViewProjection projection, const char* name,
                       const WorldSnapshot* snapshot) {
     Stage stage;
@@ -436,6 +542,7 @@ int main(void) {
     platformDestroy(probe);
     checkView(match, VIEW_FRONT, "Front", snapshot);
     checkView(match, VIEW_ISOMETRIC, "Isometric", snapshot);
+    checkRisingAndSinking(match, snapshot);
     free(snapshot);
     matchEnd(match);
     free(match);

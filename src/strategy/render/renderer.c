@@ -16,7 +16,22 @@ enum {
     /* A frame holds at most this many quads, which is about sixteen for every entity. */
     QUAD_CAPACITY = 65536,
     PATH_CAPACITY = 512,
+    /* At most this many buildings rise or sink at once; more simply appear or go. */
+    MAX_SHIFTING_BUILDINGS = 64,
 };
+
+/* A building rises from the ground over this time after its placement, and sinks after a sale. */
+static const float SHIFT_SECONDS = 0.8F;
+
+/*
+ * A building that was placed or sold lately, with the tick of the snapshot
+ * whose events told it, which the renderer draws rising or sinking. A sold
+ * one keeps its view, since the snapshots no longer hold it.
+ */
+typedef struct ShiftingBuilding {
+    EntityView view;
+    uint32_t tick;
+} ShiftingBuilding;
 
 _Static_assert(TERRAIN_SET_MAX_MATERIALS <= GRAPHICS_MAX_MATERIALS,
                "the terrain shader must be able to blend every material of a terrain set");
@@ -94,6 +109,11 @@ typedef struct DrawnEntity {
     bool ghost;
     /* A unit of a flying class, which is drawn over everything on the ground. */
     bool airborne;
+    /*
+     * The share of the entity drawn from its bottom up: below one while a
+     * building rises after its placement or sinks after its sale.
+     */
+    float shown;
     /* The entity's sprite in the sheets, or -1 when it is drawn as a placeholder. */
     int32_t sprite;
     float x;
@@ -145,6 +165,12 @@ struct Renderer {
     EntityView* ghosts;
     /* The place of each entity slot in the current snapshot, or -1, rebuilt every frame. */
     int32_t* viewOfSlot;
+    /* The buildings placed and sold lately, and the tick whose events were read last. */
+    uint32_t risingCount;
+    ShiftingBuilding rising[MAX_SHIFTING_BUILDINGS];
+    uint32_t sinkingCount;
+    ShiftingBuilding sinking[MAX_SHIFTING_BUILDINGS];
+    uint32_t eventsTick;
     /*
      * The cells of the map that hold resources at the start, in the order of
      * their cells, which is the order of the snapshot's amounts, with their
@@ -590,6 +616,7 @@ static DrawnEntity placeEntity(const Renderer* renderer, const Camera* camera,
     DrawnEntity entity = {
         .view = after,
         .type = type,
+        .shown = 1.0F,
         .airborne = (type->components & COMPONENT_MOVEMENT) &&
                     scene->definitions->movementClasses[type->movement.movementClass].flying,
         .scale = 1.0F,
@@ -641,6 +668,7 @@ static void placeProps(Renderer* renderer, const Camera* camera, const GameMap* 
         DrawnEntity entity = {
             .prop = &renderer->props.props[prop],
             .scale = fixedToFloat(look->scale),
+            .shown = 1.0F,
             .order = WORLD_MAX_ENTITIES + number,
             .sprite = renderer->spriteOfProp[prop],
             .x = x,
@@ -718,6 +746,90 @@ static void placeGhosts(Renderer* renderer, const Camera* camera, const RenderSc
     }
 }
 
+/* Returns how far a building's rise or sink has come, from 0 at its tick to 1 when it is over. */
+static float shiftProgress(const RenderScene* scene, uint32_t tick) {
+    float ticks = SHIFT_SECONDS * (float)scene->definitions->ticksPerSecond;
+    float elapsed = (float)(scene->current->tick - tick) + scene->blend;
+    float progress = ticks > 0.0F ? elapsed / ticks : 1.0F;
+    return progress < 0.0F ? 0.0F : (progress > 1.0F ? 1.0F : progress);
+}
+
+/* Keeps the buildings whose rise or sink is not over yet. */
+static uint32_t keepShifting(const RenderScene* scene, ShiftingBuilding* buildings,
+                             uint32_t count) {
+    uint32_t kept = 0;
+    for (uint32_t number = 0; number < count; number++) {
+        if (shiftProgress(scene, buildings[number].tick) < 1.0F &&
+            buildings[number].tick <= scene->current->tick) {
+            buildings[kept++] = buildings[number];
+        }
+    }
+    return kept;
+}
+
+/*
+ * Reads the events of a snapshot once: a building placed starts to rise,
+ * and a building sold starts to sink where it stood. Older ones that are
+ * over are forgotten, and so is everything when the snapshots go back in
+ * time, as after loading a game.
+ */
+static void noteBuildingEvents(Renderer* renderer, const RenderScene* scene) {
+    const WorldSnapshot* current = scene->current;
+    if (current->tick < renderer->eventsTick) {
+        renderer->risingCount = 0;
+        renderer->sinkingCount = 0;
+    }
+    renderer->risingCount = keepShifting(scene, renderer->rising, renderer->risingCount);
+    renderer->sinkingCount = keepShifting(scene, renderer->sinking, renderer->sinkingCount);
+    if (current->tick == renderer->eventsTick) {
+        return;
+    }
+    renderer->eventsTick = current->tick;
+    for (uint32_t number = 0; number < current->eventCount; number++) {
+        const WorldEvent* event = &current->events[number];
+        const EntityDefinition* type = &scene->definitions->entityTypes[event->entityType];
+        if (!(type->components & COMPONENT_BUILDING)) {
+            continue;
+        }
+        EntityView view = {.entity = event->entity,
+                           .position = event->position,
+                           .entityType = event->entityType,
+                           .owner = event->owner};
+        ShiftingBuilding shifting = {view, current->tick};
+        if (event->kind == WORLD_EVENT_BUILDING_FINISHED &&
+            renderer->risingCount < MAX_SHIFTING_BUILDINGS) {
+            renderer->rising[renderer->risingCount++] = shifting;
+        } else if (event->kind == WORLD_EVENT_REMOVED && event->sold &&
+                   renderer->sinkingCount < MAX_SHIFTING_BUILDINGS) {
+            renderer->sinking[renderer->sinkingCount++] = shifting;
+        }
+    }
+}
+
+/* Returns the share of the entity that rises from the ground now, which is one for most. */
+static float shownShare(const Renderer* renderer, const RenderScene* scene,
+                        const EntityView* view) {
+    for (uint32_t number = 0; number < renderer->risingCount; number++) {
+        if (handleEquals(renderer->rising[number].view.entity, view->entity)) {
+            return shiftProgress(scene, renderer->rising[number].tick);
+        }
+    }
+    return 1.0F;
+}
+
+/* Places the sold buildings that still sink where they stood. */
+static void placeSinking(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
+    for (uint32_t number = 0; number < renderer->sinkingCount; number++) {
+        const ShiftingBuilding* sinking = &renderer->sinking[number];
+        if (!seesEntity(scene, &sinking->view)) {
+            continue;
+        }
+        DrawnEntity entity = placeEntity(renderer, camera, scene, NULL, &sinking->view);
+        entity.shown = 1.0F - shiftProgress(scene, sinking->tick);
+        renderer->drawn[renderer->drawnCount++] = entity;
+    }
+}
+
 static void placeEntities(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     uint32_t cursor = 0;
     renderer->drawnCount = 0;
@@ -732,12 +844,14 @@ static void placeEntities(Renderer* renderer, const Camera* camera, const Render
             continue;
         }
         const EntityView* before = findPrevious(scene->previous, &cursor, after->entity);
-        renderer->drawn[renderer->drawnCount++] =
-            placeEntity(renderer, camera, scene, before, after);
+        DrawnEntity entity = placeEntity(renderer, camera, scene, before, after);
+        entity.shown = shownShare(renderer, scene, after);
+        renderer->drawn[renderer->drawnCount++] = entity;
     }
     if (scene->visibility != NULL) {
         placeGhosts(renderer, camera, scene);
     }
+    placeSinking(renderer, camera, scene);
     placeProps(renderer, camera, scene->map);
     qsort(renderer->drawn, renderer->drawnCount, sizeof(DrawnEntity), compareDepth);
 }
@@ -746,8 +860,9 @@ static void placeEntities(Renderer* renderer, const Camera* camera, const Render
 static void drawBuilding(Renderer* renderer, const Camera* camera, const DrawnEntity* entity,
                          Color owner) {
     const Atlas* atlas = &renderer->atlas;
-    float halfWidth = (float)entity->type->building.width / 2.0F;
-    float halfHeight = (float)entity->type->building.height / 2.0F;
+    /* A building that rises or sinks grows from its middle, or shrinks into it. */
+    float halfWidth = (float)entity->type->building.width / 2.0F * entity->shown;
+    float halfHeight = (float)entity->type->building.height / 2.0F * entity->shown;
     float edge = 2.0F / camera->pixelsPerCell;
     ScreenPoint corners[4];
     projectRectangle(renderer, camera, entity->x, entity->y, halfWidth, 0.0F, 0.0F, halfHeight,
@@ -860,10 +975,12 @@ static const SpriteImage* frameImage(const SpriteIndex* index, const Sprite* spr
 
 /*
  * Adds a quad that shows an image of the sprite sheet with its anchor on
- * the given point, at the given screen size of one pixel of the index.
+ * the given point, at the given screen size of one pixel of the index. The
+ * shown share keeps only that much of the image from its bottom, which a
+ * building that rises or sinks draws.
  */
-static void addScaledImage(Renderer* renderer, const SpriteSheet* sheet, const SpriteImage* image,
-                           ScreenPoint anchor, float scale, Color tint, Color owner) {
+static void addPartialImage(Renderer* renderer, const SpriteSheet* sheet, const SpriteImage* image,
+                            ScreenPoint anchor, float scale, Color tint, Color owner, float shown) {
     if (image->width == 0 || image->height == 0) {
         return;
     }
@@ -877,9 +994,19 @@ static void addScaledImage(Renderer* renderer, const SpriteSheet* sheet, const S
         (float)(image->x + image->width) / pageWidth,
         (float)(image->y + image->height) / pageHeight,
     };
+    float hidden = 1.0F - (shown < 0.0F ? 0.0F : (shown > 1.0F ? 1.0F : shown));
+    region.top += (region.bottom - region.top) * hidden;
+    float height = (float)image->height * scale;
     spriteBatchAddRectangle(&renderer->batch, anchor.x - (float)image->anchorX * scale,
-                            anchor.y - (float)image->anchorY * scale, (float)image->width * scale,
-                            (float)image->height * scale, region, tint, owner);
+                            anchor.y - (float)image->anchorY * scale + height * hidden,
+                            (float)image->width * scale, height * (1.0F - hidden), region, tint,
+                            owner);
+}
+
+/* Adds the whole image, as addPartialImage does with all of it shown. */
+static void addScaledImage(Renderer* renderer, const SpriteSheet* sheet, const SpriteImage* image,
+                           ScreenPoint anchor, float scale, Color tint, Color owner) {
+    addPartialImage(renderer, sheet, image, anchor, scale, tint, owner, 1.0F);
 }
 
 /* Tells whether a drawn entity moves; a prop never does. */
@@ -897,9 +1024,10 @@ static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
     const SpriteAnimation* animation = pickAnimation(index, base, isMoving(entity));
     if (animation->hasShadows) {
         uint32_t frame = animationFrame(animation, scene, entity);
-        addScaledImage(
-            renderer, sheet, frameImage(index, sprite, animation, entity->facingAngle, frame, true),
-            spriteAnchor(renderer, entity), renderer->spriteScale * entity->scale, WHITE, WHITE);
+        addPartialImage(renderer, sheet,
+                        frameImage(index, sprite, animation, entity->facingAngle, frame, true),
+                        spriteAnchor(renderer, entity), renderer->spriteScale * entity->scale,
+                        WHITE, WHITE, entity->shown);
     }
 }
 
@@ -920,8 +1048,8 @@ static void drawSprite(Renderer* renderer, const RenderScene* scene, const Drawn
         const SpriteAnimation* animation = pickAnimation(index, part, isMoving(entity));
         Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
-        addScaledImage(renderer, sheet, frameImage(index, sprite, animation, angle, frame, false),
-                       anchor, renderer->spriteScale * entity->scale, tint, owner);
+        addPartialImage(renderer, sheet, frameImage(index, sprite, animation, angle, frame, false),
+                        anchor, renderer->spriteScale * entity->scale, tint, owner, entity->shown);
     }
 }
 
@@ -1837,6 +1965,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     spriteBatchClear(&renderer->batch);
     chooseSpriteLevel(renderer, camera);
     prepareFonts(renderer, scene);
+    noteBuildingEvents(renderer, scene);
     placeEntities(renderer, camera, scene);
     drawDecals(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
