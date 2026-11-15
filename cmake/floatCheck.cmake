@@ -4,7 +4,11 @@
 # The check works on the plain text, comments included, which keeps it
 # simple and strict. It rejects the words "float" and "double" and every
 # number written with a decimal point, an exponent or a float suffix,
-# such as 1.5, .5, 2e3, 1f or 0x1p4.
+# such as 1.5, .5, 2e3, 1f or 0x1p4. Floating point also hides behind
+# whole numbers, as in (int)sqrt(16), so it rejects the headers of the
+# floating-point functions and types (math.h, tgmath.h, float.h, fenv.h
+# and complex.h), the types float_t, double_t, _FloatN and __fp16, and the
+# compiler's own functions of them (__builtin_sqrt and its kin).
 
 # A script run with -P sets its own policies, as the project does.
 cmake_minimum_required(VERSION 3.25)
@@ -27,7 +31,19 @@ foreach(file IN LISTS files)
     foreach(word IN LISTS words)
         if(word STREQUAL "float" OR word STREQUAL "double")
             list(APPEND problems "${file}: uses the keyword '${word}'")
+        elseif(word MATCHES "^(float_t|double_t|_Float[0-9]+x?|__fp16|__bf16|_Complex)$")
+            list(APPEND problems "${file}: uses the floating-point type '${word}'")
+        elseif(word MATCHES
+               "^__builtin_(sqrt|cbrt|hypot|pow|exp|log|sin|cos|tan|asin|acos|atan|floor|ceil|round|trunc|fabs|fmod|fma|nan|inf|huge_val)")
+            list(APPEND problems "${file}: uses the floating-point function '${word}'")
         endif()
+    endforeach()
+
+    # Headers: the floating-point functions and types come from these.
+    string(REGEX MATCHALL "#[ \t]*include[ \t]*<(math|tgmath|float|fenv|complex)\\.h>" headers
+        "${text}")
+    foreach(header IN LISTS headers)
+        list(APPEND problems "${file}: includes the floating-point header in '${header}'")
     endforeach()
 
     # Numbers: a run that starts with a digit, or with a dot and a digit.

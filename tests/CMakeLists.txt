@@ -158,6 +158,12 @@ add_test(NAME floatCheckDetectsFloats
     COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
+# The third runs it on a sample that computes in floating point through
+# math.h alone, without a keyword or a literal of its own.
+add_test(NAME floatCheckDetectsMathFunctions
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hiddenFloats"
+            -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
+set_tests_properties(floatCheckDetectsMathFunctions PROPERTIES WILL_FAIL TRUE)
 
 # No source file may include a header of a layer above its own, as
 # docs/decisions/engineLayers.md decides. The second test runs the check on
