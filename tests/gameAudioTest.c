@@ -172,6 +172,33 @@ static void testHushedVolumes(GameAudio* audio) {
     CHECK(mixer->volumes[SOUND_MUSIC] == 0.2F);
 }
 
+/*
+ * A shot of the second player out of sight is not heard by the first, and
+ * is heard once the audio hears the game as the second player, as a
+ * replay that changes its viewer asks.
+ */
+static void testLocalPlayer(GameAudio* audio, const GameDefinitions* definitions) {
+    static WorldSnapshot snapshot;
+    snapshot = (WorldSnapshot){.tick = 1, .eventCount = 1};
+    snapshot.events[0] = (WorldEvent){
+        .kind = WORLD_EVENT_SHOT,
+        .entityType = (uint16_t)definitionsFindEntityType(definitions, "rifleman"),
+        .owner = 1,
+        .position = {4 * FIXED_ONE, 4 * FIXED_ONE, 0},
+    };
+    uint8_t cells[64 * 64] = {0};
+    VisibilityView unseen = {cells, 64, 64};
+    const Mixer* mixer = gameAudioMixer(audio);
+    uint32_t before = mixer->voiceCount;
+    gameAudioHandleTick(audio, &snapshot, &unseen);
+    CHECK(mixer->voiceCount == before);
+    gameAudioSetLocalPlayer(audio, 1);
+    snapshot.tick = 2;
+    gameAudioHandleTick(audio, &snapshot, &unseen);
+    CHECK(mixer->voiceCount == before + 1);
+    gameAudioSetLocalPlayer(audio, 0);
+}
+
 static void writeText(const char* path, const char* text) {
     FILE* file = fopen(path, "wb");
     CHECK(file != NULL);
@@ -287,6 +314,7 @@ int main(void) {
     gameAudioDestroy(missionAudio);
     testVolumesAndCues(audio, &match->definitions);
     testHushedVolumes(audio);
+    testLocalPlayer(audio, &match->definitions);
     testRefusals(&match->definitions);
     gameAudioDestroy(audio);
     matchEnd(match);

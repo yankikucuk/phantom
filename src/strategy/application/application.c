@@ -858,6 +858,9 @@ static void chooseReplayViewpoint(const Match* match, Screen* screen) {
         screen->interface.selectionCount = 0;
         screen->showsFog = match->world.fogOfWar;
         publishVisibility(match, screen);
+        if (screen->audio != NULL) {
+            gameAudioSetLocalPlayer(screen->audio, screen->localPlayer);
+        }
         snprintf(notice, sizeof notice, "Watching %s", match->map.players[viewpoint - 1].name);
     }
     interfaceShowNotice(&screen->interface, notice);

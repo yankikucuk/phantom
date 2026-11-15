@@ -403,6 +403,10 @@ void gameAudioStopStream(GameAudio* audio) {
     }
 }
 
+void gameAudioSetLocalPlayer(GameAudio* audio, uint8_t localPlayer) {
+    audio->localPlayer = localPlayer;
+}
+
 void gameAudioListen(GameAudio* audio, const Listener* listener) {
     audio->mixer.listener = *listener;
 }

@@ -108,6 +108,13 @@ void gameAudioPlayStream(GameAudio* audio, MixerStream stream, bool hushMusic);
 /* Stops the stream and lets the game's music be heard again. */
 void gameAudioStopStream(GameAudio* audio);
 
+/*
+ * Hears the game as another player, as a replay does when it shows that
+ * player's eyes: the player's own events are heard out of sight, and the
+ * battle music follows the player's battles from the next tick on.
+ */
+void gameAudioSetLocalPlayer(GameAudio* audio, uint8_t localPlayer);
+
 /* Moves the listener, so sounds are placed by the view. */
 void gameAudioListen(GameAudio* audio, const Listener* listener);
 
