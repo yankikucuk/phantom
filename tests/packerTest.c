@@ -7,12 +7,12 @@
  * averaging, without Blender.
  */
 
-#include "art/packer.h"
-#include "art/spritePackage.h"
+#include "engine/art/packer.h"
 #include "check.h"
-#include "core/random.h"
-#include "data/spriteIndex.h"
-#include "platform/graphics.h"
+#include "engine/core/random.h"
+#include "engine/platform/graphics.h"
+#include "engine/render/spriteIndex.h"
+#include "strategy/art/spritePackage.h"
 
 #include <stdio.h>
 #include <stdlib.h>

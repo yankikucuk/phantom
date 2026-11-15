@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints the quarter-wave sine table that src/core/angle.c contains.
+# Prints the quarter-wave sine table that src/engine/core/angle.c contains.
 #
 # Entry i holds sin(i / 1024 * pi / 2) in Q16.16, rounded to the nearest
 # value. The table is generated once and stored in the source, because

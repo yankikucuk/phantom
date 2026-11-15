@@ -6,7 +6,7 @@
  * same when it is asked again.
  */
 
-#include "simulation/worldQueries.h"
+#include "strategy/simulation/worldQueries.h"
 #include "check.h"
 #include "scriptedGame.h"
 

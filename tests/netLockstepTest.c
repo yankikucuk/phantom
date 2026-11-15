@@ -11,9 +11,9 @@
  * be handed over, and a returning slot is waited for from its turn on.
  */
 
-#include "net/netLockstep.h"
+#include "network/netLockstep.h"
 #include "check.h"
-#include "net/netRelay.h"
+#include "network/netRelay.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -71,14 +71,16 @@ static void testMessages(void) {
     NetMessage* turn = newMessage(NET_TURN);
     turn->commands.turn = 9;
     turn->commands.count = 2;
+    /* The network carries a command's bytes without reading them. */
     turn->commands.commands[0] =
-        (Command){.tick = 28, .type = COMMAND_MOVE, .player = 1, .sequence = 4, .entityCount = 1};
-    turn->commands.commands[0].entities[0] = handleMake(5, 1);
-    turn->commands.commands[1] = (Command){.tick = 28, .type = COMMAND_SELL, .sequence = 2};
+        (NetCommand){.player = 1, .sequence = 4, .size = 3, .bytes = {7, 8, 9}};
+    turn->commands.commands[1] = (NetCommand){.sequence = 2};
     copy = roundTrip(turn);
     CHECK(copy->commands.turn == 9 && copy->commands.count == 2);
-    CHECK(copy->commands.commands[0].sequence == 4 &&
-          handleEquals(copy->commands.commands[0].entities[0], handleMake(5, 1)));
+    const NetCommand* carried = &copy->commands.commands[0];
+    CHECK(carried->player == 1 && carried->sequence == 4 && carried->size == 3);
+    CHECK(carried->bytes[0] == 7 && carried->bytes[1] == 8 && carried->bytes[2] == 9);
+    CHECK(copy->commands.commands[1].sequence == 2 && copy->commands.commands[1].size == 0);
     free(copy);
 
     uint8_t kinds[] = {NET_WELCOME,   NET_REFUSE, NET_LOBBY,          NET_READY,
@@ -103,6 +105,9 @@ static void testMessages(void) {
     CHECK(!netDecode(unknown, sizeof unknown, refused));
     uint8_t tooMany[] = {NET_TURN, 1, 0, 0, 0, 0xFF, 0x7F};
     CHECK(!netDecode(tooMany, sizeof tooMany, refused));
+    /* So is a command larger than the network carries. */
+    uint8_t tooLarge[] = {NET_TURN, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0xFF, 0xFF};
+    CHECK(!netDecode(tooLarge, sizeof tooLarge, refused));
     free(refused);
     free(hello);
     free(start);
@@ -132,9 +137,9 @@ static void testLockstep(void) {
     uint32_t firstWaitingTick = netFirstTickOf(NET_INPUT_DELAY);
     CHECK(!netLockstepMayRun(&first, firstWaitingTick));
 
-    /* The first client orders a move during turn 0; it pretends to be player 2. */
-    Command move = {.tick = 2, .type = COMMAND_MOVE, .player = 2, .sequence = 1};
-    CHECK(commandQueuePush(&first.outbox, &move));
+    /* The first client orders something during turn 0; it pretends to be player 2. */
+    NetCommand order = {.player = 2, .sequence = 1, .size = 1, .bytes = {42}};
+    CHECK(netLockstepQueue(&first, &order));
     sendTurn(&first, &relay, 0, 1);
     static NetTurn handedOut;
     CHECK(!netRelayTakeTurn(&relay, &handedOut));
@@ -147,7 +152,7 @@ static void testLockstep(void) {
           !netLockstepTakeOutgoing(&second, 2, &again));
     CHECK(netRelayTakeTurn(&relay, &handedOut));
     CHECK(handedOut.turn == NET_INPUT_DELAY && handedOut.count == 1);
-    CHECK(handedOut.commands[0].player == 0 && handedOut.commands[0].tick == firstWaitingTick);
+    CHECK(handedOut.commands[0].player == 0 && handedOut.commands[0].bytes[0] == 42);
 
     CHECK(netLockstepDeliver(&first, &handedOut) && !netLockstepDeliver(&first, &handedOut));
     CHECK(netLockstepMayRun(&first, firstWaitingTick));

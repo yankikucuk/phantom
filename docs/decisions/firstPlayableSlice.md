@@ -14,7 +14,7 @@ together with the parts that were left for later.
 
 All Lua code of the engine lives in `src/script`. The rest of the engine
 runs scripts and reads the tables they leave behind through
-`script/script.h`, which keeps the Lua interface out of every other layer.
+`engine/script/script.h`, which keeps the Lua interface out of every other layer.
 
 Every Lua state is sandboxed in the same way. Only the base, coroutine,
 math, string, table and utf8 libraries are opened, so io, os, package and

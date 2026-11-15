@@ -16,12 +16,13 @@
  */
 
 #include "check.h"
-#include "data/terrainSet.h"
-#include "match/match.h"
-#include "platform/graphics.h"
-#include "render/camera.h"
-#include "render/renderer.h"
-#include "simulation/world.h"
+#include "engine/platform/graphics.h"
+#include "engine/render/camera.h"
+#include "engine/terrain/terrainSet.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/match/match.h"
+#include "strategy/render/renderer.h"
+#include "strategy/simulation/world.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,8 +86,8 @@ static bool drawFrame(const Match* match, ViewProjection projection, const Rende
     }
     TerrainSet set;
     char error[256];
-    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions, &set,
-                         error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
+                                    &set, error, sizeof error));
     ViewDefinition view = match->definitions.view;
     view.projection = projection;
     Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,

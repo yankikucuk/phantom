@@ -14,7 +14,7 @@ and the reasons behind them.
 ### State hash
 
 The state hash is 64-bit FNV-1a, which the engine implements itself in
-`src/core/stateHash.c`. FNV-1a is a well-known hash with published test
+`src/engine/core/stateHash.c`. FNV-1a is a well-known hash with published test
 vectors, it takes only a few lines of code, and it needs no tables. Its
 speed is sufficient, because the simulation hashes only a few numbers per
 entity. If hashing ever becomes a measurable cost, xxHash64 can replace

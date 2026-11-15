@@ -8,9 +8,9 @@
  * read from the package, and a damaged package must be refused.
  */
 
-#include "data/mapPackage.h"
+#include "strategy/data/mapPackage.h"
 #include "check.h"
-#include "data/definitionsLoader.h"
+#include "strategy/data/definitionsLoader.h"
 
 #include <stdio.h>
 #include <stdlib.h>

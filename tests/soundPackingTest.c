@@ -6,9 +6,9 @@
  * encoded again. Once a master is gone, the audio must play its Opus file.
  */
 
-#include "pack/soundPacking.h"
-#include "audio/gameAudio.h"
+#include "engine/pack/soundPacking.h"
 #include "check.h"
+#include "strategy/audio/gameAudio.h"
 
 #include "testFiles.h"
 

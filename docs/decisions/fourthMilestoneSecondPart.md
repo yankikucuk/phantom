@@ -25,7 +25,7 @@ measurements and the parts that were left for later.
 stb_truetype 1.28 is vendored in `vendor/stb`, pinned to a commit of its
 repository and described in `vendor/README.md`. Its implementation is
 compiled once by `vendor/stb/truetype.c` into a small static library, and
-only `src/render/fonts.c` includes its header.
+only `src/engine/render/fonts.c` includes its header.
 
 A game names its fonts in `game.lua`, in the table `fonts`, with one entry
 per role: `text` for labels, buttons, tooltips, messages and the text of
@@ -49,7 +49,7 @@ stb_truetype always draws a variable font in its default instance, so the
 static SemiBold file comes from the family's own repository at the commit
 that Google Fonts names as its source. The licence text is the same.
 
-`src/render/fonts.c` measures, fits, wraps and rasterises. Measures are in
+`src/engine/render/fonts.c` measures, fits, wraps and rasterises. Measures are in
 window coordinates, from the font's own advances and kerning, so the
 layout is the same on every display. The glyphs are rasterised into one
 atlas at the display's pixel density, two pixels per window unit on a
@@ -60,7 +60,7 @@ few signs such as dashes, quotes and the ellipsis; any other character is
 drawn as a question mark. Sizes are rasterised when the interface first
 uses them, and the atlas is rasterised again only for a new size or a new
 density, never on an ordinary frame. Texts are UTF-8, decoded by
-`src/render/utf8.c`, which turns every malformed byte into the replacement
+`src/engine/render/utf8.c`, which turns every malformed byte into the replacement
 character so that decoding always moves on.
 
 The atlas is drawn through the existing sprite batch and shader: its
@@ -70,7 +70,7 @@ was needed.
 
 A panel item of text now names its font role and size and holds up to 95
 bytes of UTF-8 per line. The interface lays out text through
-`src/interface/panelBuilder.c`, which centres, fits and wraps. A label is
+`src/engine/ui/panelBuilder.c`, which centres, fits and wraps. A label is
 written at its role's size when it fits, shrunk step by step down to the
 smallest size when that fits, and otherwise shortened to end in an
 ellipsis, so a cut is always visible. Longer texts break between words; a
@@ -152,7 +152,7 @@ functions of the table `mission` steer the mission: `tick`, `random`,
 `showMessage`, `setObjective`, `completeObjective`, `failObjective`, `win`
 and `lose`. The functions of the table `world` ask and act: `unitsInArea`,
 `unit`, `buildings`, `resources` and `cell`, and `createUnits`, `move` and
-`attack`. The list with every argument heads `src/script/missionApi.c`.
+`attack`. The list with every argument heads `src/strategy/mission/missionApi.c`.
 Players count from 1, as in `map.lua`; places are whole cells and
 durations whole seconds, because a deterministic script has no decimals;
 units are tables with their id, type, owner, cell, health and whether

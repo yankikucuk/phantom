@@ -11,7 +11,7 @@
  */
 
 #include "check.h"
-#include "core/random.h"
+#include "engine/core/random.h"
 #include "scriptedGame.h"
 
 #include <stdio.h>

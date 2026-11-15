@@ -7,9 +7,9 @@
  * their hashes.
  */
 
-#include "simulation/terrainHeight.h"
+#include "engine/terrain/terrainHeight.h"
 #include "check.h"
-#include "simulation/world.h"
+#include "strategy/simulation/world.h"
 #include "testDefinitions.h"
 
 #include <stdlib.h>

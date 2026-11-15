@@ -1,4 +1,4 @@
-#include "core/handle.h"
+#include "engine/core/handle.h"
 #include "check.h"
 
 static void testIndexAndGenerationRoundTrip(void) {

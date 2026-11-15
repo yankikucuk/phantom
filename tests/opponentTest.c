@@ -8,7 +8,7 @@
  * thinks only on its own ticks, and opponent.state survives a save.
  */
 
-#include "script/opponent.h"
+#include "strategy/opponent/opponent.h"
 #include "check.h"
 #include "scriptedGame.h"
 

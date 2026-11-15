@@ -10,8 +10,8 @@
  */
 
 #include "check.h"
-#include "interface/lobbyPanel.h"
-#include "interface/widgets.h"
+#include "engine/ui/widgets.h"
+#include "strategy/interface/lobbyPanel.h"
 
 #include <math.h>
 #include <stdio.h>

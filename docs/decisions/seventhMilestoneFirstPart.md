@@ -23,15 +23,15 @@ network holds everyone at the same tick, and the picture waits at the
 last tick rather than guessing. Replays follow, because the match records
 the commands it takes as before.
 
-`src/net/netLockstep.c` is the client's side: the interface puts the
+`src/network/netLockstep.c` is the client's side: the interface puts the
 local player's orders into the lockstep's outbox instead of the match's
 queue, the outbox goes out at the start of every turn, stamped for the
 turn two ahead, and the relay's whole turns wait until the match reaches
-them. `src/multiplayer/multiplayerGame.c` steps a match through it.
+them. `src/strategy/multiplayer/multiplayerGame.c` steps a match through it.
 
 ### The relay
 
-One player hosts a relay, `src/net/netServer.c`, which the host's own
+One player hosts a relay, `src/network/netServer.c`, which the host's own
 client reaches over the loopback address. The relay owns no game state:
 it waits for the commands of every human slot for a turn, which may be
 none, marks every command as its sender's own so no player can order
@@ -41,10 +41,10 @@ turn to everyone. The same code can later run as a dedicated server.
 ### Transport
 
 ENet 1.3.18 is vendored, a small C library under the MIT licence that
-carries messages over UDP reliably and in order. `src/net/netTransport.c`
+carries messages over UDP reliably and in order. `src/network/netTransport.c`
 wraps it, and for tests it can lose a share of the datagrams it receives,
 which ENet then sends again, and hold every message back for a delay.
-`src/net/netProtocol.c` writes the messages: the greeting, the lobby,
+`src/network/netProtocol.c` writes the messages: the greeting, the lobby,
 readiness, the start with the seed, each player's commands for a turn,
 the whole turns, the state hashes, the disagreement and the replacement
 of a player who left.

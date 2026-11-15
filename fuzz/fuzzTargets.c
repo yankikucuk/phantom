@@ -1,14 +1,14 @@
 #include "fuzzTargets.h"
 
-#include "core/byteStream.h"
-#include "data/definitionsLoader.h"
-#include "data/mapLoader.h"
-#include "data/mapPackage.h"
-#include "match/match.h"
-#include "net/netProtocol.h"
-#include "replay/replay.h"
-#include "save/saveFile.h"
-#include "simulation/world.h"
+#include "engine/core/byteStream.h"
+#include "engine/save/saveFile.h"
+#include "network/netProtocol.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/data/mapLoader.h"
+#include "strategy/data/mapPackage.h"
+#include "strategy/match/match.h"
+#include "strategy/replay/replay.h"
+#include "strategy/simulation/world.h"
 
 #include <miniz.h>
 
@@ -261,8 +261,11 @@ static void netSeeds(const Match* match, FuzzSeedSink sink, void* context) {
     message->kind = NET_TURN;
     message->commands.turn = 4;
     message->commands.count = 1;
-    message->commands.commands[0] = (Command){.tick = 13, .type = COMMAND_MOVE, .entityCount = 1};
-    message->commands.commands[0].entities[0] = handleMake(3, 1);
+    Command move = {.tick = 13, .type = COMMAND_MOVE, .entityCount = 1};
+    move.entities[0] = handleMake(3, 1);
+    NetCommand* carried = &message->commands.commands[0];
+    carried->sequence = 1;
+    carried->size = (uint16_t)commandEncode(&move, carried->bytes);
     (void)match;
     netEncode(message, &writer);
     sink(writer.bytes, writer.size, context);

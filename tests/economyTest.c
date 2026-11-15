@@ -9,7 +9,7 @@
 
 #include "check.h"
 #include "economyDefinitions.h"
-#include "simulation/world.h"
+#include "strategy/simulation/world.h"
 
 enum {
     FIELD_EDGE = 32,

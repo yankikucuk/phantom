@@ -7,7 +7,7 @@
  * malformed audio.lua and settings.lua files must be refused with a reason.
  */
 
-#include "audio/gameAudio.h"
+#include "strategy/audio/gameAudio.h"
 #include "check.h"
 #include "scriptedGame.h"
 #include "testFiles.h"

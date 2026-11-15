@@ -6,10 +6,10 @@
  * of the test game, which must load.
  */
 
-#include "art/renderCache.h"
-#include "art/recipe.h"
-#include "art/spritePackage.h"
+#include "engine/art/renderCache.h"
 #include "check.h"
+#include "strategy/art/recipe.h"
+#include "strategy/art/spritePackage.h"
 
 #include <stdio.h>
 #include <string.h>

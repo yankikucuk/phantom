@@ -510,7 +510,7 @@ its harvesters working and its power up, trains an army, defends its base
 and attacks in waves. Easy attacks even when it is weaker, normal when it
 is as strong as the defence of its target, and hard only when it is clearly
 stronger, and hard pulls a losing wave back home. The Lua interface for
-writing opponents is listed at the top of `src/script/opponentApi.c`.
+writing opponents is listed at the top of `src/strategy/opponent/opponentApi.c`.
 
 ## Playing the test mission
 
@@ -545,7 +545,7 @@ state hash, such as `mission: player 1 won, player 2 lost`, and a replay
 of a mission plays the mission again.
 
 The Lua interface of missions is listed at the top of
-`src/script/missionApi.c`, and
+`src/strategy/mission/missionApi.c`, and
 `docs/decisions/fourthMilestoneSecondPart.md` describes how scripts run.
 
 ## Fonts
@@ -640,36 +640,60 @@ The decisions below are listed in the order in which they were made.
 26. [Sight and the fog of war](docs/decisions/fogOfWar.md)
 27. [Decisions of the second part of the seventh milestone](docs/decisions/seventhMilestoneSecondPart.md)
 28. [The minimap](docs/decisions/minimap.md)
+29. [The layers of the engine](docs/decisions/engineLayers.md)
 
 ## Layout
 
+The sources are split into four layers, as
+`docs/decisions/engineLayers.md` decides. A layer includes and links only
+the layers before it in this list, and the `layerCheck` test enforces it:
+
+1. `src/engine`: the core services that serve any strategy game and know
+   nothing of units, buildings or economies.
+2. `src/network`: multiplayer's network, which carries commands as bytes
+   it never reads.
+3. `src/strategy`: the toolkit of real-time strategy games.
+4. `src/programs`: the executables.
+
+A game's own content lives in `games/<name>` as data and scripts.
+
 | Path | Purpose |
 |---|---|
-| `src/main.c` | The entry point, which reads the settings and runs the main loop or the headless mode, with `lobbyScreen.c` for the lobby of a multiplayer game and `headlessMultiplayer.c` for one without a window |
-| `src/platform` | The window, input, timing, the GPU device and its pipelines; the only code that uses SDL |
-| `src/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
-| `src/script` | The Lua host and its sandbox, and the runtimes and Lua interfaces of mission scripts and computer opponents; the only code that uses the Lua interface |
-| `src/data` | The loaders of game definitions, maps and their `.phx` packages, terrain sets and sprite frame indexes, and the generated material weights |
-| `src/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, saved state and the questions that opponents ask, which uses no floating point |
-| `src/replay` | Writing and reading replay files |
-| `src/save` | Writing and reading saved game files and their checked sections |
-| `src/audio` | Decoding sounds, streaming music, the mixer and the sound of a game's events |
-| `src/pack` | The packaging tool `phantomPack`, which encodes sound masters into Opus for release |
-| `src/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
-| `src/editor` | The map editor's library: the open map, its brushes for materials, classes and resources, placing units and areas, and the history of undo and redo, without windows so its tests drive it directly |
-| `src/editorProgram` | The map editor `phantomEdit`: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
-| `src/net` | Multiplayer's network: the messages, the client's lockstep, the relay that hands out whole turns, and the ENet transport |
-| `src/multiplayer` | A match run in lockstep through the network, and the session of client and relay on one machine |
-| `src/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
-| `src/render` | The camera for both views, the sprite batch, the sprite sheets, the placeholder atlas, the fonts with their glyph atlas, UTF-8 decoding and the renderer, which draws the simulation's snapshots and panels |
-| `src/art` | The art tool `phantomArt` with its recipes, render cache, rectangle packer and packaging of atlases |
-| `src/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the panel builder that fits and wraps text, the preview of building placement, and the widgets of tool panels |
+| `src/engine/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
+| `src/engine/platform` | The window, input, timing, the GPU device and its pipelines, the audio output and file dialogs; the only code that uses SDL |
+| `src/engine/script` | The Lua host and its sandbox, and the values that scripts keep in saved games; the only code that uses the Lua interface |
+| `src/engine/data` | Reading Lua tables into C values, the player's settings, the capacities of names, and the definitions of the view and the fonts |
+| `src/engine/terrain` | Terrain sets, material weights, the fixed-point heights of the ground, and props |
+| `src/engine/render` | The camera for both views, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
+| `src/engine/ui` | The widgets of tool panels, the panel builder that fits and wraps text, and the panel of a cinematic video |
+| `src/engine/sound` | Decoding sounds, streaming music and the mixer |
+| `src/engine/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
+| `src/engine/save` | Writing and reading saved game files and their checked sections |
+| `src/engine/pack` | Encoding sound masters into Opus for release |
+| `src/engine/art` | The rectangle packer of atlas pages and the render cache of the sprite pipeline |
+| `src/network` | The messages, the client's lockstep, the relay that hands out whole turns, the server and the ENet transport |
+| `src/strategy/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, sight, saved state and the questions that opponents ask, which uses no floating point |
+| `src/strategy/data` | The loaders of game definitions, maps and their `.phx` packages, and the sounds of a game's events |
+| `src/strategy/mission` | The runtime and Lua interface of mission scripts |
+| `src/strategy/opponent` | The runtime and Lua interface of computer opponents |
+| `src/strategy/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
+| `src/strategy/replay` | Writing and reading replay files |
+| `src/strategy/multiplayer` | A match run in lockstep through the network, the encoding of its commands, and the session of client and relay on one machine |
+| `src/strategy/render` | The scene renderer, which draws the terrain, the simulation's snapshots, the fog of war, the minimap and the panels |
+| `src/strategy/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the lobby panel and the preview of building placement |
+| `src/strategy/audio` | The sound of a game's events |
+| `src/strategy/editor` | The map editor's library: the open map, its brushes for materials, classes, heights and resources, placing units, decals, props and areas, and the history of undo and redo, without windows so its tests drive it directly |
+| `src/strategy/art` | The recipes and sprite packages of the art tool |
+| `src/programs/phantom` | The game: its entry point, which reads the settings and runs the main loop or the headless mode, the lobby screen and the headless multiplayer game |
+| `src/programs/phantomEdit` | The map editor: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
+| `src/programs/phantomArt` | The art tool, which drives Blender and the packer |
+| `src/programs/phantomPack` | The packaging tool of a game's sounds |
 | `fuzz` | The fuzz targets of the readers of outside data, with their libFuzzer driver, described in `fuzz/README.md` |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
-| `cmake` | The vendored-library setup, the Windows toolchain, the floating-point and shader checks and the embedding of shaders |
+| `cmake` | The vendored-library setup, the Windows toolchain, the floating-point, shader and layer checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |
 

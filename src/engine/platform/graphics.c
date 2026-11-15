@@ -1,0 +1,952 @@
+#include "engine/platform/graphics.h"
+
+#include "engine/platform/platformState.h"
+#include "engine/platform/shaderCode.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/*
+ * The graphics layer owns two pipelines. The terrain pipeline draws the
+ * map's mesh of cell corners and blends its materials, and the sprite
+ * pipeline draws the frame's quads from one buffer, switching atlases
+ * between runs of quads. Every frame is recorded into one command buffer:
+ * a copy pass uploads the quads, and a render pass clears the target,
+ * draws the terrain and then the quads.
+ */
+
+struct GraphicsTexture {
+    SDL_GPUTexture* texture;
+    Uint32 width;
+    Uint32 height;
+};
+
+/* The fragment uniforms of the terrain shader, laid out as its TerrainLook buffer. */
+typedef struct TerrainLook {
+    float materialScales[GRAPHICS_MAX_MATERIALS];
+    float mapSize[2];
+    float materialCount;
+    float noiseStrength;
+} TerrainLook;
+
+struct GraphicsTerrain {
+    SDL_GPUBuffer* vertices;
+    SDL_GPUBuffer* indices;
+    uint32_t indexCount;
+    SDL_GPUTexture* materials;
+    SDL_GPUTexture* weights;
+    /* The corners along each edge of the mesh. */
+    Uint32 cornerColumns;
+    Uint32 cornerRows;
+    /* The weight samples along each edge, and the layers of four materials. */
+    Uint32 weightWidth;
+    Uint32 weightHeight;
+    Uint32 weightLayers;
+    Uint32 weightsPerCell;
+    TerrainLook look;
+};
+
+enum {
+    BYTES_PER_PIXEL = 4,
+    VERTICES_PER_QUAD = 4,
+    INDICES_PER_QUAD = 6,
+    /* The quad buffers start with room for this many quads and double when a frame needs more. */
+    FIRST_QUAD_CAPACITY = 4096,
+};
+
+/* Picks the shader format that the device's backend reads natively. */
+static SDL_GPUShader* createShader(Platform* platform, const ShaderCode* code,
+                                   SDL_GPUShaderStage stage, Uint32 samplerCount,
+                                   Uint32 uniformBufferCount) {
+    SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(platform->device);
+    SDL_GPUShaderCreateInfo info = {
+        .entrypoint = stage == SDL_GPU_SHADERSTAGE_VERTEX ? "vertexMain" : "fragmentMain",
+        .stage = stage,
+        .num_samplers = samplerCount,
+        .num_uniform_buffers = uniformBufferCount,
+    };
+    if (formats & SDL_GPU_SHADERFORMAT_SPIRV) {
+        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+        info.code = code->spirv;
+        info.code_size = code->spirvSize;
+    } else if (formats & SDL_GPU_SHADERFORMAT_DXIL) {
+        info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        info.code = code->dxil;
+        info.code_size = code->dxilSize;
+    } else {
+        info.format = SDL_GPU_SHADERFORMAT_MSL;
+        info.code = code->msl;
+        info.code_size = code->mslSize;
+    }
+    SDL_GPUShader* shader = SDL_CreateGPUShader(platform->device, &info);
+    if (shader == NULL) {
+        platformPrintError("SDL_CreateGPUShader");
+    }
+    return shader;
+}
+
+/*
+ * Creates a pipeline from the two stages of a shader that draws triangle
+ * lists from one vertex buffer into the platform's target format.
+ */
+static SDL_GPUGraphicsPipeline*
+createPipeline(Platform* platform, SDL_GPUGraphicsPipelineCreateInfo* info,
+               const ShaderCode* vertexCode, const ShaderCode* fragmentCode,
+               Uint32 fragmentSamplers, Uint32 fragmentUniformBuffers) {
+    info->vertex_shader = createShader(platform, vertexCode, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    info->fragment_shader = createShader(platform, fragmentCode, SDL_GPU_SHADERSTAGE_FRAGMENT,
+                                         fragmentSamplers, fragmentUniformBuffers);
+    info->primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    info->rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    SDL_GPUGraphicsPipeline* pipeline = NULL;
+    if (info->vertex_shader != NULL && info->fragment_shader != NULL) {
+        pipeline = SDL_CreateGPUGraphicsPipeline(platform->device, info);
+        if (pipeline == NULL) {
+            platformPrintError("SDL_CreateGPUGraphicsPipeline");
+        }
+    }
+    /* A pipeline keeps what it needs of its shaders, so they are released at once. */
+    SDL_ReleaseGPUShader(platform->device, info->vertex_shader);
+    SDL_ReleaseGPUShader(platform->device, info->fragment_shader);
+    return pipeline;
+}
+
+/*
+ * Creates a pipeline that draws the quads of the sprite batch with the
+ * shader's two stages, which the sprites and the videos share.
+ */
+static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const ShaderCode* vertexCode,
+                                                   const ShaderCode* fragmentCode,
+                                                   Uint32 fragmentSamplers) {
+    SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = sizeof(GraphicsVertex)};
+    SDL_GPUVertexAttribute attributes[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GraphicsVertex, x)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GraphicsVertex, u)},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GraphicsVertex, tint)},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GraphicsVertex, owner)},
+    };
+    /* The atlas holds premultiplied colours, so the source counts fully and covers by its alpha. */
+    SDL_GPUColorTargetDescription target = {
+        .format = platform->targetFormat,
+        .blend_state =
+            {
+                .enable_blend = true,
+                .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+                .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+            },
+    };
+    SDL_GPUGraphicsPipelineCreateInfo info = {
+        .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
+        .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
+    };
+    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers, 0);
+}
+
+static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
+    SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = 3 * sizeof(float)};
+    SDL_GPUVertexAttribute attribute = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0};
+    SDL_GPUColorTargetDescription target = {.format = platform->targetFormat};
+    SDL_GPUGraphicsPipelineCreateInfo info = {
+        .vertex_input_state = {&buffer, 1, &attribute, 1},
+        .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
+    };
+    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 2, 1);
+}
+
+static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMode addressMode) {
+    SDL_GPUSamplerCreateInfo info = {
+        .min_filter = SDL_GPU_FILTER_LINEAR,
+        .mag_filter = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u = addressMode,
+        .address_mode_v = addressMode,
+        .address_mode_w = addressMode,
+        .max_lod = 1000.0F,
+    };
+    return SDL_CreateGPUSampler(platform->device, &info);
+}
+
+bool graphicsStart(Platform* platform) {
+    platform->spritePipeline =
+        createQuadPipeline(platform, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER, 2);
+    platform->videoPipeline =
+        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3);
+    platform->terrainPipeline = createTerrainPipeline(platform);
+    platform->spriteSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
+    platform->materialSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
+    platform->weightSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
+    return platform->spritePipeline != NULL && platform->videoPipeline != NULL &&
+           platform->terrainPipeline != NULL && platform->spriteSampler != NULL &&
+           platform->materialSampler != NULL && platform->weightSampler != NULL;
+}
+
+static void releaseQuadBuffers(Platform* platform) {
+    SDL_ReleaseGPUBuffer(platform->device, platform->quadVertices);
+    SDL_ReleaseGPUBuffer(platform->device, platform->quadIndices);
+    SDL_ReleaseGPUTransferBuffer(platform->device, platform->quadUpload);
+    platform->quadVertices = NULL;
+    platform->quadIndices = NULL;
+    platform->quadUpload = NULL;
+    platform->quadCapacity = 0;
+}
+
+void graphicsStop(Platform* platform) {
+    releaseQuadBuffers(platform);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->spritePipeline);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->terrainPipeline);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->videoPipeline);
+    SDL_ReleaseGPUSampler(platform->device, platform->spriteSampler);
+    SDL_ReleaseGPUSampler(platform->device, platform->materialSampler);
+    SDL_ReleaseGPUSampler(platform->device, platform->weightSampler);
+}
+
+/*
+ * Copies data into a GPU buffer through a temporary transfer buffer and
+ * waits for nothing, because later command buffers run after this one.
+ */
+static bool uploadToBuffer(Platform* platform, SDL_GPUBuffer* buffer, const void* data,
+                           Uint32 size) {
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = size};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    void* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        memcpy(mapped, data, size);
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer};
+        SDL_GPUBufferRegion destination = {.buffer = buffer, .size = size};
+        SDL_UploadToGPUBuffer(pass, &source, &destination, false);
+        SDL_EndGPUCopyPass(pass);
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("uploading a buffer");
+    }
+    return ready;
+}
+
+/*
+ * Copies one image per layer into the first level of a texture, and fills
+ * the smaller levels from it when the texture has them.
+ */
+static bool uploadToTexture(Platform* platform, SDL_GPUTexture* texture, Uint32 width,
+                            Uint32 height, Uint32 layerCount, const uint8_t* const* layers,
+                            bool fillMipmaps) {
+    Uint32 layerSize = width * height * BYTES_PER_PIXEL;
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = layerSize * layerCount};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    uint8_t* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        for (Uint32 layer = 0; layer < layerCount; layer++) {
+            memcpy(mapped + (size_t)layer * layerSize, layers[layer], layerSize);
+        }
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        for (Uint32 layer = 0; layer < layerCount; layer++) {
+            SDL_GPUTextureTransferInfo source = {.transfer_buffer = transfer,
+                                                 .offset = layer * layerSize};
+            SDL_GPUTextureRegion destination = {
+                .texture = texture, .layer = layer, .w = width, .h = height, .d = 1};
+            SDL_UploadToGPUTexture(pass, &source, &destination, false);
+        }
+        SDL_EndGPUCopyPass(pass);
+        if (fillMipmaps) {
+            SDL_GenerateMipmapsForGPUTexture(commands, texture);
+        }
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("uploading a texture");
+    }
+    return ready;
+}
+
+/* Returns the number of levels down to one pixel, for a texture with mipmaps. */
+static Uint32 levelCount(Uint32 width, Uint32 height) {
+    Uint32 levels = 1;
+    for (Uint32 size = width > height ? width : height; size > 1; size /= 2) {
+        levels++;
+    }
+    return levels;
+}
+
+static SDL_GPUTexture* createArrayTexture(Platform* platform, Uint32 width, Uint32 height,
+                                          Uint32 layerCount, bool mipmaps) {
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D_ARRAY,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        /* Filling the smaller levels draws into them, so such a texture is also a target. */
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | (mipmaps ? SDL_GPU_TEXTUREUSAGE_COLOR_TARGET : 0),
+        .width = width,
+        .height = height,
+        .layer_count_or_depth = layerCount,
+        .num_levels = mipmaps ? levelCount(width, height) : 1,
+    };
+    return SDL_CreateGPUTexture(platform->device, &info);
+}
+
+GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image) {
+    GraphicsTexture* texture = calloc(1, sizeof *texture);
+    if (texture == NULL) {
+        return NULL;
+    }
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width = (Uint32)image->width,
+        .height = (Uint32)image->height,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    texture->texture = SDL_CreateGPUTexture(platform->device, &info);
+    texture->width = info.width;
+    texture->height = info.height;
+    const uint8_t* layers[1] = {image->pixels};
+    if (texture->texture == NULL ||
+        !uploadToTexture(platform, texture->texture, info.width, info.height, 1, layers, false)) {
+        platformPrintError("creating a texture");
+        graphicsDestroyTexture(platform, texture);
+        return NULL;
+    }
+    return texture;
+}
+
+bool graphicsUpdateTexture(Platform* platform, GraphicsTexture* texture,
+                           const GraphicsImage* image) {
+    if ((Uint32)image->width != texture->width || (Uint32)image->height != texture->height) {
+        return false;
+    }
+    const uint8_t* layers[1] = {image->pixels};
+    return uploadToTexture(platform, texture->texture, texture->width, texture->height, 1, layers,
+                           false);
+}
+
+void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture) {
+    if (texture != NULL) {
+        SDL_ReleaseGPUTexture(platform->device, texture->texture);
+        free(texture);
+    }
+}
+
+/* Creates a buffer of the given usage and fills it. */
+/* The three planes of a video: brightness at full size and two colour differences at half. */
+enum {
+    VIDEO_PLANES = 3,
+};
+
+struct GraphicsVideo {
+    SDL_GPUTexture* planes[VIDEO_PLANES];
+    Uint32 widths[VIDEO_PLANES];
+    Uint32 heights[VIDEO_PLANES];
+    /* The upload buffer holds one picture, its planes one after another without gaps. */
+    SDL_GPUTransferBuffer* upload;
+    Uint32 uploadSize;
+};
+
+GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0) {
+        return NULL;
+    }
+    GraphicsVideo* video = calloc(1, sizeof *video);
+    if (video == NULL) {
+        return NULL;
+    }
+    bool created = true;
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        video->widths[plane] = plane == 0 ? width : width / 2;
+        video->heights[plane] = plane == 0 ? height : height / 2;
+        SDL_GPUTextureCreateInfo info = {
+            .type = SDL_GPU_TEXTURETYPE_2D,
+            .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+            .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+            .width = video->widths[plane],
+            .height = video->heights[plane],
+            .layer_count_or_depth = 1,
+            .num_levels = 1,
+        };
+        video->planes[plane] = SDL_CreateGPUTexture(platform->device, &info);
+        created &= video->planes[plane] != NULL;
+        video->uploadSize += video->widths[plane] * video->heights[plane];
+    }
+    SDL_GPUTransferBufferCreateInfo uploadInfo = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                                  .size = video->uploadSize};
+    video->upload = created ? SDL_CreateGPUTransferBuffer(platform->device, &uploadInfo) : NULL;
+    if (video->upload == NULL) {
+        platformPrintError("creating a video");
+        graphicsDestroyVideo(platform, video);
+        return NULL;
+    }
+    return video;
+}
+
+bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[3],
+                         const ptrdiff_t strides[3]) {
+    /* Cycling lets the card keep reading the last picture while this one is written. */
+    uint8_t* mapped = SDL_MapGPUTransferBuffer(platform->device, video->upload, true);
+    SDL_GPUCommandBuffer* commands =
+        mapped == NULL ? NULL : SDL_AcquireGPUCommandBuffer(platform->device);
+    if (commands == NULL) {
+        if (mapped != NULL) {
+            SDL_UnmapGPUTransferBuffer(platform->device, video->upload);
+        }
+        platformPrintError("uploading a video picture");
+        return false;
+    }
+    Uint32 offsets[VIDEO_PLANES];
+    Uint32 offset = 0;
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        offsets[plane] = offset;
+        for (Uint32 row = 0; row < video->heights[plane]; row++) {
+            memcpy(mapped + offset, planes[plane] + (ptrdiff_t)row * strides[plane],
+                   video->widths[plane]);
+            offset += video->widths[plane];
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(platform->device, video->upload);
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        SDL_GPUTextureTransferInfo source = {.transfer_buffer = video->upload,
+                                             .offset = offsets[plane]};
+        SDL_GPUTextureRegion destination = {.texture = video->planes[plane],
+                                            .w = video->widths[plane],
+                                            .h = video->heights[plane],
+                                            .d = 1};
+        SDL_UploadToGPUTexture(pass, &source, &destination, true);
+    }
+    SDL_EndGPUCopyPass(pass);
+    return SDL_SubmitGPUCommandBuffer(commands);
+}
+
+void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video) {
+    if (video == NULL) {
+        return;
+    }
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        SDL_ReleaseGPUTexture(platform->device, video->planes[plane]);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, video->upload);
+    free(video);
+}
+
+static SDL_GPUBuffer* createFilledBuffer(Platform* platform, SDL_GPUBufferUsageFlags usage,
+                                         const void* data, Uint32 size) {
+    SDL_GPUBufferCreateInfo info = {.usage = usage, .size = size};
+    SDL_GPUBuffer* buffer = SDL_CreateGPUBuffer(platform->device, &info);
+    if (buffer != NULL && !uploadToBuffer(platform, buffer, data, size)) {
+        SDL_ReleaseGPUBuffer(platform->device, buffer);
+        return NULL;
+    }
+    return buffer;
+}
+
+/* Builds the mesh of cell corners with their heights, and two triangles per cell. */
+static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
+                              const GraphicsTerrainInfo* info) {
+    uint32_t columns = info->width + 1;
+    uint32_t cornerCount = columns * (info->height + 1);
+    terrain->cornerColumns = columns;
+    terrain->cornerRows = info->height + 1;
+    terrain->indexCount = info->width * info->height * INDICES_PER_QUAD;
+    float* corners = malloc(sizeof(float) * 3 * cornerCount);
+    uint32_t* indices = malloc(sizeof(uint32_t) * terrain->indexCount);
+    bool built = corners != NULL && indices != NULL;
+    for (uint32_t corner = 0; built && corner < cornerCount; corner++) {
+        uint32_t column = corner % columns;
+        uint32_t row = corner / columns;
+        float* position = corners + (size_t)corner * 3;
+        position[0] = (float)column;
+        position[1] = (float)row;
+        position[2] = info->cornerHeights[corner];
+    }
+    for (uint32_t cell = 0; built && cell < info->width * info->height; cell++) {
+        uint32_t southWest = (cell / info->width) * columns + cell % info->width;
+        uint32_t northWest = southWest + columns;
+        uint32_t quad[INDICES_PER_QUAD] = {southWest, southWest + 1, northWest + 1,
+                                           southWest, northWest + 1, northWest};
+        memcpy(indices + (size_t)cell * INDICES_PER_QUAD, quad, sizeof quad);
+    }
+    if (built) {
+        terrain->vertices = createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_VERTEX, corners,
+                                               (Uint32)(sizeof(float) * 3 * cornerCount));
+        terrain->indices = createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_INDEX, indices,
+                                              (Uint32)(sizeof(uint32_t) * terrain->indexCount));
+        built = terrain->vertices != NULL && terrain->indices != NULL;
+    }
+    free(corners);
+    free(indices);
+    return built;
+}
+
+/* Uploads the material images as the layers of one texture, with mipmaps. */
+static bool createMaterialTexture(Platform* platform, GraphicsTerrain* terrain,
+                                  const GraphicsTerrainInfo* info) {
+    Uint32 width = (Uint32)info->materialImages[0].width;
+    Uint32 height = (Uint32)info->materialImages[0].height;
+    const uint8_t* layers[GRAPHICS_MAX_MATERIALS];
+    for (uint32_t material = 0; material < info->materialCount; material++) {
+        layers[material] = info->materialImages[material].pixels;
+    }
+    terrain->materials = createArrayTexture(platform, width, height, info->materialCount, true);
+    return terrain->materials != NULL && uploadToTexture(platform, terrain->materials, width,
+                                                         height, info->materialCount, layers, true);
+}
+
+static bool createWeightTexture(Platform* platform, GraphicsTerrain* terrain,
+                                const GraphicsTerrainInfo* info) {
+    Uint32 width = info->width * info->weightsPerCell;
+    Uint32 height = info->height * info->weightsPerCell;
+    Uint32 layerCount =
+        (info->materialCount + GRAPHICS_MATERIALS_PER_LAYER - 1) / GRAPHICS_MATERIALS_PER_LAYER;
+    const uint8_t* layers[GRAPHICS_MAX_MATERIALS / GRAPHICS_MATERIALS_PER_LAYER];
+    for (Uint32 layer = 0; layer < layerCount; layer++) {
+        layers[layer] = info->weights + (size_t)layer * width * height * BYTES_PER_PIXEL;
+    }
+    terrain->weightWidth = width;
+    terrain->weightHeight = height;
+    terrain->weightLayers = layerCount;
+    terrain->weightsPerCell = info->weightsPerCell;
+    terrain->weights = createArrayTexture(platform, width, height, layerCount, false);
+    return terrain->weights != NULL &&
+           uploadToTexture(platform, terrain->weights, width, height, layerCount, layers, false);
+}
+
+GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrainInfo* info) {
+    if (info->materialCount == 0 || info->materialCount > GRAPHICS_MAX_MATERIALS) {
+        return NULL;
+    }
+    GraphicsTerrain* terrain = calloc(1, sizeof *terrain);
+    if (terrain == NULL) {
+        return NULL;
+    }
+    memcpy(terrain->look.materialScales, info->materialScales, sizeof info->materialScales);
+    terrain->look.mapSize[0] = (float)info->width;
+    terrain->look.mapSize[1] = (float)info->height;
+    terrain->look.materialCount = (float)info->materialCount;
+    terrain->look.noiseStrength = info->noiseStrength;
+    if (!createTerrainMesh(platform, terrain, info) ||
+        !createMaterialTexture(platform, terrain, info) ||
+        !createWeightTexture(platform, terrain, info)) {
+        platformPrintError("creating the terrain");
+        graphicsDestroyTerrain(platform, terrain);
+        return NULL;
+    }
+    return terrain;
+}
+
+bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const float* heights, GraphicsCellRegion cells) {
+    Uint32 columns = cells.width + 1;
+    Uint32 rows = cells.height + 1;
+    if (cells.width == 0 || cells.height == 0 || cells.left + columns > terrain->cornerColumns ||
+        cells.bottom + rows > terrain->cornerRows) {
+        return false;
+    }
+    Uint32 rowBytes = columns * 3 * (Uint32)sizeof(float);
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = rowBytes * rows};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    float* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        /* The corners are written whole, with their places, as createTerrainMesh lays them out. */
+        for (Uint32 row = 0; row < rows; row++) {
+            for (Uint32 column = 0; column < columns; column++) {
+                float* corner = mapped + ((size_t)row * columns + column) * 3;
+                corner[0] = (float)(cells.left + column);
+                corner[1] = (float)(cells.bottom + row);
+                corner[2] = heights[(size_t)row * columns + column];
+            }
+        }
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        for (Uint32 row = 0; row < rows; row++) {
+            Uint32 firstCorner = (cells.bottom + row) * terrain->cornerColumns + cells.left;
+            SDL_GPUTransferBufferLocation source = {.transfer_buffer = transfer,
+                                                    .offset = row * rowBytes};
+            SDL_GPUBufferRegion destination = {.buffer = terrain->vertices,
+                                               .offset = firstCorner * 3 * (Uint32)sizeof(float),
+                                               .size = rowBytes};
+            SDL_UploadToGPUBuffer(pass, &source, &destination, false);
+        }
+        SDL_EndGPUCopyPass(pass);
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("updating the terrain heights");
+    }
+    return ready;
+}
+
+/* Packs the rows of a region of every weight layer one after another, for the transfer buffer. */
+static void packWeightRegion(const GraphicsTerrain* terrain, const uint8_t* weights,
+                             SDL_GPUTextureRegion region, uint8_t* packed) {
+    size_t layerBytes = (size_t)terrain->weightWidth * terrain->weightHeight * BYTES_PER_PIXEL;
+    size_t rowBytes = (size_t)region.w * BYTES_PER_PIXEL;
+    for (Uint32 layer = 0; layer < terrain->weightLayers; layer++) {
+        for (Uint32 row = 0; row < region.h; row++) {
+            size_t sample = (size_t)(region.y + row) * terrain->weightWidth + region.x;
+            memcpy(packed, weights + layer * layerBytes + sample * BYTES_PER_PIXEL, rowBytes);
+            packed += rowBytes;
+        }
+    }
+}
+
+bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
+                                  const uint8_t* weights, GraphicsCellRegion cells) {
+    Uint32 perCell = terrain->weightsPerCell;
+    SDL_GPUTextureRegion region = {.texture = terrain->weights,
+                                   .x = cells.left * perCell,
+                                   .y = cells.bottom * perCell,
+                                   .w = cells.width * perCell,
+                                   .h = cells.height * perCell,
+                                   .d = 1};
+    if (cells.width == 0 || cells.height == 0 || region.x + region.w > terrain->weightWidth ||
+        region.y + region.h > terrain->weightHeight) {
+        return false;
+    }
+    Uint32 layerSize = region.w * region.h * BYTES_PER_PIXEL;
+    SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                            .size = layerSize * terrain->weightLayers};
+    SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
+    uint8_t* mapped =
+        transfer == NULL ? NULL : SDL_MapGPUTransferBuffer(platform->device, transfer, false);
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    bool ready = mapped != NULL && commands != NULL;
+    if (ready) {
+        packWeightRegion(terrain, weights, region, mapped);
+        SDL_UnmapGPUTransferBuffer(platform->device, transfer);
+        SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+        for (Uint32 layer = 0; layer < terrain->weightLayers; layer++) {
+            SDL_GPUTextureTransferInfo source = {.transfer_buffer = transfer,
+                                                 .offset = layer * layerSize};
+            region.layer = layer;
+            SDL_UploadToGPUTexture(pass, &source, &region, false);
+        }
+        SDL_EndGPUCopyPass(pass);
+        ready = SDL_SubmitGPUCommandBuffer(commands);
+    } else if (commands != NULL) {
+        SDL_CancelGPUCommandBuffer(commands);
+    }
+    SDL_ReleaseGPUTransferBuffer(platform->device, transfer);
+    if (!ready) {
+        platformPrintError("updating the terrain weights");
+    }
+    return ready;
+}
+
+void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain) {
+    if (terrain != NULL) {
+        SDL_ReleaseGPUBuffer(platform->device, terrain->vertices);
+        SDL_ReleaseGPUBuffer(platform->device, terrain->indices);
+        SDL_ReleaseGPUTexture(platform->device, terrain->materials);
+        SDL_ReleaseGPUTexture(platform->device, terrain->weights);
+        free(terrain);
+    }
+}
+
+/* Makes the quad buffers hold at least the given number of quads. */
+static bool reserveQuads(Platform* platform, uint32_t quadCount) {
+    if (quadCount <= platform->quadCapacity) {
+        return true;
+    }
+    uint32_t capacity = platform->quadCapacity > 0 ? platform->quadCapacity : FIRST_QUAD_CAPACITY;
+    while (capacity < quadCount) {
+        capacity *= 2;
+    }
+    releaseQuadBuffers(platform);
+    uint32_t* indices = malloc(sizeof(uint32_t) * INDICES_PER_QUAD * capacity);
+    if (indices == NULL) {
+        return false;
+    }
+    for (uint32_t quad = 0; quad < capacity; quad++) {
+        uint32_t first = quad * VERTICES_PER_QUAD;
+        uint32_t corners[INDICES_PER_QUAD] = {first, first + 1, first + 2,
+                                              first, first + 2, first + 3};
+        memcpy(indices + (size_t)quad * INDICES_PER_QUAD, corners, sizeof corners);
+    }
+    Uint32 vertexBytes = (Uint32)(sizeof(GraphicsVertex) * VERTICES_PER_QUAD * capacity);
+    SDL_GPUBufferCreateInfo vertexInfo = {.usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = vertexBytes};
+    SDL_GPUTransferBufferCreateInfo uploadInfo = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                                  .size = vertexBytes};
+    platform->quadVertices = SDL_CreateGPUBuffer(platform->device, &vertexInfo);
+    platform->quadUpload = SDL_CreateGPUTransferBuffer(platform->device, &uploadInfo);
+    platform->quadIndices =
+        createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_INDEX, indices,
+                           (Uint32)(sizeof(uint32_t) * INDICES_PER_QUAD * capacity));
+    free(indices);
+    if (platform->quadVertices == NULL || platform->quadUpload == NULL ||
+        platform->quadIndices == NULL) {
+        platformPrintError("creating the quad buffers");
+        releaseQuadBuffers(platform);
+        return false;
+    }
+    platform->quadCapacity = capacity;
+    return true;
+}
+
+/* Copies the frame's quads into the vertex buffer. It returns false when there are none to draw. */
+static bool uploadQuads(Platform* platform, SDL_GPUCommandBuffer* commands,
+                        const GraphicsFrame* frame) {
+    if (frame->quadCount == 0 || !reserveQuads(platform, frame->quadCount)) {
+        return false;
+    }
+    Uint32 size = (Uint32)(sizeof(GraphicsVertex) * VERTICES_PER_QUAD * frame->quadCount);
+    /* Cycling lets the graphics card finish reading last frame's quads while these are written. */
+    void* mapped = SDL_MapGPUTransferBuffer(platform->device, platform->quadUpload, true);
+    if (mapped == NULL) {
+        return false;
+    }
+    memcpy(mapped, frame->vertices, size);
+    SDL_UnmapGPUTransferBuffer(platform->device, platform->quadUpload);
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+    SDL_GPUTransferBufferLocation source = {.transfer_buffer = platform->quadUpload};
+    SDL_GPUBufferRegion destination = {.buffer = platform->quadVertices, .size = size};
+    SDL_UploadToGPUBuffer(pass, &source, &destination, true);
+    SDL_EndGPUCopyPass(pass);
+    return true;
+}
+
+/*
+ * Draws the terrain into the map area. The viewport is given in pixels of
+ * the target, which may be denser than window coordinates, and it is set
+ * back to the whole target for the quads that follow.
+ */
+static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
+                        const Platform* platform, const GraphicsFrame* frame,
+                        const float targetSize[2]) {
+    const GraphicsTerrain* terrain = frame->terrain;
+    float scaleX = targetSize[0] / frame->viewWidth;
+    float scaleY = targetSize[1] / frame->viewHeight;
+    SDL_GPUViewport mapArea = {0.0F, 0.0F, frame->mapWidth * scaleX, frame->mapHeight * scaleY,
+                               0.0F, 1.0F};
+    SDL_SetGPUViewport(pass, &mapArea);
+    SDL_BindGPUGraphicsPipeline(pass, platform->terrainPipeline);
+    SDL_GPUBufferBinding vertices = {.buffer = terrain->vertices};
+    SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
+    SDL_GPUBufferBinding indices = {.buffer = terrain->indices};
+    SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_GPUTextureSamplerBinding samplers[2] = {
+        {terrain->materials, platform->materialSampler},
+        {terrain->weights, platform->weightSampler},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+    SDL_PushGPUVertexUniformData(commands, 0, frame->worldToClip, sizeof frame->worldToClip);
+    SDL_PushGPUFragmentUniformData(commands, 0, &terrain->look, sizeof terrain->look);
+    SDL_DrawGPUIndexedPrimitives(pass, terrain->indexCount, 1, 0, 0, 0);
+    SDL_GPUViewport whole = {0.0F, 0.0F, targetSize[0], targetSize[1], 0.0F, 1.0F};
+    SDL_SetGPUViewport(pass, &whole);
+}
+
+static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
+                      const Platform* platform, const GraphicsFrame* frame) {
+    /* Window coordinates run right and down from the top left, clip space right and up. */
+    float windowToClip[16] = {0};
+    windowToClip[0] = 2.0F / frame->viewWidth;
+    windowToClip[5] = -2.0F / frame->viewHeight;
+    windowToClip[10] = 1.0F;
+    windowToClip[12] = -1.0F;
+    windowToClip[13] = 1.0F;
+    windowToClip[15] = 1.0F;
+    SDL_GPUBufferBinding vertices = {.buffer = platform->quadVertices};
+    SDL_GPUBufferBinding indices = {.buffer = platform->quadIndices};
+    SDL_GPUGraphicsPipeline* bound = NULL;
+    for (uint32_t number = 0; number < frame->drawCount; number++) {
+        const GraphicsDraw* draw = &frame->draws[number];
+        bool isVideo = draw->video != NULL;
+        if (draw->quadCount == 0 || (!isVideo && (draw->colors == NULL || draw->masks == NULL))) {
+            continue;
+        }
+        /* The sprites and the videos share the vertices, so only the pipeline changes between runs.
+         */
+        SDL_GPUGraphicsPipeline* pipeline =
+            isVideo ? platform->videoPipeline : platform->spritePipeline;
+        if (pipeline != bound) {
+            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
+            SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            SDL_PushGPUVertexUniformData(commands, 0, windowToClip, sizeof windowToClip);
+            bound = pipeline;
+        }
+        if (isVideo) {
+            SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
+                {draw->video->planes[0], platform->spriteSampler},
+                {draw->video->planes[1], platform->spriteSampler},
+                {draw->video->planes[2], platform->spriteSampler},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
+        } else {
+            SDL_GPUTextureSamplerBinding samplers[2] = {
+                {draw->colors->texture, platform->spriteSampler},
+                {draw->masks->texture, platform->spriteSampler},
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+        }
+        SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
+                                     draw->firstQuad * INDICES_PER_QUAD, 0, 0);
+    }
+}
+
+/*
+ * Returns the texture to draw into, the window's next image or the
+ * offscreen image, and writes its size in pixels.
+ */
+static SDL_GPUTexture* acquireTarget(Platform* platform, SDL_GPUCommandBuffer* commands,
+                                     float size[2]) {
+    if (platform->window == NULL) {
+        size[0] = (float)platform->offscreenWidth;
+        size[1] = (float)platform->offscreenHeight;
+        return platform->offscreenTarget;
+    }
+    SDL_GPUTexture* target = NULL;
+    Uint32 width = 0;
+    Uint32 height = 0;
+    bool acquired =
+        SDL_WaitAndAcquireGPUSwapchainTexture(commands, platform->window, &target, &width, &height);
+    size[0] = (float)width;
+    size[1] = (float)height;
+    if (!acquired) {
+        platformPrintError("SDL_WaitAndAcquireGPUSwapchainTexture");
+    }
+    /* There is no target while the window is minimised. */
+    return target;
+}
+
+void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    if (commands == NULL) {
+        platformPrintError("SDL_AcquireGPUCommandBuffer");
+        return;
+    }
+    bool hasQuads = frame->drawCount > 0 && uploadQuads(platform, commands, frame);
+    float targetSize[2] = {0.0F, 0.0F};
+    SDL_GPUTexture* target = acquireTarget(platform, commands, targetSize);
+    if (target != NULL) {
+        SDL_GPUColorTargetInfo targetInfo = {
+            .texture = target,
+            .clear_color = {(float)frame->clearColor[0] / 255.0F,
+                            (float)frame->clearColor[1] / 255.0F,
+                            (float)frame->clearColor[2] / 255.0F, 1.0F},
+            .load_op = SDL_GPU_LOADOP_CLEAR,
+            .store_op = SDL_GPU_STOREOP_STORE,
+        };
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &targetInfo, 1, NULL);
+        if (frame->terrain != NULL) {
+            drawTerrain(commands, pass, platform, frame, targetSize);
+        }
+        if (hasQuads) {
+            drawQuads(commands, pass, platform, frame);
+        }
+        SDL_EndGPURenderPass(pass);
+    }
+    SDL_SubmitGPUCommandBuffer(commands);
+}
+
+bool graphicsReadFrame(Platform* platform, GraphicsImage* image) {
+    *image = (GraphicsImage){0};
+    if (platform->window != NULL) {
+        return false;
+    }
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
+    if (commands == NULL) {
+        platformPrintError("SDL_AcquireGPUCommandBuffer");
+        return false;
+    }
+    SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
+    SDL_GPUTextureRegion source = {.texture = platform->offscreenTarget,
+                                   .w = platform->offscreenWidth,
+                                   .h = platform->offscreenHeight,
+                                   .d = 1};
+    SDL_GPUTextureTransferInfo destination = {.transfer_buffer = platform->offscreenDownload};
+    SDL_DownloadFromGPUTexture(pass, &source, &destination);
+    SDL_EndGPUCopyPass(pass);
+    /* The copy must be complete before the buffer is read, so the fence is awaited. */
+    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+    if (fence == NULL || !SDL_WaitForGPUFences(platform->device, true, &fence, 1)) {
+        platformPrintError("reading the frame back");
+        SDL_ReleaseGPUFence(platform->device, fence);
+        return false;
+    }
+    SDL_ReleaseGPUFence(platform->device, fence);
+    size_t size = (size_t)platform->offscreenWidth * platform->offscreenHeight * BYTES_PER_PIXEL;
+    const void* mapped =
+        SDL_MapGPUTransferBuffer(platform->device, platform->offscreenDownload, false);
+    image->pixels = mapped == NULL ? NULL : malloc(size);
+    if (image->pixels != NULL) {
+        memcpy(image->pixels, mapped, size);
+        image->width = (int)platform->offscreenWidth;
+        image->height = (int)platform->offscreenHeight;
+    }
+    if (mapped != NULL) {
+        SDL_UnmapGPUTransferBuffer(platform->device, platform->offscreenDownload);
+    }
+    return image->pixels != NULL;
+}
+
+bool graphicsLoadImage(const char* path, GraphicsImage* image) {
+    *image = (GraphicsImage){0};
+    SDL_Surface* loaded = SDL_LoadSurface(path);
+    /* RGBA32 names the byte order red, green, blue, alpha on every machine. */
+    SDL_Surface* converted =
+        loaded == NULL ? NULL : SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (converted == NULL) {
+        fprintf(stderr, "phantom: the image %s cannot be read: %s\n", path, SDL_GetError());
+        return false;
+    }
+    size_t rowSize = (size_t)converted->w * BYTES_PER_PIXEL;
+    image->pixels = malloc(rowSize * (size_t)converted->h);
+    if (image->pixels != NULL) {
+        for (int row = 0; row < converted->h; row++) {
+            memcpy(image->pixels + rowSize * (size_t)row,
+                   (const uint8_t*)converted->pixels + (size_t)converted->pitch * (size_t)row,
+                   rowSize);
+        }
+        image->width = converted->w;
+        image->height = converted->h;
+    }
+    SDL_DestroySurface(converted);
+    return image->pixels != NULL;
+}
+
+bool graphicsSaveImage(const char* path, const GraphicsImage* image) {
+    SDL_Surface* surface =
+        SDL_CreateSurfaceFrom(image->width, image->height, SDL_PIXELFORMAT_RGBA32, image->pixels,
+                              image->width * BYTES_PER_PIXEL);
+    bool saved = surface != NULL && SDL_SavePNG(surface, path);
+    if (!saved) {
+        fprintf(stderr, "phantom: the image %s cannot be written: %s\n", path, SDL_GetError());
+    }
+    SDL_DestroySurface(surface);
+    return saved;
+}
+
+void graphicsFreeImage(GraphicsImage* image) {
+    free(image->pixels);
+    *image = (GraphicsImage){0};
+}

@@ -10,8 +10,8 @@
  */
 
 #include "check.h"
-#include "core/random.h"
-#include "simulation/world.h"
+#include "engine/core/random.h"
+#include "strategy/simulation/world.h"
 #include "testDefinitions.h"
 
 #include <stdio.h>

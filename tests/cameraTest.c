@@ -7,7 +7,7 @@
  * matrix for the graphics card agrees with the camera's own projection.
  */
 
-#include "render/camera.h"
+#include "engine/render/camera.h"
 #include "check.h"
 
 #include <math.h>

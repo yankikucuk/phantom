@@ -8,8 +8,8 @@
  * same place, remove sounds that end and give way when too many play.
  */
 
-#include "audio/mixer.h"
 #include "check.h"
+#include "engine/sound/mixer.h"
 
 #include <opusenc.h>
 

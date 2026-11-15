@@ -4,8 +4,8 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
-#include "data/mapLoader.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/data/mapLoader.h"
 
 #include <stdio.h>
 #include <string.h>

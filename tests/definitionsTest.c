@@ -7,7 +7,7 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
+#include "strategy/data/definitionsLoader.h"
 
 #include <stdio.h>
 #include <string.h>

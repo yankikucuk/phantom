@@ -22,12 +22,12 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
-#include "editor/editorDocument.h"
-#include "editorProgram/editorScene.h"
-#include "platform/graphics.h"
-#include "render/camera.h"
-#include "render/renderer.h"
+#include "engine/platform/graphics.h"
+#include "engine/render/camera.h"
+#include "programs/phantomEdit/editorScene.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/editor/editorDocument.h"
+#include "strategy/render/renderer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,7 +122,8 @@ int main(void) {
     CHECK(definitions != NULL &&
           definitionsLoad(PHANTOM_GAME_FOLDER, definitions, error, sizeof error));
     TerrainSet set;
-    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, "highland", definitions, &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, "highland", definitions, &set, error,
+                                    sizeof error));
     EditorDocument document;
     CHECK(editorCreate(&document, definitions, &set, MAP_EDGE, MAP_EDGE, error, sizeof error));
 

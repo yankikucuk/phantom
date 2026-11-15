@@ -6,9 +6,9 @@
  * two facings and those next to a full turn.
  */
 
-#include "data/spriteIndex.h"
-#include "art/spritePackage.h"
+#include "engine/render/spriteIndex.h"
 #include "check.h"
+#include "strategy/art/spritePackage.h"
 
 #include <stdio.h>
 #include <string.h>

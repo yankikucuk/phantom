@@ -1,7 +1,7 @@
 #pragma once
 
-#include "data/definitionsLoader.h"
-#include "match/match.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/match/match.h"
 
 #include <stddef.h>
 

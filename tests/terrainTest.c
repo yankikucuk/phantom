@@ -7,10 +7,10 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
-#include "data/mapLoader.h"
-#include "data/terrainSet.h"
-#include "data/terrainWeights.h"
+#include "engine/terrain/terrainSet.h"
+#include "engine/terrain/terrainWeights.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/data/mapLoader.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -26,8 +26,9 @@ static void loadFixture(Fixture* fixture) {
     CHECK(definitionsLoad(PHANTOM_GAME_FOLDER, &fixture->definitions, error, sizeof error));
     CHECK(mapLoad(PHANTOM_GAME_FOLDER, "crossing", &fixture->definitions, &fixture->map, error,
                   sizeof error));
-    bool loaded = terrainSetLoad(PHANTOM_GAME_FOLDER, fixture->map.terrainSet,
-                                 &fixture->definitions, &fixture->set, error, sizeof error);
+    bool loaded =
+        definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, fixture->map.terrainSet,
+                                  &fixture->definitions, &fixture->set, error, sizeof error);
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
     }
@@ -61,8 +62,8 @@ static void testUnsafeName(void) {
     loadFixture(&fixture);
     char error[256];
     TerrainSet set;
-    CHECK(!terrainSetLoad(PHANTOM_GAME_FOLDER, "../highland", &fixture.definitions, &set, error,
-                          sizeof error));
+    CHECK(!definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, "../highland", &fixture.definitions, &set,
+                                     error, sizeof error));
     CHECK(strstr(error, "letters and digits") != NULL);
     mapRelease(&fixture.map);
 }
@@ -71,7 +72,8 @@ static void testGeneratedWeights(void) {
     Fixture fixture;
     loadFixture(&fixture);
     TerrainWeights weights;
-    CHECK(terrainWeightsGenerate(&fixture.map, &fixture.set, &weights));
+    TerrainCells cells = mapTerrainCells(&fixture.map);
+    CHECK(terrainWeightsGenerate(&cells, &fixture.set, &weights));
     CHECK(weights.width == 48 * 4 && weights.height == 32 * 4 && weights.layerCount == 1);
 
     /* The cell (2, 2) lies in open ground, and (23, 26) in the middle of a cliff. */
@@ -102,7 +104,8 @@ static void testGeneratedWeights(void) {
 
     /* With two weights per cell, the pictures are half as large. */
     fixture.map.weightsPerCell = 2;
-    CHECK(terrainWeightsGenerate(&fixture.map, &fixture.set, &weights));
+    cells = mapTerrainCells(&fixture.map);
+    CHECK(terrainWeightsGenerate(&cells, &fixture.set, &weights));
     CHECK(weights.width == 96 && weights.height == 64);
     CHECK(weightAt(&weights, 2, 23 * 2, 26 * 2) == 255);
     terrainWeightsRelease(&weights);

@@ -14,10 +14,10 @@
  */
 
 #include "check.h"
-#include "multiplayer/multiplayerGame.h"
-#include "net/netServer.h"
-#include "net/netTransport.h"
-#include "script/opponent.h"
+#include "network/netServer.h"
+#include "network/netTransport.h"
+#include "strategy/multiplayer/multiplayerGame.h"
+#include "strategy/opponent/opponent.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,7 +81,7 @@ static void beginGame(Machine* machine) {
     Command commands[OPPONENT_MAX_COMMANDS];
     uint32_t count = opponentStart(machine->autopilot, commands, OPPONENT_MAX_COMMANDS);
     for (uint32_t number = 0; number < count; number++) {
-        CHECK(commandQueuePush(&machine->client.lockstep.outbox, &commands[number]));
+        CHECK(commandQueuePush(&machine->match->outbox, &commands[number]));
     }
     machine->playing = true;
 }
@@ -91,7 +91,7 @@ static void think(Machine* machine) {
     Command commands[OPPONENT_MAX_COMMANDS];
     uint32_t count = opponentThink(machine->autopilot, commands, OPPONENT_MAX_COMMANDS);
     for (uint32_t number = 0; number < count; number++) {
-        commandQueuePush(&machine->client.lockstep.outbox, &commands[number]);
+        commandQueuePush(&machine->match->outbox, &commands[number]);
     }
 }
 

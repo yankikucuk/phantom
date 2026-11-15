@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/definitions.h"
+#include "strategy/simulation/definitions.h"
 
 #include <string.h>
 

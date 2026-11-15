@@ -1,0 +1,89 @@
+#pragma once
+
+#include "engine/core/random.h"
+#include "engine/script/script.h"
+#include "strategy/mission/mission.h"
+
+#include <lua.h>
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * The inside of the mission runtime, shared by mission.c, which runs the
+ * events, missionApi.c, which gives the script its Lua interface, and
+ * missionState.c, which saves and restores it. No other file includes it.
+ */
+
+enum {
+    MISSION_MAX_TIMERS = 32,
+    MISSION_MAX_AREAS = 16,
+    MISSION_NAME_CAPACITY = 32,
+    /* An area remembers one bit for every entity slot: whether it stood inside. */
+    MISSION_AREA_BYTES = WORLD_MAX_ENTITIES / 8,
+    MISSION_MAX_PLACES = 64,
+};
+
+/*
+ * A timer fires once when the world reaches its tick, and an interval,
+ * which has a period, fires again every period after that.
+ */
+typedef struct MissionTimer {
+    char name[MISSION_NAME_CAPACITY];
+    uint32_t dueTick;
+    uint32_t period;
+} MissionTimer;
+
+/*
+ * An area is a rectangle of cells, given by its first cell and its size,
+ * whose units the mission watches. Its bits tell which entity slots held a
+ * unit inside the area at the last check, so only a unit that comes in
+ * raises an event.
+ */
+typedef struct MissionArea {
+    char name[MISSION_NAME_CAPACITY];
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+    uint8_t inside[MISSION_AREA_BYTES];
+} MissionArea;
+
+struct Mission {
+    Script* script;
+    World* world;
+    /* The table that the script knows as mission, kept in the registry under this reference. */
+    int missionTable;
+    Random random;
+    uint32_t timerCount;
+    MissionTimer timers[MISSION_MAX_TIMERS];
+    uint32_t areaCount;
+    MissionArea areas[MISSION_MAX_AREAS];
+    MissionStatus status;
+    /* The named areas of the map, which never change during the mission. */
+    uint32_t placeCount;
+    MissionPlace places[MISSION_MAX_PLACES];
+    uint32_t errorCount;
+    char lastError[MISSION_TEXT_CAPACITY * 2];
+};
+
+/*
+ * Creates the global tables mission and world with the functions of the
+ * Lua interface, each of which reaches the runtime through an upvalue.
+ */
+void missionOpenInterface(Mission* mission);
+
+/*
+ * Pushes a table that describes the entity in the slot to a script: its
+ * id, type, owner, cell, health and whether it is a building.
+ */
+void missionPushEntity(Mission* mission, uint32_t index);
+
+/* Pushes a table that describes an entity at the moment of an event. */
+void missionPushEvent(Mission* mission, const WorldEvent* event);
+
+/*
+ * Copies a text into a buffer of the given capacity, cutting it at the end
+ * of the last whole UTF-8 character that fits.
+ */
+void missionCopyText(char* buffer, size_t capacity, const char* text);

@@ -7,7 +7,7 @@
  */
 
 #include "check.h"
-#include "match/match.h"
+#include "strategy/match/match.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -33,8 +33,8 @@ phantomTest(netLockstepTest phantomNet)
 phantomTest(netGameTest phantomMultiplayer)
 phantomTest(netJoinTest phantomMultiplayer)
 phantomTest(fuzzSmokeTest phantomFuzzTargets)
-phantomTest(editorRenderTest phantomEditor phantomRender)
-target_sources(editorRenderTest PRIVATE ${PROJECT_SOURCE_DIR}/src/editorProgram/editorScene.c)
+phantomTest(editorRenderTest phantomEditor phantomScene)
+target_sources(editorRenderTest PRIVATE ${PROJECT_SOURCE_DIR}/src/programs/phantomEdit/editorScene.c)
 phantomTest(routeFindingTest phantomSimulation)
 phantomTest(routePlannerTest phantomSimulation)
 phantomTest(groupMoveTest phantomSimulation)
@@ -59,14 +59,14 @@ phantomTest(gameAudioTest phantomAudio phantomMatch)
 phantomTest(soundPackingTest phantomPack phantomAudio)
 phantomTest(videoDecoderTest phantomVideo)
 phantomTest(videoPlayerTest phantomVideo)
-phantomTest(videoRenderTest phantomRender phantomMatch phantomVideo)
+phantomTest(videoRenderTest phantomInterface phantomMatch phantomVideo)
 phantomTest(missionRunTest phantomMatch)
 phantomTest(crowdTest phantomMatch)
 phantomTest(terrainTest phantomData)
 phantomTest(cameraTest phantomRender)
-phantomTest(textTest phantomRender)
-phantomTest(renderTest phantomRender phantomMatch)
-phantomTest(spriteTest phantomRender phantomMatch)
+phantomTest(textTest phantomRender phantomData)
+phantomTest(renderTest phantomScene phantomMatch)
+phantomTest(spriteTest phantomScene phantomMatch)
 phantomTest(sidebarTest phantomInterface phantomMatch)
 phantomTest(interfaceTest phantomInterface)
 phantomTest(interfaceStateTest phantomInterface)
@@ -92,12 +92,24 @@ endif()
 # The simulation must not contain floating point. The second test runs the
 # same check on a sample that does, and passes only if the check fails.
 add_test(NAME floatCheck
-    COMMAND ${CMAKE_COMMAND} -D "folder=${PROJECT_SOURCE_DIR}/src/simulation"
+    COMMAND ${CMAKE_COMMAND} -D "folder=${PROJECT_SOURCE_DIR}/src/strategy/simulation"
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 add_test(NAME floatCheckDetectsFloats
     COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
             -P "${PROJECT_SOURCE_DIR}/cmake/floatCheck.cmake")
 set_tests_properties(floatCheckDetectsFloats PROPERTIES WILL_FAIL TRUE)
+
+# No source file may include a header of a layer above its own, as
+# docs/decisions/engineLayers.md decides. The second test runs the check on
+# a fixture whose engine file includes a strategy header, and passes only if
+# the check fails.
+add_test(NAME layerCheck
+    COMMAND ${CMAKE_COMMAND} -D "folder=${PROJECT_SOURCE_DIR}/src"
+            -P "${PROJECT_SOURCE_DIR}/cmake/layerCheck.cmake")
+add_test(NAME layerCheckDetectsUpwardIncludes
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/layers"
+            -P "${PROJECT_SOURCE_DIR}/cmake/layerCheck.cmake")
+set_tests_properties(layerCheckDetectsUpwardIncludes PROPERTIES WILL_FAIL TRUE)
 
 # The committed shader translations must belong to the current sources. The
 # second test runs the check on a fixture whose source has changed since its

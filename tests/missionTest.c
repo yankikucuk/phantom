@@ -7,7 +7,7 @@
  * shows up as a handler error.
  */
 
-#include "script/mission.h"
+#include "strategy/mission/mission.h"
 #include "check.h"
 #include "economyDefinitions.h"
 

@@ -5,7 +5,7 @@
  */
 
 #include "check.h"
-#include "script/script.h"
+#include "engine/script/script.h"
 
 #include <stdio.h>
 #include <string.h>

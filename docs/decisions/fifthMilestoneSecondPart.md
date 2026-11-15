@@ -99,8 +99,8 @@ give way.
 The listener stands in the middle of the view and hears fully what lies
 within half the view's width; beyond, sounds fade out over twice that
 distance. The pan keeps the power of a sound the same as it crosses the
-view. All of this is in `src/audio/mixer.c`, which knows nothing of the
-game; `src/audio/gameAudio.c` connects it to the events, the cues and the
+view. All of this is in `src/engine/sound/mixer.c`, which knows nothing of the
+game; `src/strategy/audio/gameAudio.c` connects it to the events, the cues and the
 definitions.
 
 ### Mixing on the main thread
@@ -173,7 +173,7 @@ nestegg has no releases, so it is pinned to a commit.
 
 ### Decoding
 
-`src/video/videoDecoder.c` reads the WebM file as it plays, so a long video
+`src/engine/video/videoDecoder.c` reads the WebM file as it plays, so a long video
 never sits in memory. nestegg hands out the packets in the file's order:
 picture packets wait in a queue until dav1d wants them, and sound packets
 are decoded by libopus at once into a buffer of stereo frames at 48 kHz,
@@ -199,7 +199,7 @@ and compares five pixels with the same conversion done on the processor.
 
 ### Playing
 
-`src/video/videoPlayer.c` plays a video. Its sound reaches the mixer as a
+`src/engine/video/videoPlayer.c` plays a video. Its sound reaches the mixer as a
 stream that the mixer pulls from while it mixes, and the frames that the
 mixer has taken, less the sixty milliseconds of the sound card's queue, are
 the clock. The picture whose time the clock has reached is uploaded, and a
@@ -230,7 +230,7 @@ and a headless run decodes it and reports its pictures and length.
 
 ### Subtitles
 
-`src/video/subtitles.c` reads SRT files: numbered blocks of a time range
+`src/engine/video/subtitles.c` reads SRT files: numbered blocks of a time range
 and lines of UTF-8 text, which are joined with spaces, because the
 interface wraps them to its own width. A malformed time range is refused
 with its line. A video `name.webm` takes `name.<language>.srt`, with the

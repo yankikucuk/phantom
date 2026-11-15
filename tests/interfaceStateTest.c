@@ -7,7 +7,7 @@
  */
 
 #include "check.h"
-#include "interface/interface.h"
+#include "strategy/interface/interface.h"
 
 #include <math.h>
 #include <string.h>

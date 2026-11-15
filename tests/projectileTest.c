@@ -9,7 +9,7 @@
  */
 
 #include "check.h"
-#include "simulation/world.h"
+#include "strategy/simulation/world.h"
 #include "testDefinitions.h"
 
 #include <stdlib.h>

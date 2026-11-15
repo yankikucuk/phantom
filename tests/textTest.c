@@ -6,9 +6,9 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
-#include "render/fonts.h"
-#include "render/utf8.h"
+#include "engine/render/fonts.h"
+#include "engine/render/utf8.h"
+#include "strategy/data/definitionsLoader.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -70,7 +70,7 @@ static Fonts* loadFonts(void) {
         fprintf(stderr, "%s\n", error);
     }
     CHECK(loaded);
-    Fonts* fonts = fontsLoad(definitions, PHANTOM_GAME_FOLDER, error, sizeof error);
+    Fonts* fonts = fontsLoad(definitions->fonts, PHANTOM_GAME_FOLDER, error, sizeof error);
     if (fonts == NULL) {
         fprintf(stderr, "%s\n", error);
     }
@@ -236,13 +236,13 @@ static void testGameWithoutFonts(void) {
     GameDefinitions* definitions = calloc(1, sizeof *definitions);
     CHECK(definitions != NULL);
     char error[512];
-    Fonts* fonts = fontsLoad(definitions, PHANTOM_GAME_FOLDER, error, sizeof error);
+    Fonts* fonts = fontsLoad(definitions->fonts, PHANTOM_GAME_FOLDER, error, sizeof error);
     CHECK(fonts != NULL && !fontsAvailable(fonts));
     CHECK(fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, "Ready") == 0.0F);
     fontsDestroy(fonts);
     strcpy(definitions->fonts[FONT_ROLE_TEXT].file, "assets/fonts/missing.ttf");
     definitions->fonts[FONT_ROLE_TEXT].size = 14;
-    CHECK(fontsLoad(definitions, PHANTOM_GAME_FOLDER, error, sizeof error) == NULL);
+    CHECK(fontsLoad(definitions->fonts, PHANTOM_GAME_FOLDER, error, sizeof error) == NULL);
     CHECK(strstr(error, "cannot be read") != NULL);
     free(definitions);
 }

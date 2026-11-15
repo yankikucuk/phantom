@@ -8,7 +8,7 @@
  * ended.
  */
 
-#include "video/videoPlayer.h"
+#include "engine/video/videoPlayer.h"
 #include "check.h"
 
 #include <stdio.h>

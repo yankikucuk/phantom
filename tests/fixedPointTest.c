@@ -1,4 +1,4 @@
-#include "core/fixedPoint.h"
+#include "engine/core/fixedPoint.h"
 #include "check.h"
 
 static void testConversions(void) {

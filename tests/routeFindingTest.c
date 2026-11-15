@@ -5,7 +5,7 @@
  * spread over many small budgets.
  */
 
-#include "simulation/routeFinding.h"
+#include "strategy/simulation/routeFinding.h"
 #include "check.h"
 
 #include <string.h>

@@ -8,12 +8,12 @@
  */
 
 #include "check.h"
-#include "data/definitionsLoader.h"
 #include "economyDefinitions.h"
-#include "interface/missionPanel.h"
-#include "interface/panelBuilder.h"
-#include "interface/sidebar.h"
-#include "interface/videoPanel.h"
+#include "engine/ui/panelBuilder.h"
+#include "engine/ui/videoPanel.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/interface/missionPanel.h"
+#include "strategy/interface/sidebar.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -34,7 +34,7 @@ static Game* loadGame(void) {
     char error[256];
     bool loaded = definitionsLoad(PHANTOM_GAME_FOLDER, &game->definitions, error, sizeof error);
     if (loaded) {
-        game->fonts = fontsLoad(&game->definitions, PHANTOM_GAME_FOLDER, error, sizeof error);
+        game->fonts = fontsLoad(game->definitions.fonts, PHANTOM_GAME_FOLDER, error, sizeof error);
     }
     if (!loaded || game->fonts == NULL) {
         fprintf(stderr, "%s\n", error);

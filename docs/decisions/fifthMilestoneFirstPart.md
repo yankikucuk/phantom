@@ -45,11 +45,11 @@ reads.
 
 | Tag | Section | Written by |
 |---|---|---|
-| `HEAD` | The header: engine version, map, hashes of the definitions, the map and the mission, seed, tick rate, tick, date and an optional thumbnail | `src/save/saveFile.c` |
-| `SIMU` | The simulation: entities, economy, resource fields, building cover, neighbour grid and route finding | `src/simulation/worldState.c` |
-| `QUEU` | The commands that wait in the queue for a later tick | `src/match/match.c` |
-| `MISS` | The mission's runtime and `mission.state`, as the fourth milestone already wrote it | `src/script/missionState.c` |
-| `INTF` | The local player, the number of its next command, the camera's centre and the selection | `src/interface/interfaceState.c` |
+| `HEAD` | The header: engine version, map, hashes of the definitions, the map and the mission, seed, tick rate, tick, date and an optional thumbnail | `src/engine/save/saveFile.c` |
+| `SIMU` | The simulation: entities, economy, resource fields, building cover, neighbour grid and route finding | `src/strategy/simulation/worldState.c` |
+| `QUEU` | The commands that wait in the queue for a later tick | `src/strategy/match/match.c` |
+| `MISS` | The mission's runtime and `mission.state`, as the fourth milestone already wrote it | `src/strategy/mission/missionState.c` |
+| `INTF` | The local player, the number of its next command, the camera's centre and the selection | `src/strategy/interface/interfaceState.c` |
 
 The opponents' section joins the list with the opponent. The queue has a
 section of its own because it belongs to the match and not to the world:
@@ -63,7 +63,7 @@ with a message that says so. The header comes first, so a list of saved
 games can read it alone, and `saveFileReadHeader` does exactly that.
 
 All numbers are written little-endian, field by field, by the
-`ByteWriter` and `ByteReader` of `src/core/byteStream.c`, which the mission
+`ByteWriter` and `ByteReader` of `src/engine/core/byteStream.c`, which the mission
 section used before and now shares. Structures are never written as raw
 memory, because their layout differs between compilers and changes with
 every new field, which would make upgrades impossible.
@@ -152,19 +152,19 @@ through the queue, a replay records them, and a replay plays back without
 running any opponent at all; a replay or a saved game that is given
 opponents on the command line is refused, since it brings its own.
 
-The runtime lives in `src/script/opponent.c` and `opponentApi.c`, beside
+The runtime lives in `src/strategy/opponent/opponent.c` and `opponentApi.c`, beside
 the mission's, and it uses the same host: Lua's deterministic mode, a
 memory cap of 32 MB and a budget of two million instructions per thought,
 four times a mission's tick, because it thinks fifteen times less often.
 An error ends only the handler that raised it, and the next thought runs
 again. Its random numbers come from a stream of the player's own. The
 writing and reading of saved script tables moved from the mission into
-`src/script/stateValue.c`, which both share.
+`src/engine/script/stateValue.c`, which both share.
 
 The script defines `opponent.onStart()` and `opponent.onThink()`. The table
 `opponent` tells it its player, its difficulty, the tick rate and the tick
 and gives it random numbers; the table `world` answers questions and takes
-orders. The full list heads `src/script/opponentApi.c`. Entities appear as
+orders. The full list heads `src/strategy/opponent/opponentApi.c`. Entities appear as
 tables like a mission's, with the maximum health added, and the player's
 own units also say whether they move and whether they have a target.
 `world.typeInfo` describes a type from the definitions, with its costs,
@@ -172,7 +172,7 @@ producers, prerequisites, power and its damage per second as firepower, so
 a script can reason about a game it was not written for, although
 `standard.lua` names the proving ground's types.
 
-The C helpers are in `src/simulation/worldQueries.c`, because they are
+The C helpers are in `src/strategy/simulation/worldQueries.c`, because they are
 plain questions about the world and use no Lua. A placement is searched
 ring by ring around a cell and must pass the simulation's own check, and
 it also keeps a free cell around the footprint, so that an opponent never

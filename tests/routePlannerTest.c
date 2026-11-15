@@ -9,10 +9,10 @@
  * once.
  */
 
-#include "simulation/routePlanner.h"
+#include "strategy/simulation/routePlanner.h"
 #include "check.h"
-#include "core/random.h"
-#include "simulation/clusterMap.h"
+#include "engine/core/random.h"
+#include "strategy/simulation/clusterMap.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -15,11 +15,12 @@
  */
 
 #include "check.h"
-#include "data/terrainSet.h"
-#include "interface/interface.h"
-#include "interface/placement.h"
-#include "platform/graphics.h"
+#include "engine/platform/graphics.h"
+#include "engine/terrain/terrainSet.h"
 #include "scriptedGame.h"
+#include "strategy/data/definitionsLoader.h"
+#include "strategy/interface/interface.h"
+#include "strategy/interface/placement.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -69,8 +70,8 @@ static bool openStage(Stage* stage, const Match* match, ViewProjection projectio
     }
     TerrainSet set;
     char error[256];
-    CHECK(terrainSetLoad(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions, &set,
-                         error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
+                                    &set, error, sizeof error));
     stage->renderer = rendererCreate(stage->platform, &match->definitions, &view, &match->map, &set,
                                      PHANTOM_GAME_FOLDER);
     CHECK(stage->renderer != NULL);

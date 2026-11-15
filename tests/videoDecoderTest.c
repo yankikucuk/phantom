@@ -7,7 +7,7 @@
  * tells whether the portable build of dav1d keeps up with playback.
  */
 
-#include "video/videoDecoder.h"
+#include "engine/video/videoDecoder.h"
 #include "check.h"
 
 #include <stdio.h>
