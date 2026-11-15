@@ -264,6 +264,10 @@ uint64_t platformNanoseconds(void) {
     return SDL_GetTicksNS();
 }
 
+void platformSleep(uint32_t milliseconds) {
+    SDL_Delay(milliseconds);
+}
+
 bool platformUserFolder(const char* gameTitle, char* folder, size_t capacity) {
     char* path = SDL_GetPrefPath("Phantom", gameTitle);
     if (path == NULL) {

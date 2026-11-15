@@ -56,6 +56,10 @@ multiplayer. The description names:
 - the parts that mods may change (`modding`); nothing is open unless the
   game opens it.
 
+The same program is the game's dedicated server when it is started with
+`--server <port> --map <name>`: it runs the lobby and the relay of one
+multiplayer game without a window or a player of its own.
+
 ## 4. Write the data
 
 The data folder holds Lua tables, read once while the game loads. They

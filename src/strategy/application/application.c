@@ -14,7 +14,8 @@
  * A multiplayer game is hosted with --host and joined with --join; the
  * window then shows the lobby before the match, and the match runs in
  * lockstep with the other machines. Headless, --autopilot lets a computer
- * opponent play the local player of a multiplayer game.
+ * opponent play the local player of a multiplayer game. With --server the
+ * program is the dedicated server of one game, without a player of its own.
  */
 
 #include "engine/data/settings.h"
@@ -24,6 +25,7 @@
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
 #include "engine/video/videoPlayer.h"
+#include "strategy/application/dedicatedServer.h"
 #include "strategy/application/headlessMultiplayer.h"
 #include "strategy/application/lobbyScreen.h"
 #include "strategy/audio/gameAudio.h"
@@ -65,6 +67,8 @@ typedef struct Settings {
     const char* videoPath;
     /* A multiplayer game is hosted on this port when it is not zero, or joined at the address. */
     uint16_t hostPort;
+    /* The program runs as the dedicated server of a game on this port when it is not zero. */
+    uint16_t serverPort;
     const char* joinAddress;
     const char* playerName;
     /* In a headless multiplayer game, this computer opponent plays the local player. */
@@ -122,7 +126,8 @@ static void printUsage(const char* program) {
                     "               [--load file.phs] [--save file.phs]\n"
                     "               [--video file.webm]\n"
                     "               [--opponent player=script[:easy|normal|hard]] ...\n"
-                    "               [--host port | --join host:port] [--name player]\n"
+                    "               [--host port | --join host:port | --server port]\n"
+                    "               [--name player]\n"
                     "               [--autopilot script[:easy|normal|hard]] [--save-at tick]\n"
                     "               [--no-fog]\n"
                     "               [--dump file.png]\n");
@@ -223,6 +228,8 @@ static bool parseSettings(const ApplicationGame* game, int argumentCount, char**
             /* The opponent was added to the match's settings. */
         } else if (strcmp(option, "--host") == 0 && parseNumber(value, UINT16_MAX, &number)) {
             settings->hostPort = (uint16_t)number;
+        } else if (strcmp(option, "--server") == 0 && parseNumber(value, UINT16_MAX, &number)) {
+            settings->serverPort = (uint16_t)number;
         } else if (strcmp(option, "--autopilot") == 0 && parseScript(value, &settings->autopilot)) {
             settings->autopiloted = true;
         } else if (!parseText(option, "--game", value, &match->gameFolder) &&
@@ -1229,6 +1236,25 @@ static int runHeadlessMultiplayer(const Settings* settings) {
     return headlessMultiplayerRun(&multiplayer) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+/*
+ * Runs the program as the dedicated server of one game on the map, with
+ * the computer opponents of the command line, as dedicatedServer.h
+ * describes.
+ */
+static int runServer(const Settings* settings) {
+    DedicatedServerSettings server = {
+        .gameFolder = settings->match.gameFolder,
+        .code = settings->match.code,
+        .mapName = settings->match.mapName,
+        .port = settings->serverPort,
+        .seed = settings->match.seed,
+        .fogOfWar = !settings->match.fogDisabled,
+        .opponentCount = settings->match.opponentCount,
+    };
+    memcpy(server.opponents, settings->match.opponents, sizeof server.opponents);
+    return dedicatedServerRun(&server) ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 int applicationRun(const ApplicationGame* game, int argumentCount, char** arguments) {
     Settings settings;
     if (!parseSettings(game, argumentCount, arguments, &settings)) {
@@ -1236,6 +1262,13 @@ int applicationRun(const ApplicationGame* game, int argumentCount, char** argume
         return EXIT_FAILURE;
     }
     bool multiplayer = settings.hostPort != 0 || settings.joinAddress != NULL;
+    if (settings.serverPort != 0 && multiplayer) {
+        fprintf(stderr, "phantom: a dedicated server neither hosts nor joins as a player\n");
+        return EXIT_FAILURE;
+    }
+    if (settings.serverPort != 0) {
+        return runServer(&settings);
+    }
     if (settings.headless && multiplayer) {
         return runHeadlessMultiplayer(&settings);
     }

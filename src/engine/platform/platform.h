@@ -111,6 +111,9 @@ void platformStopTextInput(Platform* platform);
 /* Returns a monotonic clock reading in nanoseconds. */
 uint64_t platformNanoseconds(void);
 
+/* Lets the thread sleep for at least the milliseconds, so a waiting loop leaves the processor. */
+void platformSleep(uint32_t milliseconds);
+
 /*
  * Writes the folder where the game may keep the player's own files, such
  * as saved games, ending in a path separator, and creates it when needed.

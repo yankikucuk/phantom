@@ -517,6 +517,20 @@ A game whose machines have disagreed cannot be joined. The choices are
 described in `docs/decisions/seventhMilestoneFirstPart.md` and
 `docs/decisions/seventhMilestoneSecondPart.md`.
 
+Every game's program can also run as a dedicated server, without a window
+and without a player of its own. It waits for players on the map, gives
+the slots of `--opponent` to computer opponents, starts the game once
+every slot is taken and every player is ready, relays it, and ends when
+every player has left:
+
+```sh
+testGame --server 41234 --map crossing --opponent 2=standard:hard
+testGame --join 192.168.1.20:41234 --name Yanki
+```
+
+A server needs the game's own program, because the definitions that every
+player must share include the game's code.
+
 ## Computer opponents
 
 A computer opponent is a Lua script in the game's `opponents` folder that

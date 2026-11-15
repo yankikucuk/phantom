@@ -204,4 +204,5 @@ of games.
   opponent in a test mod so that this path stays tested.
 - A dedicated server can no longer be one program for every game, since
   each game's logic is its own code; it becomes a mode of each game's
-  program, or a second program built from the same game.
+  program, or a second program built from the same game. It became the
+  `--server` mode of every game's program (decision 57 of the project).

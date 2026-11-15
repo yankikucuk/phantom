@@ -292,6 +292,11 @@ if(UNIX)
     add_test(NAME headlessMultiplayer
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessMultiplayer.sh $<TARGET_FILE:testGame>
             ${testGameFolder}/data ${CMAKE_CURRENT_BINARY_DIR} 44123)
+    # Two processes play through a third that runs as the dedicated server.
+    add_test(NAME headlessDedicatedServer
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessDedicatedServer.sh $<TARGET_FILE:testGame>
+            ${testGameFolder}/data ${CMAKE_CURRENT_BINARY_DIR} 44127)
+    set_tests_properties(headlessDedicatedServer PROPERTIES TIMEOUT 180)
     # Separate processes join a running game and resume a saved one; it uses two ports.
     add_test(NAME headlessJoinResume
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessJoinResume.sh $<TARGET_FILE:testGame>

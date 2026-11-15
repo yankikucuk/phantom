@@ -132,6 +132,7 @@ target_link_libraries(phantomArt PUBLIC phantomArtTools phantomData phantomRende
 # public phantomRun runs it for a game's description.
 add_library(phantomApplication STATIC
     application/application.c
+    application/dedicatedServer.c
     application/headlessMultiplayer.c
     application/lobbyScreen.c)
 target_link_libraries(phantomApplication PUBLIC phantomInterface phantomMatch phantomMultiplayer
