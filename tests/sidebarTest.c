@@ -517,6 +517,36 @@ static void checkAttackSignals(Match* match, const WorldSnapshot* snapshot) {
     free(hit);
 }
 
+/*
+ * With a unit selected, a box dragged with Shift around one of the
+ * player's buildings alone adds the building, as a plain box selects it.
+ */
+static void checkBoxAdding(const Match* match, Stage* stage) {
+    const WorldSnapshot* snapshot = stage->view.snapshot;
+    const EntityView* building = NULL;
+    for (uint32_t number = 0; number < snapshot->entityCount && building == NULL; number++) {
+        const EntityView* view = &snapshot->entities[number];
+        const EntityDefinition* type = &match->definitions.entityTypes[view->entityType];
+        building = view->owner == 0 && (type->components & COMPONENT_BUILDING) ? view : NULL;
+    }
+    CHECK(building != NULL);
+    ScreenPoint centre =
+        cameraToScreen(&stage->camera, toFloat(building->position.x), toFloat(building->position.y),
+                       toFloat(building->position.z));
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    interface.selection[0] = firstMovingUnit(match, snapshot);
+    interface.selectionCount = 1;
+    PlatformInput press = {.leftPressed = true, .leftDown = true};
+    press.keys[PLATFORM_KEY_SHIFT] = true;
+    pressMouse(&interface, stage, (ScreenPoint){centre.x - 8.0F, centre.y - 8.0F}, press);
+    PlatformInput release = {.leftReleased = true};
+    release.keys[PLATFORM_KEY_SHIFT] = true;
+    pressMouse(&interface, stage, (ScreenPoint){centre.x + 8.0F, centre.y + 8.0F}, release);
+    CHECK(interface.selectionCount == 2);
+    CHECK(handleEquals(interface.selection[1], building->entity));
+}
+
 static void checkView(Match* match, ViewProjection projection, const char* name,
                       const WorldSnapshot* snapshot) {
     Stage stage;
@@ -552,6 +582,7 @@ static void checkView(Match* match, ViewProjection projection, const char* name,
     graphicsFreeImage(&image);
     checkMinimap(match, &stage);
     checkSidebarKeys(match, &stage);
+    checkBoxAdding(match, &stage);
     closeStage(&stage);
 }
 

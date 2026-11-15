@@ -282,7 +282,11 @@ static void selectByClick(Interface* interface, const Camera* camera, const Inte
     }
 }
 
-/* Selects the player's units inside the box. Buildings are skipped when units are inside. */
+/*
+ * Selects the player's units inside the box. Buildings are skipped when
+ * units are inside; with the selection kept, it is the box's own units
+ * that count, not the ones selected before.
+ */
 static void selectByBox(Interface* interface, const Camera* camera, const InterfaceView* view,
                         bool adding) {
     float left = fminf(interface->dragStart.x, interface->dragNow.x);
@@ -294,6 +298,7 @@ static void selectByBox(Interface* interface, const Camera* camera, const Interf
     }
     for (int pass = 0; pass < 2; pass++) {
         uint32_t wanted = pass == 0 ? COMPONENT_MOVEMENT : COMPONENT_BUILDING;
+        bool found = false;
         for (uint32_t index = 0; index < view->snapshot->entityCount; index++) {
             const EntityView* entity = &view->snapshot->entities[index];
             const EntityDefinition* type = &view->definitions->entityTypes[entity->entityType];
@@ -301,9 +306,10 @@ static void selectByBox(Interface* interface, const Camera* camera, const Interf
             if (entity->owner == interface->localPlayer && (type->components & wanted) &&
                 centre.x >= left && centre.x <= right && centre.y >= top && centre.y <= bottom) {
                 addToSelection(interface, entity->entity);
+                found = true;
             }
         }
-        if (interface->selectionCount > 0) {
+        if (found) {
             return;
         }
     }
