@@ -359,10 +359,6 @@ EntityRecord* worldEntity(const World* world, Handle entity) {
     return poolGet(&world->entities, entity);
 }
 
-EntityRecord* entityAtIndex(const World* world, uint32_t index) {
-    return poolGet(&world->entities, poolHandleAt(&world->entities, index));
-}
-
 bool isUnpowered(const World* world, uint32_t index) {
     const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
     const PlayerEconomy* economy = &world->players[world->owners[index]];

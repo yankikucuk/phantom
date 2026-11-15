@@ -159,8 +159,21 @@ int32_t spawnBeside(World* world, uint32_t building, uint16_t unitType, WorldPos
  */
 void factoryRemoveOrder(Factory* factory, uint32_t position);
 
-/* Returns the record of the live entity in the slot, or NULL when the slot is free. */
-EntityRecord* entityAtIndex(const World* world, uint32_t index);
+/*
+ * Returns the record of the live entity in the slot, or NULL when the slot
+ * is free. It reads the pool's slots itself, which answers what
+ * poolGet(poolHandleAt(index)) does, since a live slot holds the item that
+ * its own handle names, without making a handle and checking it again.
+ * Every system asks this of every slot on every tick, so it is defined here
+ * to need no call at all. A world that was never created has no items.
+ */
+static inline EntityRecord* entityAtIndex(const World* world, uint32_t index) {
+    const Pool* pool = &world->entities;
+    if (pool->items == NULL || index >= pool->capacity || !pool->live[index]) {
+        return NULL;
+    }
+    return (EntityRecord*)(pool->items + (size_t)index * pool->itemSize);
+}
 
 /*
  * Tells whether the entity in the slot is a building that needs power while
