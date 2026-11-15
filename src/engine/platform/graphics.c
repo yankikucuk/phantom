@@ -84,6 +84,9 @@ enum {
     FIRST_QUAD_CAPACITY = 4096,
 };
 
+/* The shadow mask only needs the strength of the shadow, in its alpha. */
+static const SDL_GPUTextureFormat SHADOW_MASK_FORMAT = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
 /* Picks the shader format that the device's backend reads natively. */
 static SDL_GPUShader* createShader(Platform* platform, const ShaderCode* code,
                                    SDL_GPUShaderStage stage, Uint32 samplerCount,
@@ -142,13 +145,14 @@ createPipeline(Platform* platform, SDL_GPUGraphicsPipelineCreateInfo* info,
 }
 
 /*
- * Creates a pipeline that draws the quads of the sprite batch with the
- * shader's two stages, which the sprites and the videos share.
+ * Creates a pipeline that draws the quads of the sprite batch into a
+ * target of the description with the shader's two stages, which the
+ * sprites, the videos and the shadow mask share.
  */
-static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const ShaderCode* vertexCode,
-                                                   const ShaderCode* fragmentCode,
-                                                   Uint32 fragmentSamplers,
-                                                   Uint32 fragmentUniformBuffers) {
+static SDL_GPUGraphicsPipeline*
+createQuadPipelineFor(Platform* platform, const SDL_GPUColorTargetDescription* target,
+                      const ShaderCode* vertexCode, const ShaderCode* fragmentCode,
+                      Uint32 fragmentSamplers, Uint32 fragmentUniformBuffers) {
     SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = sizeof(GraphicsVertex)};
     SDL_GPUVertexAttribute attributes[] = {
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GraphicsVertex, x)},
@@ -156,6 +160,23 @@ static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const Sha
         {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GraphicsVertex, tint)},
         {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GraphicsVertex, owner)},
     };
+    SDL_GPUGraphicsPipelineCreateInfo info = {
+        .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
+        .target_info = {.color_target_descriptions = target, .num_color_targets = 1},
+    };
+    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers,
+                          fragmentUniformBuffers);
+}
+
+/*
+ * Creates a pipeline that draws the quads of the sprite batch over the
+ * window's picture with the shader's two stages, which the sprites and the
+ * videos share.
+ */
+static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const ShaderCode* vertexCode,
+                                                   const ShaderCode* fragmentCode,
+                                                   Uint32 fragmentSamplers,
+                                                   Uint32 fragmentUniformBuffers) {
     /* The atlas holds premultiplied colours, so the source counts fully and covers by its alpha. */
     SDL_GPUColorTargetDescription target = {
         .format = platform->targetFormat,
@@ -170,12 +191,32 @@ static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const Sha
                 .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
             },
     };
-    SDL_GPUGraphicsPipelineCreateInfo info = {
-        .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
-        .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
+    return createQuadPipelineFor(platform, &target, vertexCode, fragmentCode, fragmentSamplers,
+                                 fragmentUniformBuffers);
+}
+
+/*
+ * Creates the pipeline that draws shadows into the shadow mask. Each pixel
+ * keeps the strongest shadow that falls on it, so shadows that overlap,
+ * such as a turret's and its hull's, darken the ground once and not twice.
+ * The blend operations take the larger value and ignore the factors.
+ */
+static SDL_GPUGraphicsPipeline* createShadowPipeline(Platform* platform) {
+    SDL_GPUColorTargetDescription target = {
+        .format = SHADOW_MASK_FORMAT,
+        .blend_state =
+            {
+                .enable_blend = true,
+                .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .color_blend_op = SDL_GPU_BLENDOP_MAX,
+                .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .alpha_blend_op = SDL_GPU_BLENDOP_MAX,
+            },
     };
-    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers,
-                          fragmentUniformBuffers);
+    return createQuadPipelineFor(platform, &target, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER,
+                                 4, 1);
 }
 
 static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
@@ -223,14 +264,15 @@ bool graphicsStart(Platform* platform) {
     platform->textPipeline =
         createQuadPipeline(platform, &TEXT_VERTEX_SHADER, &TEXT_FRAGMENT_SHADER, 1, 0);
     platform->terrainPipeline = createTerrainPipeline(platform);
+    platform->shadowPipeline = createShadowPipeline(platform);
     platform->spriteSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     platform->materialSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
     platform->weightSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     return platform->spritePipeline != NULL && platform->videoPipeline != NULL &&
            platform->textPipeline != NULL && platform->terrainPipeline != NULL &&
-           platform->spriteSampler != NULL && platform->materialSampler != NULL &&
-           platform->weightSampler != NULL && platform->flatNormals != NULL &&
-           platform->noGlow != NULL;
+           platform->shadowPipeline != NULL && platform->spriteSampler != NULL &&
+           platform->materialSampler != NULL && platform->weightSampler != NULL &&
+           platform->flatNormals != NULL && platform->noGlow != NULL;
 }
 
 static void releaseQuadBuffers(Platform* platform) {
@@ -265,6 +307,9 @@ void graphicsStop(Platform* platform) {
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->terrainPipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->videoPipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->textPipeline);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->shadowPipeline);
+    SDL_ReleaseGPUTexture(platform->device, platform->shadowMask);
+    platform->shadowMask = NULL;
     SDL_ReleaseGPUSampler(platform->device, platform->spriteSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->materialSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->weightSampler);
@@ -1136,16 +1181,34 @@ static void bindSpriteLayers(SDL_GPURenderPass* pass, const Platform* platform,
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
 }
 
-/* Tells whether a run has quads and the textures or the video that they sample. */
-static bool drawHasTextures(const GraphicsDraw* draw) {
-    if (draw->quadCount == 0) {
+/* Binds the shadow mask as the colours of the overlay run; its red channel, zero, owns nothing. */
+static void bindShadowMask(SDL_GPURenderPass* pass, const Platform* platform) {
+    SDL_GPUTextureSamplerBinding samplers[4] = {
+        {platform->shadowMask, platform->spriteSampler},
+        {platform->shadowMask, platform->spriteSampler},
+        {platform->flatNormals->texture, platform->spriteSampler},
+        {platform->noGlow->texture, platform->spriteSampler},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
+}
+
+/*
+ * Tells whether a run is drawn in this pass: the shadow runs in the pass
+ * into the shadow mask, every other run in the pass over the picture, and
+ * only when it has what it samples.
+ */
+static bool drawsRun(const Platform* platform, const GraphicsDraw* draw, bool shadowPass) {
+    if (draw->quadCount == 0 || (draw->kind == GRAPHICS_RUN_SHADOW) != shadowPass) {
         return false;
+    }
+    if (draw->kind == GRAPHICS_RUN_SHADOW_OVERLAY) {
+        return platform->shadowMaskReady;
     }
     return draw->video != NULL || draw->coverage != NULL ||
            (draw->colors != NULL && draw->masks != NULL);
 }
 
-/* Returns the pipeline that draws a run: a video's, the text's or the sprites'. */
+/* Returns the pipeline of a run: the video's, the text's, the shadow mask's or the sprites'. */
 static SDL_GPUGraphicsPipeline* pipelineOf(const Platform* platform, const GraphicsDraw* draw) {
     if (draw->video != NULL) {
         return platform->videoPipeline;
@@ -1153,10 +1216,13 @@ static SDL_GPUGraphicsPipeline* pipelineOf(const Platform* platform, const Graph
     if (draw->coverage != NULL) {
         return platform->textPipeline;
     }
-    return platform->spritePipeline;
+    return draw->kind == GRAPHICS_RUN_SHADOW ? platform->shadowPipeline : platform->spritePipeline;
 }
 
-/* Binds what the run's pipeline samples: the video's planes, the glyphs or the sprite layers. */
+/*
+ * Binds what the run's pipeline samples: the video's planes, the glyphs,
+ * the shadow mask or the sprite layers.
+ */
 static void bindRunTextures(SDL_GPURenderPass* pass, const Platform* platform,
                             const GraphicsDraw* draw) {
     if (draw->video != NULL) {
@@ -1169,6 +1235,8 @@ static void bindRunTextures(SDL_GPURenderPass* pass, const Platform* platform,
     } else if (draw->coverage != NULL) {
         SDL_GPUTextureSamplerBinding glyphs = {draw->coverage->texture, platform->spriteSampler};
         SDL_BindGPUFragmentSamplers(pass, 0, &glyphs, 1);
+    } else if (draw->kind == GRAPHICS_RUN_SHADOW_OVERLAY) {
+        bindShadowMask(pass, platform);
     } else {
         bindSpriteLayers(pass, platform, draw);
     }
@@ -1176,7 +1244,7 @@ static void bindRunTextures(SDL_GPURenderPass* pass, const Platform* platform,
 
 static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
                       const Platform* platform, const GraphicsFrame* frame,
-                      const float targetSize[2]) {
+                      const float targetSize[2], bool shadowPass) {
     LightingUniform lit = lightingUniform(&frame->lighting, targetSize[0] / frame->viewWidth);
     LightingUniform unlit = lit;
     unlit.settings[0] = 0.0F;
@@ -1194,7 +1262,7 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_GPUGraphicsPipeline* bound = NULL;
     for (uint32_t number = 0; number < frame->drawCount; number++) {
         const GraphicsDraw* draw = &frame->draws[number];
-        if (!drawHasTextures(draw)) {
+        if (!drawsRun(platform, draw, shadowPass)) {
             continue;
         }
         /* The runs share the vertices, so only the pipeline changes between runs. */
@@ -1208,10 +1276,13 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
             pushedLit = -1;
         }
         /* The sprite shader hears of the lighting only when a run changes it. */
-        if (pipeline == platform->spritePipeline && pushedLit != (int)draw->lit) {
-            const LightingUniform* lighting = draw->lit ? &lit : &unlit;
+        bool isLit = draw->lit && draw->kind == GRAPHICS_RUN_PICTURE;
+        bool usesSpriteShader =
+            pipeline == platform->spritePipeline || pipeline == platform->shadowPipeline;
+        if (usesSpriteShader && pushedLit != (int)isLit) {
+            const LightingUniform* lighting = isLit ? &lit : &unlit;
             SDL_PushGPUFragmentUniformData(commands, 0, lighting, sizeof *lighting);
-            pushedLit = (int)draw->lit;
+            pushedLit = (int)isLit;
         }
         bindRunTextures(pass, platform, draw);
         SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
@@ -1244,6 +1315,67 @@ static SDL_GPUTexture* acquireTarget(Platform* platform, SDL_GPUCommandBuffer* c
     return target;
 }
 
+/* Tells whether the frame has shadows to gather in the shadow mask. */
+static bool hasShadowRuns(const GraphicsFrame* frame) {
+    for (uint32_t number = 0; number < frame->drawCount; number++) {
+        if (frame->draws[number].kind == GRAPHICS_RUN_SHADOW &&
+            frame->draws[number].quadCount > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Makes the shadow mask as large as the target, creating it anew when the target's size changed. */
+static bool prepareShadowMask(Platform* platform, const float targetSize[2]) {
+    Uint32 width = (Uint32)targetSize[0];
+    Uint32 height = (Uint32)targetSize[1];
+    if (platform->shadowMask != NULL && platform->shadowMaskWidth == width &&
+        platform->shadowMaskHeight == height) {
+        return true;
+    }
+    SDL_ReleaseGPUTexture(platform->device, platform->shadowMask);
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SHADOW_MASK_FORMAT,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width = width,
+        .height = height,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    platform->shadowMask = SDL_CreateGPUTexture(platform->device, &info);
+    platform->shadowMaskWidth = width;
+    platform->shadowMaskHeight = height;
+    if (platform->shadowMask == NULL) {
+        platformPrintError("SDL_CreateGPUTexture of the shadow mask");
+    }
+    return platform->shadowMask != NULL;
+}
+
+/*
+ * Draws the frame's shadow runs into the shadow mask, cleared to no shadow,
+ * in a pass of its own before the picture's pass. It returns false when
+ * there is no mask; the overlay is then left out and the frame has no
+ * shadows.
+ */
+static bool drawShadowMask(SDL_GPUCommandBuffer* commands, Platform* platform,
+                           const GraphicsFrame* frame, const float targetSize[2]) {
+    if (!prepareShadowMask(platform, targetSize)) {
+        return false;
+    }
+    SDL_GPUColorTargetInfo maskInfo = {
+        .texture = platform->shadowMask,
+        .clear_color = {0.0F, 0.0F, 0.0F, 0.0F},
+        .load_op = SDL_GPU_LOADOP_CLEAR,
+        .store_op = SDL_GPU_STOREOP_STORE,
+    };
+    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &maskInfo, 1, NULL);
+    drawQuads(commands, pass, platform, frame, targetSize, true);
+    SDL_EndGPURenderPass(pass);
+    return true;
+}
+
 void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
     awaitOffscreenFrame(platform);
     SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(platform->device);
@@ -1254,6 +1386,9 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
     bool hasQuads = frame->drawCount > 0 && uploadQuads(platform, commands, frame);
     float targetSize[2] = {0.0F, 0.0F};
     SDL_GPUTexture* target = acquireTarget(platform, commands, targetSize);
+    /* A mask of an earlier frame must never be laid over this one. */
+    platform->shadowMaskReady = target != NULL && hasQuads && hasShadowRuns(frame) &&
+                                drawShadowMask(commands, platform, frame, targetSize);
     if (target != NULL) {
         SDL_GPUColorTargetInfo targetInfo = {
             .texture = target,
@@ -1268,7 +1403,7 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
             drawTerrain(commands, pass, platform, frame, targetSize);
         }
         if (hasQuads) {
-            drawQuads(commands, pass, platform, frame, targetSize);
+            drawQuads(commands, pass, platform, frame, targetSize, false);
         }
         SDL_EndGPURenderPass(pass);
     }

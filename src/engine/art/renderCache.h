@@ -8,8 +8,9 @@
 /*
  * The render cache lets the art tool skip models that have not changed.
  * A key is a hash over everything that a model's frames depend on: the
- * bytes of the model script, its recipe and the render tool's scripts, and
- * the settings of the game's view and sprites. After a successful render
+ * bytes of the model script, its recipe and the render tool's scripts, the
+ * version of Blender, the camera view and the settings of the game's view
+ * and sprites. After a successful render
  * the tool stores the key in a stamp file beside the frames, and the next
  * run renders the model again only when the key differs.
  *
@@ -25,6 +26,12 @@ bool renderKeyAddFile(StateHash* key, const char* path);
 
 /* Adds a number, such as a view setting, to the key. */
 void renderKeyAddNumber(StateHash* key, uint32_t number);
+
+/*
+ * Adds a text, such as the version of the renderer or the name of a view,
+ * to the key, ended by its length so that two texts in a row stay apart.
+ */
+void renderKeyAddText(StateHash* key, const char* text);
 
 /* Tells whether the stamp file holds the key, which means the frames are up to date. */
 bool renderCacheIsCurrent(const char* stampPath, uint64_t key);

@@ -31,10 +31,19 @@ typedef struct RecipeAnimation {
     uint32_t framesPerSecond;
 } RecipeAnimation;
 
-/* A part is drawn over the parts before it, and a turning part follows its own angle. */
+/*
+ * A part is drawn over the parts before it, and a turning part follows its
+ * own angle. A turning part turns about the vertical axis through its
+ * pivot, a point of the model on the ground in cells, x forward and y to
+ * the left of the model at rest, as docs/decisions/tenthMilestoneArt.md
+ * describes; it is the origin unless the recipe gives pivot = { x = ..,
+ * y = .. }. Only a turning part may have a pivot.
+ */
 typedef struct RecipePart {
     char name[DEFINITIONS_NAME_CAPACITY];
     bool turns;
+    Fixed pivotX;
+    Fixed pivotY;
     uint32_t animationCount;
     RecipeAnimation animations[RECIPE_MAX_ANIMATIONS];
 } RecipePart;
@@ -73,3 +82,13 @@ bool recipeLoad(const char* gameFolder, const char* name, Recipe* recipe, char* 
  */
 bool spriteSettingsLoad(const char* gameFolder, SpriteSettings* settings, char* error,
                         size_t errorCapacity);
+
+/*
+ * Tells whether a part's frames carry shadows: the first part has the
+ * shadow of itself and of the parts that do not turn, and every turning
+ * part has its own, which turns with it.
+ */
+bool recipePartHasShadows(const Recipe* recipe, uint32_t partNumber);
+
+/* Tells whether a part has a pivot other than the origin, so the index lists its offsets. */
+bool recipePartHasPivot(const RecipePart* part);

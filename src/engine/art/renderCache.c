@@ -3,6 +3,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     READ_CHUNK = 65536,
@@ -37,6 +38,12 @@ bool renderKeyAddFile(StateHash* key, const char* path) {
 
 void renderKeyAddNumber(StateHash* key, uint32_t number) {
     stateHashUint32(key, number);
+}
+
+void renderKeyAddText(StateHash* key, const char* text) {
+    size_t length = strlen(text);
+    stateHashBytes(key, text, length);
+    stateHashUint64(key, length);
 }
 
 bool renderCacheIsCurrent(const char* stampPath, uint64_t key) {

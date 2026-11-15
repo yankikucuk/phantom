@@ -230,6 +230,21 @@ void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video);
  * texture draws text through the text shader: white glyphs whose alpha is
  * the coverage, multiplied by the tint.
  */
+/*
+ * What a run of quads is. A picture run is blended over what lies below
+ * it. A shadow run is drawn into the frame's shadow mask instead, where
+ * every pixel keeps the strongest shadow that falls on it, so shadows that
+ * overlap darken the ground once and not twice. The shadow overlay run, a
+ * quad over the whole window whose texture coordinates run from 0 to 1,
+ * lays the mask over the picture at its place in the order; it needs no
+ * textures. Shadow runs and the overlay are never lit.
+ */
+typedef enum GraphicsRunKind {
+    GRAPHICS_RUN_PICTURE = 0,
+    GRAPHICS_RUN_SHADOW,
+    GRAPHICS_RUN_SHADOW_OVERLAY,
+} GraphicsRunKind;
+
 typedef struct GraphicsDraw {
     const GraphicsTexture* colors;
     const GraphicsTexture* masks;
@@ -243,6 +258,7 @@ typedef struct GraphicsDraw {
     const GraphicsTexture* emissions;
     /* Whether the frame's lighting falls on the run; the panels over the world stay unlit. */
     bool lit;
+    GraphicsRunKind kind;
     const GraphicsVideo* video;
     const GraphicsTexture* coverage;
     uint32_t firstQuad;

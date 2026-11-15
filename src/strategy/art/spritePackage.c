@@ -122,8 +122,9 @@ static void countIndex(const Recipe* recipes, uint32_t recipeCount, SpriteIndex*
             for (uint32_t animation = 0; animation < part->animationCount; animation++) {
                 uint32_t images = recipe->facingCount * part->animations[animation].frameCount;
                 index->animationCount++;
-                index->imageCount += partNumber == 0 ? 2 * images : images;
+                index->imageCount += recipePartHasShadows(recipe, partNumber) ? 2 * images : images;
             }
+            index->pivotCount += recipePartHasPivot(part) ? recipe->facingCount : 0;
         }
     }
 }
@@ -140,11 +141,12 @@ static bool allocateIndex(ViewPackage* package, uint32_t recipeCount) {
     index->animations = allocateList(index->animationCount, sizeof(SpriteAnimation));
     index->images = allocateList(index->imageCount, sizeof(SpriteImage));
     index->bounds = allocateList(index->boundsCount, sizeof(SpriteBounds));
+    index->pivots = allocateList(index->pivotCount, sizeof(SpritePivot));
     package->frames = allocateList(index->imageCount, sizeof(PackFrame));
     package->layouts = allocateList(recipeCount, sizeof(RenderLayout));
     return index->sprites != NULL && index->parts != NULL && index->animations != NULL &&
-           index->images != NULL && index->bounds != NULL && package->frames != NULL &&
-           package->layouts != NULL;
+           index->images != NULL && index->bounds != NULL && index->pivots != NULL &&
+           package->frames != NULL && package->layouts != NULL;
 }
 
 /*
@@ -169,9 +171,33 @@ static bool readLayoutLine(FILE* file, const char* word, long* numbers, uint32_t
     return true;
 }
 
-/* Reads layout.txt of a sprite: the render size, the anchor and one box per facing. */
+/*
+ * Reads the pivots of the layout: for every part with a pivot, in the
+ * order of the parts, one line per facing that names the part and the
+ * facing.
+ */
+static bool readPivots(FILE* file, const Recipe* recipe, SpritePivot* pivots) {
+    bool valid = true;
+    for (uint32_t partNumber = 0; partNumber < recipe->partCount && valid; partNumber++) {
+        if (!recipePartHasPivot(&recipe->parts[partNumber])) {
+            continue;
+        }
+        for (uint32_t facing = 0; facing < recipe->facingCount && valid; facing++) {
+            long numbers[4] = {0};
+            valid = readLayoutLine(file, "pivot", numbers, 4) && numbers[0] == (long)partNumber &&
+                    numbers[1] == (long)facing;
+            *pivots++ = (SpritePivot){(int32_t)numbers[2], (int32_t)numbers[3]};
+        }
+    }
+    return valid;
+}
+
+/*
+ * Reads layout.txt of a sprite: the render size, the anchor, one box per
+ * facing and the pivots of its turning parts.
+ */
 static bool readLayout(ViewPackage* package, const Recipe* recipe, RenderLayout* layout,
-                       SpriteBounds* bounds) {
+                       SpriteBounds* bounds, SpritePivot* pivots) {
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/%s/%s/layout.txt", package->settings->framesFolder,
              recipe->name, VIEW_NAMES[package->view]);
@@ -189,6 +215,7 @@ static bool readLayout(ViewPackage* package, const Recipe* recipe, RenderLayout*
         bounds[facing] = (SpriteBounds){(int32_t)numbers[1], (int32_t)numbers[2],
                                         (int32_t)numbers[3], (int32_t)numbers[4]};
     }
+    valid = valid && readPivots(file, recipe, pivots);
     fclose(file);
     *layout = (RenderLayout){(uint32_t)size[0], (uint32_t)size[1], (int32_t)anchor[0],
                              (int32_t)anchor[1]};
@@ -222,6 +249,7 @@ static bool describeSprites(ViewPackage* package, const Recipe* recipes, uint32_
     uint32_t animations = 0;
     uint32_t images = 0;
     uint32_t bounds = 0;
+    uint32_t pivots = 0;
     for (uint32_t number = 0; number < recipeCount; number++) {
         const Recipe* recipe = &recipes[number];
         Sprite* sprite = &index->sprites[number];
@@ -230,17 +258,22 @@ static bool describeSprites(ViewPackage* package, const Recipe* recipes, uint32_
                            .firstPart = parts,
                            .partCount = recipe->partCount};
         snprintf(sprite->name, sizeof sprite->name, "%s", recipe->name);
-        if (!readLayout(package, recipe, &package->layouts[number], &index->bounds[bounds])) {
+        if (!readLayout(package, recipe, &package->layouts[number], &index->bounds[bounds],
+                        &index->pivots[pivots])) {
             return false;
         }
         bounds += recipe->facingCount;
         for (uint32_t partNumber = 0; partNumber < recipe->partCount; partNumber++) {
             const RecipePart* part = &recipe->parts[partNumber];
             SpritePart* target = &index->parts[parts++];
+            bool hasShadows = recipePartHasShadows(recipe, partNumber);
             *target = (SpritePart){.turns = part->turns,
                                    .firstAnimation = animations,
-                                   .animationCount = part->animationCount};
+                                   .animationCount = part->animationCount,
+                                   .hasPivots = recipePartHasPivot(part),
+                                   .firstPivot = pivots};
             snprintf(target->name, sizeof target->name, "%s", part->name);
+            pivots += target->hasPivots ? recipe->facingCount : 0;
             for (uint32_t animationNumber = 0; animationNumber < part->animationCount;
                  animationNumber++) {
                 const RecipeAnimation* source = &part->animations[animationNumber];
@@ -249,12 +282,12 @@ static bool describeSprites(ViewPackage* package, const Recipe* recipes, uint32_
                 *animation = (SpriteAnimation){.frameCount = source->frameCount,
                                                .framesPerSecond = source->framesPerSecond,
                                                .firstImage = images,
-                                               .hasShadows = partNumber == 0,
+                                               .hasShadows = hasShadows,
                                                .firstShadow = images + count};
                 snprintf(animation->name, sizeof animation->name, "%s", source->name);
                 listFrames(package, number, recipe, part, source, images, false);
                 images += count;
-                if (partNumber == 0) {
+                if (hasShadows) {
                     listFrames(package, number, recipe, part, source, images, true);
                     images += count;
                 }
@@ -583,10 +616,18 @@ static bool packageView(ViewPackage* package, const Recipe* recipes, uint32_t re
     return packed;
 }
 
+bool packageIncludesView(PackageViews views, ViewProjection projection) {
+    return views == PACKAGE_BOTH_VIEWS ||
+           (views == PACKAGE_FRONT_VIEW) == (projection == VIEW_FRONT);
+}
+
 bool packageSprites(const PackageSettings* settings, const Recipe* recipes, uint32_t recipeCount,
                     char* error, size_t errorCapacity) {
     bool packed = true;
     for (uint32_t view = 0; view < VIEW_COUNT && packed; view++) {
+        if (!packageIncludesView(settings->views, VIEW_PROJECTIONS[view])) {
+            continue;
+        }
         ViewPackage package = {
             .settings = settings,
             .view = view,

@@ -43,6 +43,8 @@ typedef struct AtlasRegion {
  */
 typedef struct SpriteBatch {
     bool lit;
+    /* Whether the quads added now are shadows, which gather in the frame's shadow mask. */
+    bool shadows;
     GraphicsVertex* vertices;
     uint32_t quadCount;
     uint32_t capacity;
@@ -83,6 +85,21 @@ void spriteBatchUseLayers(SpriteBatch* batch, const GraphicsTexture* colors,
  * the world is lit and the panels over it are not. A new batch is unlit.
  */
 void spriteBatchSetLit(SpriteBatch* batch, bool lit);
+
+/*
+ * Makes the quads added from now on shadows: they gather in the frame's
+ * shadow mask, where each pixel keeps the strongest of the shadows that
+ * fall on it, instead of darkening the picture one after the other. The
+ * shadows reach the picture at spriteBatchEndShadows.
+ */
+void spriteBatchBeginShadows(SpriteBatch* batch);
+
+/*
+ * Ends the shadows and lays the shadow mask over the picture at this place
+ * of the order, with one quad over the whole view of the given size in
+ * window coordinates. Later quads are pictures again.
+ */
+void spriteBatchEndShadows(SpriteBatch* batch, float viewWidth, float viewHeight);
 
 /*
  * Makes the quads added from now on show the picture of the video, with

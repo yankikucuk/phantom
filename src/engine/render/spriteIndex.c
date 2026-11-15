@@ -13,6 +13,7 @@ enum {
     PATH_CAPACITY = 1024,
     IMAGE_NUMBERS = 7,
     BOUNDS_NUMBERS = 4,
+    PIVOT_NUMBERS = 2,
     /* No coordinate of an atlas comes near this, so larger numbers mark a broken file. */
     COORDINATE_LIMIT = 1 << 20,
 };
@@ -42,12 +43,15 @@ typedef struct Capacities {
     uint32_t animations;
     uint32_t images;
     uint32_t bounds;
+    uint32_t pivots;
 } Capacities;
 
 typedef struct Reader {
     Loader loader;
     SpriteIndex* index;
     Capacities capacities;
+    /* The format of the file, which says which parts have shadows and pivots. */
+    int64_t format;
 } Reader;
 
 /* Reads a list element that is itself a list of whole numbers within the coordinate limit. */
@@ -113,14 +117,21 @@ static bool readImages(Reader* reader, const char* place, const char* key, uint3
     return valid;
 }
 
+/*
+ * Reads one animation. In format 1 only the first part has shadows, which
+ * it must have; from format 2 on, any animation may list them.
+ */
 static bool readAnimation(Reader* reader, const char* partPlace, uint32_t position,
-                          uint32_t facingCount, bool withShadows) {
+                          uint32_t facingCount, bool isFirstPart) {
     SpriteIndex* index = reader->index;
     Loader* loader = &reader->loader;
     if (!reserveOne((void**)&index->animations, index->animationCount,
                     &reader->capacities.animations, sizeof(SpriteAnimation))) {
         return loaderFail(loader, "there is not enough memory for the sprite index");
     }
+    bool withShadows = reader->format == SPRITE_INDEX_OLDEST_FORMAT
+                           ? isFirstPart
+                           : scriptHasField(loader->script, "shadows");
     SpriteAnimation* animation = &index->animations[index->animationCount++];
     *animation = (SpriteAnimation){.hasShadows = withShadows};
     char place[PLACE_CAPACITY];
@@ -139,6 +150,40 @@ static bool readAnimation(Reader* reader, const char* partPlace, uint32_t positi
     return valid && (!withShadows || readImages(reader, place, "shadows", expected));
 }
 
+/* Reads the pivots of a turning part, one per facing of its sprite, when the part lists them. */
+static bool readPivots(Reader* reader, const char* place, uint32_t facingCount, SpritePart* part) {
+    SpriteIndex* index = reader->index;
+    Loader* loader = &reader->loader;
+    if (reader->format == SPRITE_INDEX_OLDEST_FORMAT || !scriptHasField(loader->script, "pivots")) {
+        return true;
+    }
+    if (!part->turns) {
+        return loaderFail(loader, "%s: only a part that turns may have pivots", place);
+    }
+    if (!loaderOpenTable(loader, place, "pivots")) {
+        return false;
+    }
+    part->hasPivots = true;
+    part->firstPivot = index->pivotCount;
+    bool valid = scriptLength(loader->script) == facingCount;
+    if (!valid) {
+        loaderFail(loader, "%s: pivots must list one point per facing", place);
+    }
+    for (uint32_t position = 1; position <= facingCount && valid; position++) {
+        int64_t numbers[PIVOT_NUMBERS];
+        valid = readNumbers(reader, place, position, numbers, PIVOT_NUMBERS) &&
+                (reserveOne((void**)&index->pivots, index->pivotCount, &reader->capacities.pivots,
+                            sizeof(SpritePivot)) ||
+                 loaderFail(loader, "there is not enough memory for the sprite index"));
+        if (valid) {
+            index->pivots[index->pivotCount++] =
+                (SpritePivot){(int32_t)numbers[0], (int32_t)numbers[1]};
+        }
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
 static bool readPart(Reader* reader, const char* spritePlace, uint32_t position,
                      uint32_t facingCount) {
     SpriteIndex* index = reader->index;
@@ -153,6 +198,7 @@ static bool readPart(Reader* reader, const char* spritePlace, uint32_t position,
     SpritePart part = {.firstAnimation = index->animationCount};
     bool valid = loaderText(loader, place, "name", part.name, sizeof part.name) &&
                  loaderOptionalBoolean(loader, place, "turns", false, &part.turns) &&
+                 readPivots(reader, place, facingCount, &part) &&
                  loaderOpenTable(loader, place, "animations");
     if (!valid) {
         return false;
@@ -295,7 +341,7 @@ static bool readHeader(Reader* reader) {
     int64_t format = 0;
     int64_t pitch = 0;
     int64_t pixelsPerCell = 0;
-    bool valid = loaderInteger(loader, "sprite index", "format", SPRITE_INDEX_FORMAT,
+    bool valid = loaderInteger(loader, "sprite index", "format", SPRITE_INDEX_OLDEST_FORMAT,
                                SPRITE_INDEX_FORMAT, &format) &&
                  loaderText(loader, "sprite index", "view", view, sizeof view) &&
                  loaderInteger(loader, "sprite index", "pitch", 1, 89, &pitch) &&
@@ -303,6 +349,7 @@ static bool readHeader(Reader* reader) {
     if (valid && !viewParseProjection(view, &index->projection)) {
         valid = loaderFail(loader, "sprite index: view must be front or isometric");
     }
+    reader->format = format;
     index->pitchDegrees = (uint32_t)pitch;
     index->pixelsPerCell = (uint32_t)pixelsPerCell;
     return valid && readScales(reader) && readPages(reader);
@@ -351,6 +398,7 @@ void spriteIndexRelease(SpriteIndex* index) {
     free(index->animations);
     free(index->images);
     free(index->bounds);
+    free(index->pivots);
     *index = (SpriteIndex){0};
 }
 
@@ -367,6 +415,14 @@ uint32_t spriteFacingIndex(Angle facing, uint32_t facingCount) {
     /* A full turn is 65536 steps, so adding half a facing's width rounds to the nearest one. */
     uint64_t scaled = (uint64_t)facing * facingCount + ANGLE_HALF_TURN;
     return (uint32_t)(scaled >> 16) % facingCount;
+}
+
+SpritePivot spritePartPivot(const SpriteIndex* index, const Sprite* sprite, const SpritePart* part,
+                            Angle facing) {
+    if (!part->hasPivots) {
+        return (SpritePivot){0, 0};
+    }
+    return index->pivots[part->firstPivot + spriteFacingIndex(facing, sprite->facingCount)];
 }
 
 void spritePageFileName(const char* layer, uint32_t page, uint32_t scale, char* buffer,
@@ -405,6 +461,16 @@ static void writeAnimation(FILE* file, const SpriteIndex* index, const Sprite* s
     fprintf(file, "                        },\n");
 }
 
+static void writePivots(FILE* file, const SpriteIndex* index, const Sprite* sprite,
+                        const SpritePart* part) {
+    fprintf(file, "                    pivots = {\n");
+    for (uint32_t facing = 0; facing < sprite->facingCount; facing++) {
+        const SpritePivot* pivot = &index->pivots[part->firstPivot + facing];
+        fprintf(file, "                        { %d, %d },\n", pivot->x, pivot->y);
+    }
+    fprintf(file, "                    },\n");
+}
+
 static void writeSprite(FILE* file, const SpriteIndex* index, const Sprite* sprite) {
     fprintf(file, "        {\n            name = \"%s\",\n            facings = %u,\n",
             sprite->name, sprite->facingCount);
@@ -419,6 +485,9 @@ static void writeSprite(FILE* file, const SpriteIndex* index, const Sprite* spri
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         fprintf(file, "                {\n                    name = \"%s\",\n", part->name);
         fprintf(file, "                    turns = %s,\n", part->turns ? "true" : "false");
+        if (part->hasPivots) {
+            writePivots(file, index, sprite, part);
+        }
         fprintf(file, "                    animations = {\n");
         for (uint32_t animation = 0; animation < part->animationCount; animation++) {
             writeAnimation(file, index, sprite,
@@ -441,7 +510,9 @@ static void writeHeader(FILE* file, const SpriteIndex* index, const char* gameTi
             "-- atlas page and the point inside it where the model's origin lies. At a\n"
             "-- smaller scale the same frame lies at the same place divided by the\n"
             "-- ratio of the scales. Bounds are { left, top, right, bottom } of the\n"
-            "-- selection box of each facing, measured from the anchor.\n",
+            "-- selection box of each facing, measured from the anchor. The pivots\n"
+            "-- of a turning part are { x, y } for each facing of the sprite: where\n"
+            "-- the part's frames are anchored, measured from the sprite's anchor.\n",
             gameTitle, view);
     fprintf(file, "spriteIndex = {\n    format = %d,\n    view = \"%s\",\n", SPRITE_INDEX_FORMAT,
             view);

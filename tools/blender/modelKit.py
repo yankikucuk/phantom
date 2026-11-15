@@ -6,7 +6,8 @@ them. Every object hangs below one root at the origin of the model, which
 is the point that the sprite's anchor marks, and every object belongs to
 one part of the render recipe, such as the hull or the turret of a
 vehicle. Parts that turn on their own turn about the vertical axis
-through the origin.
+through the pivot that the recipe gives them, the origin unless it says
+otherwise, and rest on top of the parts below them.
 
 The material that takes the owner's colour is made by houseMaterial. It
 writes the value 1 into the render pass named "house", from which the

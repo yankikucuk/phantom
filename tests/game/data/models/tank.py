@@ -2,11 +2,16 @@
 
 Lengths are in cells, which are the world units of the engine. The model
 faces east, along the x axis, and its origin is the middle of the hull on
-the ground. The turret sits over the origin, because a part that turns on
-its own turns about the vertical axis through the origin.
+the ground. The turret sits ahead of the middle, over the pivot that the
+recipe tank.lua gives, and it turns about the vertical axis through that
+pivot. It rests on the hull's deck, because a turning part is drawn over
+the hull in every facing and nothing of the hull may cover it.
 """
 
 import modelKit as kit
+
+# The pivot of the turret, which must match the pivot in tank.lua.
+TURRET_X = 0.12
 
 
 def buildModel():
@@ -29,11 +34,11 @@ def buildModel():
             part="hull")
     kit.box("engineDeck", (0.24, 0.36, 0.03), (-0.3, 0.0, 0.34), house, part="hull")
 
-    kit.box("turretBody", (0.42, 0.34, 0.13), (0.0, 0.0, 0.395), house, bevel=0.03,
+    kit.box("turretBody", (0.42, 0.34, 0.13), (TURRET_X, 0.0, 0.395), house, bevel=0.03,
             part="turret")
-    kit.cylinder("turretRing", 0.15, 0.04, (0.0, 0.0, 0.33), steel, part="turret")
-    kit.cylinder("hatch", 0.06, 0.04, (-0.07, 0.07, 0.47), steel, part="turret")
-    kit.cylinder("gun", 0.032, 0.5, (0.45, 0.0, 0.40), steel, rotation=(0, 90, 0),
+    kit.cylinder("turretRing", 0.15, 0.04, (TURRET_X, 0.0, 0.35), steel, part="turret")
+    kit.cylinder("hatch", 0.06, 0.04, (TURRET_X - 0.07, 0.07, 0.47), steel, part="turret")
+    kit.cylinder("gun", 0.032, 0.5, (TURRET_X + 0.45, 0.0, 0.40), steel, rotation=(0, 90, 0),
                  part="turret")
-    kit.cylinder("muzzle", 0.045, 0.07, (0.69, 0.0, 0.40), steel, rotation=(0, 90, 0),
-                 part="turret")
+    kit.cylinder("muzzle", 0.045, 0.07, (TURRET_X + 0.69, 0.0, 0.40), steel,
+                 rotation=(0, 90, 0), part="turret")

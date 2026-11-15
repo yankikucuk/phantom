@@ -11,6 +11,8 @@ enum {
     PLACE_CAPACITY = 160,
     FILE_NAME_CAPACITY = 96,
     LARGEST_SCALE = 8,
+    /* A pivot farther from the origin than this would lie outside any model of a few cells. */
+    PIVOT_LIMIT_CELLS = 8,
 };
 
 /* Reads a name that must be plain, because it becomes part of file and folder names. */
@@ -68,13 +70,42 @@ static bool readAnimations(Loader* loader, const char* place, RecipePart* part) 
     return valid;
 }
 
+/*
+ * Reads the pivot of a turning part, which may lie anywhere within a few
+ * cells of the origin. A part that does not turn has no pivot.
+ */
+static bool readPivot(Loader* loader, const char* place, RecipePart* part) {
+    if (!scriptHasField(loader->script, "pivot")) {
+        return true;
+    }
+    if (!part->turns) {
+        return loaderFail(loader, "%s: only a part that turns may have a pivot", place);
+    }
+    char pivotPlace[PLACE_CAPACITY];
+    snprintf(pivotPlace, sizeof pivotPlace, "%s pivot", place);
+    if (!loaderOpenTable(loader, place, "pivot")) {
+        return false;
+    }
+    bool valid = loaderNumber(loader, pivotPlace, "x", &part->pivotX) &&
+                 loaderNumber(loader, pivotPlace, "y", &part->pivotY);
+    scriptClose(loader->script);
+    Fixed limit = PIVOT_LIMIT_CELLS * FIXED_ONE;
+    if (valid && (part->pivotX < -limit || part->pivotX > limit || part->pivotY < -limit ||
+                  part->pivotY > limit)) {
+        valid = loaderFail(loader, "%s: the pivot must lie within %d cells of the origin", place,
+                           PIVOT_LIMIT_CELLS);
+    }
+    return valid;
+}
+
 static bool readPart(Loader* loader, const char* recipeName, uint32_t position, RecipePart* part) {
     char place[PLACE_CAPACITY];
     snprintf(place, sizeof place, "recipe %s part %u", recipeName, position);
     if (!readPlainName(loader, place, part->name, sizeof part->name)) {
         return false;
     }
-    if (!loaderOptionalBoolean(loader, place, "turns", false, &part->turns)) {
+    if (!loaderOptionalBoolean(loader, place, "turns", false, &part->turns) ||
+        !readPivot(loader, place, part)) {
         return false;
     }
     return readAnimations(loader, place, part);
@@ -165,4 +196,12 @@ bool spriteSettingsLoad(const char* gameFolder, SpriteSettings* settings, char* 
     settings->levelCount = (uint32_t)levels;
     loaderEnd(&loader);
     return valid;
+}
+
+bool recipePartHasShadows(const Recipe* recipe, uint32_t partNumber) {
+    return partNumber == 0 || recipe->parts[partNumber].turns;
+}
+
+bool recipePartHasPivot(const RecipePart* part) {
+    return part->pivotX != 0 || part->pivotY != 0;
 }

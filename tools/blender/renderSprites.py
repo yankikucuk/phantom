@@ -5,11 +5,12 @@ The program phantomArt writes a job file and runs this script as
     blender --background --factory-startup --python renderSprites.py -- job.json
 
 The job names the model script, the folder for the frames, the game's view
-settings and the render recipe: the facings, the parts and their
-animations. The script builds the model, then renders every part, facing
-and animation frame in both camera views with one orthographic camera at
-the game's pitch and one fixed sun, as docs/decisions/spritesAndViews.md
-describes.
+settings, the camera views to render and the render recipe: the facings,
+the parts with their pivots and their animations. The script builds the
+model, then renders every part, facing and animation frame in each view
+with one orthographic camera at the game's pitch and one fixed sun, as
+docs/decisions/spritesAndViews.md describes. A view's folder is emptied
+before it is rendered, so no frame of a larger earlier recipe remains.
 
 Cycles renders on the processor with a fixed seed and a fixed number of
 samples, so the same job gives the same pixels. Every render writes one
@@ -19,8 +20,9 @@ of the frame, each an 8-bit PNG file:
 - Color: the shaded model with soft edges, premultiplied by its alpha.
 - Mask: 1 where the material takes the owner's colour, from the "house" pass.
 - Shadow: black with the shadow's strength as alpha, from a shadow catcher
-  on the ground. Only the first part has it, and the other parts cast
-  their shadows into it at their rest angle.
+  on the ground. The first part has it, and the parts that do not turn
+  cast their shadows into it. Every turning part has a shadow of its own,
+  which turns with it, as docs/decisions/tenthMilestoneArt.md describes.
 - Normal: the surface direction seen from the camera, x to the right, y up
   and z toward the camera, each mapped from -1..1 to 0..255.
 - Emissive: the light that glowing materials give off, premultiplied, with
@@ -30,12 +32,20 @@ The model's origin is the anchor of the sprite. It falls on the corner
 between the four middle pixels of every render, and both sides of every
 render are multiples of twice the job's alignment, so the anchor lies a
 whole number of alignment steps from every edge, as the packer needs.
+
+A turning part, such as a turret, turns about the vertical axis through
+its pivot, a point of the model on the ground given in cells. Its frames
+are rendered with the pivot on the anchor and the other parts hidden, so
+one frame serves every facing of the hull, and the layout lists where the
+pivot appears in every facing of the hull, which the engine adds to the
+sprite's anchor when it draws the part.
 """
 
 import importlib.util
 import json
 import math
 import os
+import shutil
 import sys
 import time
 
@@ -170,6 +180,14 @@ def aimView(camera, sun, pitch, turn):
     return rotation
 
 
+def pivotOf(part):
+    """Returns the pivot of a part in cells, which is the origin for a part that does not turn."""
+    if not part.get("turns", False):
+        return Vector((0.0, 0.0, 0.0))
+    x, y = part.get("pivot", (0.0, 0.0))
+    return Vector((x, y, 0.0))
+
+
 def partsOf(recipe):
     """Lists the mesh objects of every part. Objects without a part belong to the first one."""
     names = [part["name"] for part in recipe["parts"]]
@@ -207,13 +225,20 @@ def everyPose(model, recipe):
 
 
 def measureModel(model, recipe, parts):
-    """Returns the model's largest distance from the vertical axis and its greatest height."""
+    """Returns the largest distance of a part from its vertical axis and the greatest height.
+
+    A part that does not turn turns with the model about the origin, and a
+    turning part is rendered about its own pivot, so each is measured from
+    the axis it turns about.
+    """
     reach = 0.0
     top = 0.0
     for pose in everyPose(model, recipe):
-        for point in modelPoints(parts):
-            reach = max(reach, math.hypot(point.x, point.y))
-            top = max(top, point.z)
+        for part in recipe["parts"]:
+            centre = pivotOf(part)
+            for point in modelPoints({part["name"]: parts[part["name"]]}):
+                reach = max(reach, math.hypot(point.x - centre.x, point.y - centre.y))
+                top = max(top, point.z)
     return reach, top
 
 
@@ -250,20 +275,30 @@ def selectionBounds(root, parts, rotation, pixelsPerUnit):
             math.ceil(max(down)))
 
 
-def showPart(parts, shown, othersCastShadows):
+def showPart(recipe, parts, shown, othersCastShadows):
     """Shows one part to the camera. Earlier parts hide what lies behind them; later ones vanish.
 
     A later part is drawn over the shown one in the game, so it is hidden
     from the camera, and it casts shadows only when they are asked for. An
     earlier part is drawn below the shown one, so it becomes a holdout that
     cuts away whatever of the shown part it covers.
+
+    A turning part faces its own way, so it can neither be a holdout nor
+    cast its shadow into another part's frame: it is hidden whenever
+    another part is shown, and every other part is hidden while it is
+    shown. It sits on top of the parts below it, so nothing of them covers
+    it in the game either.
     """
+    turning = {part["name"] for part in recipe["parts"] if part.get("turns", False)}
     names = list(parts)
     for index, name in enumerate(names):
-        earlier = index < names.index(shown)
+        isShown = name == shown
+        alone = shown in turning or name in turning
+        earlier = index < names.index(shown) and not alone
+        castsShadow = isShown or earlier or (othersCastShadows and not alone)
         for item in parts[name]:
-            item.visible_camera = name == shown or earlier
-            item.visible_shadow = name == shown or earlier or othersCastShadows
+            item.visible_camera = isShown or earlier
+            item.visible_shadow = castsShadow
             item.is_holdout = earlier
 
 
@@ -351,34 +386,79 @@ def render(scene, scratchPath):
     return readPasses(scratchPath)
 
 
-def renderFrame(scene, scratchPath, rotation, parts, partName, isFirst):
+def castsIntoFirst(recipe):
+    """Tells whether a later part that does not turn casts its shadow into the first part's."""
+    return any(not part.get("turns", False) for part in recipe["parts"][1:])
+
+
+def renderFrame(scene, scratchPath, rotation, recipe, parts, partNumber):
     """Renders the layers of one frame of a part. It returns them and the number of renders.
 
-    The first part also gets the shadow of the whole model. When the model
-    has further parts, their shadows must not fall onto the first part, so
-    the shadow comes from a second render in which they cast it.
+    The first part gets the shadow of itself and of the later parts that
+    do not turn, and a turning part gets its own. When a later part that
+    does not turn casts a shadow into the first part's, that shadow must not
+    fall onto the first part itself, so it comes from a second render.
     """
-    alone = isFirst and len(parts) == 1
-    showPart(parts, partName, alone)
+    part = recipe["parts"][partNumber]
+    turns = part.get("turns", False)
+    showPart(recipe, parts, part["name"], False)
     passes = render(scene, scratchPath)
     layers = makeLayers(passes, rotation)
-    if not isFirst:
+    if partNumber > 0 and not turns:
         return layers, 1
-    if alone:
+    if turns or not castsIntoFirst(recipe):
         layers["Shadow"] = shadowLayer(passes)
         return layers, 1
-    showPart(parts, partName, True)
+    showPart(recipe, parts, part["name"], True)
     layers["Shadow"] = shadowLayer(render(scene, scratchPath))
     return layers, 2
 
 
-def writeLayout(folder, width, height, bounds):
-    """Writes the render size, the anchor and the selection bounds of every facing."""
+def turnedOnGround(point, turn):
+    """Turns a point about the vertical axis through the origin by the angle in radians."""
+    return Vector((point.x * math.cos(turn) - point.y * math.sin(turn),
+                   point.x * math.sin(turn) + point.y * math.cos(turn), 0.0))
+
+
+def pivotOffsets(recipe, rotation, pixelsPerUnit):
+    """Projects the pivot of every turning part in every facing, in whole pixels from the anchor.
+
+    The pivot lies on the ground, so its height does not enter, and it is
+    projected through the same camera as the frames, which foreshortens the
+    ground by the pitch in both views.
+    """
+    right = rotation @ Vector((1.0, 0.0, 0.0))
+    up = rotation @ Vector((0.0, 1.0, 0.0))
+    facings = recipe["facings"]
+    offsets = []
+    for partNumber, part in enumerate(recipe["parts"]):
+        pivot = pivotOf(part)
+        if pivot.length == 0.0:
+            continue
+        for facing in range(facings):
+            point = turnedOnGround(pivot, 2.0 * math.pi * facing / facings)
+            across = round(point.dot(right) * pixelsPerUnit)
+            down = round(-point.dot(up) * pixelsPerUnit)
+            offsets.append((partNumber, facing, across, down))
+    return offsets
+
+
+def writeLayout(folder, width, height, bounds, offsets):
+    """Writes the render size, the anchor, the selection bounds and the pivots of every facing."""
     with open(os.path.join(folder, "layout.txt"), "w", encoding="utf-8") as layout:
         layout.write("size %d %d\n" % (width, height))
         layout.write("anchor %d %d\n" % (width // 2, height // 2))
         for facing, box in enumerate(bounds):
             layout.write("bounds %d %d %d %d %d\n" % (facing, *box))
+        for offset in offsets:
+            layout.write("pivot %d %d %d %d\n" % offset)
+
+
+def placeModel(root, part, facing, facings):
+    """Turns the model to the facing about the part's pivot, which comes to lie on the origin."""
+    turn = 2.0 * math.pi * facing / facings
+    root.rotation_euler.z = turn
+    root.location = -turnedOnGround(pivotOf(part), turn)
 
 
 def renderView(job, model, parts, root, camera, sun, view, size):
@@ -389,13 +469,17 @@ def renderView(job, model, parts, root, camera, sun, view, size):
     camera.data.ortho_scale = size[0] / pixelsPerUnit
     scene.render.resolution_x, scene.render.resolution_y = size
     folder = os.path.join(job["output"], view)
+    # The frames of an earlier, larger recipe must not outlive it.
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
     scratch = os.path.join(job["output"], "render.exr")
     facings = job["facings"]
     bounds = []
+    root.location = (0.0, 0.0, 0.0)
     for facing in range(facings):
         root.rotation_euler.z = 2.0 * math.pi * facing / facings
         bounds.append(selectionBounds(root, parts, rotation, pixelsPerUnit))
-    writeLayout(folder, size[0], size[1], bounds)
+    writeLayout(folder, size[0], size[1], bounds, pivotOffsets(job, rotation, pixelsPerUnit))
     renders = 0
     for partNumber, part in enumerate(job["parts"]):
         for animation in part["animations"]:
@@ -405,9 +489,8 @@ def renderView(job, model, parts, root, camera, sun, view, size):
                 if hasattr(model, "poseModel"):
                     model.poseModel(animation["name"], frame / animation["frames"])
                 for facing in range(facings):
-                    root.rotation_euler.z = 2.0 * math.pi * facing / facings
-                    layers, count = renderFrame(scene, scratch, rotation, parts, part["name"],
-                                                partNumber == 0)
+                    placeModel(root, part, facing, facings)
+                    layers, count = renderFrame(scene, scratch, rotation, job, parts, partNumber)
                     stem = os.path.join(target, "facing%dFrame%d" % (facing, frame))
                     for name, pixels in layers.items():
                         writePng(stem + name + ".png", pixels)
@@ -433,12 +516,16 @@ def main():
     reach, top = measureModel(model, job, parts)
     pixelsPerUnit = job["pixelsPerCell"] * job["scale"]
     renders = 0
-    for view in VIEW_TURNS:
-        os.makedirs(os.path.join(job["output"], view), exist_ok=True)
-        size = renderSize(reach, top, job["pitch"], pixelsPerUnit, job["alignment"])
+    size = renderSize(reach, top, job["pitch"], pixelsPerUnit, job["alignment"])
+    for view in job["views"]:
         renders += renderView(job, model, parts, root, camera, sun, view, size)
+    # The saved model shows every part at rest, as its script built it.
     root.rotation_euler.z = 0.0
-    showPart(parts, job["parts"][0]["name"], True)
+    root.location = (0.0, 0.0, 0.0)
+    for objects in parts.values():
+        for item in objects:
+            item.visible_camera = item.visible_shadow = True
+            item.is_holdout = False
     bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     seconds = time.perf_counter() - started
     print("renderSprites: %d renders in %.1f seconds" % (renders, seconds))

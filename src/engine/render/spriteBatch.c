@@ -33,16 +33,20 @@ void spriteBatchClear(SpriteBatch* batch) {
     batch->quadCount = 0;
     batch->drawCount = 0;
     batch->lit = false;
+    batch->shadows = false;
 }
 
 /* Makes the quads added from now on use the textures or the video of the draw. */
 static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
     wanted.lit = batch->lit;
+    if (batch->shadows && wanted.kind == GRAPHICS_RUN_PICTURE) {
+        wanted.kind = GRAPHICS_RUN_SHADOW;
+    }
     GraphicsDraw* last = batch->drawCount > 0 ? &batch->draws[batch->drawCount - 1] : NULL;
     if (last != NULL && last->colors == wanted.colors && last->masks == wanted.masks &&
         last->normals == wanted.normals && last->emissions == wanted.emissions &&
         last->lit == wanted.lit && last->video == wanted.video &&
-        last->coverage == wanted.coverage) {
+        last->coverage == wanted.coverage && last->kind == wanted.kind) {
         return;
     }
     wanted.firstQuad = batch->quadCount;
@@ -79,6 +83,25 @@ void spriteBatchSetLit(SpriteBatch* batch, bool lit) {
     if (batch->drawCount > 0) {
         useDraw(batch, batch->draws[batch->drawCount - 1]);
     }
+}
+
+void spriteBatchBeginShadows(SpriteBatch* batch) {
+    batch->shadows = true;
+    if (batch->drawCount > 0) {
+        useDraw(batch, batch->draws[batch->drawCount - 1]);
+    }
+}
+
+void spriteBatchEndShadows(SpriteBatch* batch, float viewWidth, float viewHeight) {
+    batch->shadows = false;
+    GraphicsDraw previous =
+        batch->drawCount > 0 ? batch->draws[batch->drawCount - 1] : (GraphicsDraw){0};
+    useDraw(batch, (GraphicsDraw){.kind = GRAPHICS_RUN_SHADOW_OVERLAY});
+    spriteBatchAddRectangle(batch, 0.0F, 0.0F, viewWidth, viewHeight, (AtlasRegion){0, 0, 1, 1},
+                            (Color){255, 255, 255, 255}, (Color){255, 255, 255, 255});
+    /* The quads after the shadows go on with the textures they had before. */
+    previous.kind = GRAPHICS_RUN_PICTURE;
+    useDraw(batch, previous);
 }
 
 void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video) {

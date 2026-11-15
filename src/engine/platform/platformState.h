@@ -48,6 +48,17 @@ struct Platform {
     SDL_GPUGraphicsPipeline* videoPipeline;
     /* Draws the glyphs of a single-channel atlas, whose coverage is their alpha. */
     SDL_GPUGraphicsPipeline* textPipeline;
+    /*
+     * The shadows of a frame are drawn into the shadow mask first, keeping
+     * the strongest shadow on each pixel, and the mask is then laid over
+     * the picture once. The mask has the size of the last target.
+     */
+    SDL_GPUGraphicsPipeline* shadowPipeline;
+    SDL_GPUTexture* shadowMask;
+    uint32_t shadowMaskWidth;
+    uint32_t shadowMaskHeight;
+    /* Whether the mask holds the shadows of the frame being drawn. */
+    bool shadowMaskReady;
     SDL_GPUSampler* spriteSampler;
     SDL_GPUSampler* materialSampler;
     SDL_GPUSampler* weightSampler;

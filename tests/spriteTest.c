@@ -9,6 +9,11 @@
  * entities shows. A tank's shell in flight must be drawn from the shell
  * sprite at its height, not as the dot of projectiles without one.
  *
+ * The tank's turret turns about a pivot ahead of the hull's middle, so the
+ * turret's owner-coloured pixels must show the owner's colour where the
+ * pivot of the hull's facing puts them. shadowMaskTest checks that
+ * overlapping shadows darken the ground once.
+ *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
  */
@@ -47,13 +52,15 @@ typedef struct Pixel {
 /* The packed sprites of one view at the smallest scale, which a frame dump draws. */
 typedef struct Sheet {
     SpriteIndex index;
-    GraphicsImage colors;
-    GraphicsImage masks;
+    GraphicsImage colors[SPRITE_INDEX_MAX_PAGES];
+    GraphicsImage masks[SPRITE_INDEX_MAX_PAGES];
     uint32_t ratio;
 } Sheet;
 
-static const uint8_t* sheetPixel(const GraphicsImage* page, const Sheet* sheet,
+/* Returns a pixel of an image, measured at the largest scale, from the image's page of a layer. */
+static const uint8_t* sheetPixel(const GraphicsImage pages[], const Sheet* sheet,
                                  const SpriteImage* image, uint32_t x, uint32_t y) {
+    const GraphicsImage* page = &pages[image->page];
     uint32_t pageX = (image->x + x) / sheet->ratio;
     uint32_t pageY = (image->y + y) / sheet->ratio;
     return page->pixels + ((size_t)pageY * (size_t)page->width + pageX) * 4;
@@ -64,19 +71,26 @@ static void loadSheet(const char* view, Sheet* sheet) {
     char error[256];
     snprintf(folder, sizeof folder, "%s/sprites/%s", PHANTOM_GAME_FOLDER, view);
     CHECK(spriteIndexLoad(folder, &sheet->index, error, sizeof error));
-    CHECK(sheet->index.pageCount == 1);
-    char path[600];
-    snprintf(path, sizeof path, "%s/colorPage1Scale1.png", folder);
-    CHECK(graphicsLoadImage(path, &sheet->colors));
-    snprintf(path, sizeof path, "%s/maskPage1Scale1.png", folder);
-    CHECK(graphicsLoadImage(path, &sheet->masks));
-    sheet->ratio = sheet->index.scales[0] / sheet->index.scales[sheet->index.scaleCount - 1];
+    uint32_t smallest = sheet->index.scales[sheet->index.scaleCount - 1];
+    for (uint32_t page = 0; page < sheet->index.pageCount; page++) {
+        char name[64];
+        char path[600];
+        spritePageFileName("color", page, smallest, name, sizeof name);
+        snprintf(path, sizeof path, "%s/%s", folder, name);
+        CHECK(graphicsLoadImage(path, &sheet->colors[page]));
+        spritePageFileName("mask", page, smallest, name, sizeof name);
+        snprintf(path, sizeof path, "%s/%s", folder, name);
+        CHECK(graphicsLoadImage(path, &sheet->masks[page]));
+    }
+    sheet->ratio = sheet->index.scales[0] / smallest;
 }
 
 static void releaseSheet(Sheet* sheet) {
+    for (uint32_t page = 0; page < sheet->index.pageCount; page++) {
+        graphicsFreeImage(&sheet->colors[page]);
+        graphicsFreeImage(&sheet->masks[page]);
+    }
     spriteIndexRelease(&sheet->index);
-    graphicsFreeImage(&sheet->colors);
-    graphicsFreeImage(&sheet->masks);
 }
 
 static Pixel framePixel(const GraphicsImage* frame, float x, float y) {
@@ -140,8 +154,8 @@ static void checkOwnerColour(const GraphicsImage* frame, const Sheet* sheet, con
     uint32_t checked = 0;
     for (uint32_t y = 0; y < image->height && checked < 8; y += sheet->ratio) {
         for (uint32_t x = 0; x < image->width && checked < 8; x += sheet->ratio) {
-            const uint8_t* color = sheetPixel(&sheet->colors, sheet, image, x, y);
-            const uint8_t* mask = sheetPixel(&sheet->masks, sheet, image, x, y);
+            const uint8_t* color = sheetPixel(sheet->colors, sheet, image, x, y);
+            const uint8_t* mask = sheetPixel(sheet->masks, sheet, image, x, y);
             if (color[3] < 255 || mask[0] < 250 || color[0] < 120) {
                 continue;
             }
@@ -168,7 +182,7 @@ static void checkShadow(const GraphicsImage* frame, const GraphicsImage* ground,
     uint32_t checked = 0;
     for (uint32_t y = 0; y < shadow->height; y += sheet->ratio) {
         for (uint32_t x = 0; x < shadow->width; x += sheet->ratio) {
-            if (sheetPixel(&sheet->colors, sheet, shadow, x, y)[3] < 110) {
+            if (sheetPixel(sheet->colors, sheet, shadow, x, y)[3] < 110) {
                 continue;
             }
             int32_t bodyX = (int32_t)x - shadow->anchorX + body->anchorX;
@@ -176,7 +190,7 @@ static void checkShadow(const GraphicsImage* frame, const GraphicsImage* ground,
             bool insideBody = bodyX >= 0 && bodyY >= 0 && (uint32_t)bodyX < body->width &&
                               (uint32_t)bodyY < body->height;
             if (insideBody &&
-                sheetPixel(&sheet->colors, sheet, body, (uint32_t)bodyX, (uint32_t)bodyY)[3] > 0) {
+                sheetPixel(sheet->colors, sheet, body, (uint32_t)bodyX, (uint32_t)bodyY)[3] > 0) {
                 continue;
             }
             float left = anchor.x + ((float)x - (float)shadow->anchorX) / (float)sheet->ratio;
@@ -220,7 +234,7 @@ static void checkShell(const Match* match, const Sheet* sheet, const Camera* cam
     uint32_t changed = 0;
     for (uint32_t row = 0; row < image->height; row += sheet->ratio) {
         for (uint32_t column = 0; column < image->width; column += sheet->ratio) {
-            if (sheetPixel(&sheet->colors, sheet, image, column, row)[3] < 200) {
+            if (sheetPixel(sheet->colors, sheet, image, column, row)[3] < 200) {
                 continue;
             }
             float left = anchor.x + ((float)column - (float)image->anchorX) / (float)sheet->ratio;
@@ -240,6 +254,47 @@ static void checkShell(const Match* match, const Sheet* sheet, const Camera* cam
         }
     }
     graphicsFreeImage(&frame);
+}
+
+/* Returns the anchor of a tank's turret: the tank's anchor moved to the pivot of its facing. */
+static ScreenPoint turretAnchorOf(const Sheet* sheet, const Camera* camera,
+                                  const EntityView* tank) {
+    int32_t number = spriteIndexFind(&sheet->index, "tank");
+    CHECK(number >= 0);
+    const Sprite* sprite = &sheet->index.sprites[number];
+    const SpritePart* turret = &sheet->index.parts[sprite->firstPart + 1];
+    SpritePivot pivot = spritePartPivot(&sheet->index, sprite, turret, tank->facing);
+    ScreenPoint anchor = anchorOf(camera, tank);
+    return (ScreenPoint){roundf(anchor.x + (float)pivot.x / (float)sheet->ratio),
+                         roundf(anchor.y + (float)pivot.y / (float)sheet->ratio)};
+}
+
+/*
+ * Nearly every bright owner-coloured pixel of the turret must show the
+ * player's colour at its place around the turret's anchor. Drawn at the
+ * hull's anchor instead, a part of them falls on the hull's steel.
+ */
+static void checkTurret(const GraphicsImage* frame, const Sheet* sheet, const Camera* camera,
+                        const EntityView* tank, bool blue) {
+    const SpriteImage* image = imageOf(&sheet->index, "tank", 1, tank->turretFacing, false);
+    ScreenPoint anchor = turretAnchorOf(sheet, camera, tank);
+    uint32_t total = 0;
+    uint32_t owned = 0;
+    for (uint32_t y = 0; y < image->height; y += sheet->ratio) {
+        for (uint32_t x = 0; x < image->width; x += sheet->ratio) {
+            const uint8_t* color = sheetPixel(sheet->colors, sheet, image, x, y);
+            const uint8_t* mask = sheetPixel(sheet->masks, sheet, image, x, y);
+            if (color[3] < 255 || mask[0] < 250 || color[0] < 120) {
+                continue;
+            }
+            float left = anchor.x + ((float)x - (float)image->anchorX) / (float)sheet->ratio;
+            float top = anchor.y + ((float)y - (float)image->anchorY) / (float)sheet->ratio;
+            Pixel pixel = framePixel(frame, left, top);
+            total++;
+            owned += blue ? pixel.blue > pixel.red + 60 : pixel.red > pixel.blue + 60;
+        }
+    }
+    CHECK(total >= 8 && owned * 20 >= total * 19);
 }
 
 static Angle turnBetween(Angle first, Angle second) {
@@ -280,6 +335,7 @@ static bool checkView(const Match* match, const WorldSnapshot* snapshot, ViewPro
         const EntityView* tank = &entities[tankSlots[number]];
         CHECK(turnBetween(tank->facing, tank->turretFacing) > ANGLE_QUARTER_TURN / 2);
         checkOwnerColour(&frame, &sheet, &camera, tank, tank->owner == 0);
+        checkTurret(&frame, &sheet, &camera, tank, tank->owner == 0);
     }
     checkShadow(&frame, &ground, &sheet, &camera, &entities[0]);
     checkShell(match, &sheet, &camera, view, &ground);

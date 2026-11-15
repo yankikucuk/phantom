@@ -15,7 +15,8 @@
  * parts and animations, and for every frame the rectangle in an atlas page
  * and the anchor, which is the point where the model's origin lies. It
  * also gives the selection bounds of every facing, projected from the
- * model's bounding box.
+ * model's bounding box, and for a turning part whose pivot is not the
+ * model's origin, where that pivot appears in every facing of the sprite.
  *
  * All pixel numbers are measured at the largest scale. The atlas of every
  * smaller scale has the same layout divided by the ratio of the scales,
@@ -23,8 +24,15 @@
  * the texture coordinates of a frame are the same at every scale.
  */
 
+/*
+ * Format 2 added the pivots of turning parts and the shadows of turning
+ * parts, as docs/decisions/tenthMilestoneArt.md describes. An index of
+ * format 1 still loads: its parts turn about the origin, and only its
+ * first part has shadows.
+ */
 enum {
-    SPRITE_INDEX_FORMAT = 1,
+    SPRITE_INDEX_FORMAT = 2,
+    SPRITE_INDEX_OLDEST_FORMAT = 1,
     SPRITE_INDEX_MAX_SCALES = 4,
     SPRITE_INDEX_MAX_PAGES = 8,
 };
@@ -49,9 +57,20 @@ typedef struct SpriteBounds {
 } SpriteBounds;
 
 /*
+ * Where a turning part's frames are anchored in one facing of the sprite,
+ * measured in pixels at the largest scale from the sprite's anchor, with y
+ * growing downward. It is the turning part's pivot as the camera of the
+ * view sees it.
+ */
+typedef struct SpritePivot {
+    int32_t x;
+    int32_t y;
+} SpritePivot;
+
+/*
  * An animation's images run facing after facing, with all frames of a
- * facing together. The first part of a sprite also has a shadow for every
- * image, laid out the same way.
+ * facing together. The first part of a sprite, and every turning part,
+ * also has a shadow for every image, laid out the same way.
  */
 typedef struct SpriteAnimation {
     char name[DEFINITIONS_NAME_CAPACITY];
@@ -62,12 +81,19 @@ typedef struct SpriteAnimation {
     uint32_t firstShadow;
 } SpriteAnimation;
 
-/* A part is drawn over the parts before it, and a turning part follows the turret's angle. */
+/*
+ * A part is drawn over the parts before it, and a turning part follows the
+ * turret's angle. A turning part with pivots is anchored at the pivot of
+ * the sprite's facing, one per facing from firstPivot; any other part is
+ * anchored at the sprite's anchor.
+ */
 typedef struct SpritePart {
     char name[DEFINITIONS_NAME_CAPACITY];
     bool turns;
     uint32_t firstAnimation;
     uint32_t animationCount;
+    bool hasPivots;
+    uint32_t firstPivot;
 } SpritePart;
 
 typedef struct Sprite {
@@ -103,6 +129,8 @@ typedef struct SpriteIndex {
     SpriteImage* images;
     uint32_t boundsCount;
     SpriteBounds* bounds;
+    uint32_t pivotCount;
+    SpritePivot* pivots;
 } SpriteIndex;
 
 /*
@@ -131,6 +159,15 @@ int32_t spriteIndexFind(const SpriteIndex* index, const char* name);
  * two facings belongs to the later one.
  */
 uint32_t spriteFacingIndex(Angle facing, uint32_t facingCount);
+
+/*
+ * Returns where the frames of a part are anchored when the sprite's first
+ * part faces the angle, in pixels at the largest scale from the sprite's
+ * anchor: the pivot of the facing closest to the angle for a turning part
+ * that has pivots, and the anchor itself for every other part.
+ */
+SpritePivot spritePartPivot(const SpriteIndex* index, const Sprite* sprite, const SpritePart* part,
+                            Angle facing);
 
 /* Returns the file name of an atlas page, such as colorPage1Scale4.png, for a layer such as
  * "color". */

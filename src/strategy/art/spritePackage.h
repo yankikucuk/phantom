@@ -22,6 +22,9 @@
  * the mask and the normals are weighted by the colour's alpha, so that the
  * empty pixels around a frame do not fade its owner colour or its normals.
  *
+ * A turning part has shadows of its own, and its layout lines give its
+ * pivot in every facing, which the index keeps.
+ *
  * The pages are written as uncompressed PNG files named like
  * colorPage1Scale4.png into <output>/<view>, together with index.lua.
  */
@@ -31,6 +34,20 @@ enum {
     PACKAGE_PAGE_WIDTH = 2048,
     PACKAGE_PAGE_HEIGHT_LIMIT = 4096,
 };
+
+/*
+ * The camera views that are rendered and packed. A game draws only its own
+ * view, so the art tool works on that one unless it is asked for both. The
+ * value zero stands for both views.
+ */
+typedef enum PackageViews {
+    PACKAGE_BOTH_VIEWS = 0,
+    PACKAGE_FRONT_VIEW,
+    PACKAGE_ISOMETRIC_VIEW,
+} PackageViews;
+
+/* Tells whether the views include the one of the projection. */
+bool packageIncludesView(PackageViews views, ViewProjection projection);
 
 typedef struct PackageSettings {
     /* The folder that holds the rendered frames of every sprite. */
@@ -43,6 +60,8 @@ typedef struct PackageSettings {
     /* The page width and height limit at the largest scale, normally the values above. */
     uint32_t pageWidth;
     uint32_t pageHeightLimit;
+    /* The views to pack; the other view's pages and index are left as they are. */
+    PackageViews views;
 } PackageSettings;
 
 /*

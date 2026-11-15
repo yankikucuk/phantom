@@ -1098,30 +1098,57 @@ static void addScaledImage(Renderer* renderer, const SpriteSheet* sheet, const S
     addPartialImage(renderer, sheet, image, anchor, scale, tint, owner, 1.0F);
 }
 
+/*
+ * Returns where a part of a sprite is anchored on the screen: at the
+ * sprite's anchor, or for a turning part with a pivot at the pivot of the
+ * facing that the first part shows, on a whole pixel of the drawable.
+ */
+static ScreenPoint partAnchor(const Renderer* renderer, const SpriteIndex* index,
+                              const Sprite* sprite, const SpritePart* part, Angle facing,
+                              ScreenPoint anchor, float scale) {
+    SpritePivot pivot = spritePartPivot(index, sprite, part, facing);
+    if (pivot.x == 0 && pivot.y == 0) {
+        return anchor;
+    }
+    ScreenPoint moved = {anchor.x + (float)pivot.x * scale, anchor.y + (float)pivot.y * scale};
+    return onWholePixel(renderer, moved);
+}
+
 /* Tells whether a drawn entity moves; a prop never does. */
 static bool isMoving(const DrawnEntity* entity) {
     return entity->view != NULL && entity->view->moving;
 }
 
-/* The shadow belongs to the first part, which is rendered with the whole model casting it. */
+/*
+ * Draws the shadows of a sprite: the first part's, which the parts that do
+ * not turn cast with it, and each turning part's own, which turns with
+ * the turret and lies under its pivot.
+ */
 static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
                              const DrawnEntity* entity) {
     const SpriteSheet* sheet = spriteSheetOf(renderer, entity->sprite);
     const SpriteIndex* index = &sheet->index;
     const Sprite* sprite = spriteOf(renderer, entity->sprite);
-    const SpritePart* base = &index->parts[sprite->firstPart];
-    const SpriteAnimation* animation = pickAnimation(index, base, isMoving(entity));
-    if (animation->hasShadows) {
+    ScreenPoint anchor = spriteAnchor(renderer, entity);
+    float scale = renderer->spriteScale * entity->scale;
+    for (uint32_t number = 0; number < sprite->partCount; number++) {
+        const SpritePart* part = &index->parts[sprite->firstPart + number];
+        const SpriteAnimation* animation = pickAnimation(index, part, isMoving(entity));
+        if (!animation->hasShadows) {
+            continue;
+        }
+        Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
-        addPartialImage(renderer, sheet,
-                        frameImage(index, sprite, animation, entity->facingAngle, frame, true),
-                        spriteAnchor(renderer, entity), renderer->spriteScale * entity->scale,
-                        WHITE, WHITE, entity->shown);
+        ScreenPoint place =
+            partAnchor(renderer, index, sprite, part, entity->facingAngle, anchor, scale);
+        addPartialImage(renderer, sheet, frameImage(index, sprite, animation, angle, frame, true),
+                        place, scale, WHITE, WHITE, entity->shown);
     }
 }
 
 /*
- * Draws the parts in their order, each turning part by the turret's angle.
+ * Draws the parts in their order, each turning part by the turret's angle
+ * at its pivot.
  * A building that has stopped for the lack of power is drawn darker.
  */
 static void drawSprite(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
@@ -1132,13 +1159,16 @@ static void drawSprite(Renderer* renderer, const RenderScene* scene, const Drawn
     Color owner = entity->view != NULL ? playerColor(scene->map, entity->view->owner) : WHITE;
     Color tint = entity->view != NULL && entity->view->unpowered ? UNPOWERED_TINT : WHITE;
     ScreenPoint anchor = spriteAnchor(renderer, entity);
+    float scale = renderer->spriteScale * entity->scale;
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         const SpriteAnimation* animation = pickAnimation(index, part, isMoving(entity));
         Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
+        ScreenPoint place =
+            partAnchor(renderer, index, sprite, part, entity->facingAngle, anchor, scale);
         addPartialImage(renderer, sheet, frameImage(index, sprite, animation, angle, frame, false),
-                        anchor, renderer->spriteScale * entity->scale, tint, owner, entity->shown);
+                        place, scale, tint, owner, entity->shown);
     }
 }
 
@@ -1270,11 +1300,14 @@ static void drawProjectileSprite(Renderer* renderer, int32_t spriteNumber, Scree
         addScaledImage(renderer, sheet, frameImage(index, sprite, shadowed, heading, 0, true),
                        onWholePixel(renderer, ground), renderer->spriteScale, WHITE, WHITE);
     }
+    ScreenPoint anchor = onWholePixel(renderer, place);
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         const SpriteAnimation* animation = pickAnimation(index, part, false);
+        ScreenPoint partPlace =
+            partAnchor(renderer, index, sprite, part, heading, anchor, renderer->spriteScale);
         addScaledImage(renderer, sheet, frameImage(index, sprite, animation, heading, 0, false),
-                       onWholePixel(renderer, place), renderer->spriteScale, WHITE, owner);
+                       partPlace, renderer->spriteScale, WHITE, owner);
     }
     usePlaceholderAtlas(renderer);
 }
@@ -2136,12 +2169,22 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     usePlaceholderAtlas(renderer);
     drawClasses(renderer, camera, scene);
     drawFields(renderer, camera, scene);
-    /* Every shadow lies on the ground, so all of them go below every entity. */
+    int windowWidth = 0;
+    int windowHeight = 0;
+    platformWindowSize(renderer->platform, &windowWidth, &windowHeight);
+    /*
+     * Every shadow lies on the ground, so all of them go below every
+     * entity. They gather in the shadow mask, so where a turret's shadow
+     * and its hull's, or two neighbours', overlap, the ground is darkened
+     * only once.
+     */
+    spriteBatchBeginShadows(&renderer->batch);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         if (renderer->drawn[index].sprite >= 0) {
             drawSpriteShadow(renderer, scene, &renderer->drawn[index]);
         }
     }
+    spriteBatchEndShadows(&renderer->batch, (float)windowWidth, (float)windowHeight);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawBody(renderer, camera, scene, &renderer->drawn[index]);
     }
@@ -2165,9 +2208,6 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     drawOverlay(renderer, camera, scene->overlay);
     drawPanel(renderer, camera, scene);
 
-    int windowWidth = 0;
-    int windowHeight = 0;
-    platformWindowSize(renderer->platform, &windowWidth, &windowHeight);
     GraphicsFrame frame = {
         .clearColor = {BACKGROUND[0], BACKGROUND[1], BACKGROUND[2]},
         .viewWidth = (float)windowWidth,

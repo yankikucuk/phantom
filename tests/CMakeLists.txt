@@ -96,6 +96,7 @@ phantomTest(textDrawTest phantomRender phantomData)
 phantomTest(terrainDrawTest phantomRender phantomData)
 phantomTest(renderTest phantomScene phantomMatch)
 phantomTest(spriteTest phantomScene phantomMatch)
+phantomTest(shadowMaskTest phantomRender)
 phantomTest(sidebarTest phantomInterface phantomMatch)
 phantomTest(interfaceTest phantomInterface)
 phantomTest(interfaceStateTest phantomInterface)
@@ -128,7 +129,7 @@ endif()
 # The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in tests/game/data/sprites.
-set_tests_properties(renderTest editorRenderTest spriteTest sidebarTest videoRenderTest frontEndTest
+set_tests_properties(renderTest editorRenderTest spriteTest shadowMaskTest sidebarTest videoRenderTest frontEndTest
     textDrawTest terrainDrawTest
     PROPERTIES SKIP_RETURN_CODE 77)
 
@@ -142,6 +143,7 @@ if(UNIX)
     target_link_libraries(interfaceTest PRIVATE m)
     target_link_libraries(angleTest PRIVATE m)
     target_link_libraries(cameraTest PRIVATE m)
+    target_link_libraries(spriteIndexTest PRIVATE m)
 endif()
 
 # The simulation must not contain floating point. The second test runs the
@@ -271,14 +273,17 @@ add_test(NAME compressedSpritesPack
 set_tests_properties(compressedSpritesCopy PROPERTIES FIXTURES_SETUP compressedCopy)
 set_tests_properties(compressedSpritesPack PROPERTIES
     FIXTURES_REQUIRED compressedCopy FIXTURES_SETUP compressedSprites
-    PASS_REGULAR_EXPRESSION "sprites: 24 pages compressed")
+    PASS_REGULAR_EXPRESSION "sprites: 48 pages compressed")
 # The colour and mask pages are then taken out of the copy, so its sprites
 # can come only from their BC7 files.
 set(pngPages "")
 foreach(view IN ITEMS front isometric)
     foreach(layer IN ITEMS color mask)
-        foreach(scale IN ITEMS 1 2 4)
-            list(APPEND pngPages "${compressedGame}/sprites/${view}/${layer}Page1Scale${scale}.png")
+        foreach(page IN ITEMS 1 2)
+            foreach(scale IN ITEMS 1 2 4)
+                list(APPEND pngPages
+                    "${compressedGame}/sprites/${view}/${layer}Page${page}Scale${scale}.png")
+            endforeach()
         endforeach()
     endforeach()
 endforeach()

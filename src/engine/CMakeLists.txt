@@ -77,6 +77,7 @@ target_link_libraries(phantomKeyNames PRIVATE phantomWarnings)
 # the window, input and the GPU device, and it draws through the shaders.
 add_library(phantomPlatform STATIC
     platform/audioOutput.c
+    platform/childProcess.c
     platform/graphics.c
     platform/platform.c
     platform/fileDialog.c
