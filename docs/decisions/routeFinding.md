@@ -38,7 +38,9 @@ and only a limited amount of work is done on each tick, so a tick never
 takes too long. There is no hard limit on the size of a search. A long
 route is simply completed over several ticks, and in the meantime the
 unit already starts to move along the coarse route between clusters, so
-it never waits idle.
+it never waits idle. (The tenth milestone lets a waiting unit walk greedy
+legs toward its goal instead, because it has no coarse route until the
+planner reaches it; see tenthMilestoneSimulation.md.)
 
 Flying units do not use route finding. They fly straight to their
 target at their own altitude and avoid each other on the way.

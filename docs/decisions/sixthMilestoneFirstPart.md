@@ -189,8 +189,10 @@ ground and props are decorative objects without effect on the game.
 
 ## Postponed
 
-- Splines for roads.
-- Smooth shading of hills through normals in the mesh.
+- Splines for roads. (Done in the tenth milestone: roads follow
+  centripetal Catmull-Rom curves; `tenthMilestoneDrawing.md`.)
+- Smooth shading of hills through normals in the mesh. (Done in the tenth
+  milestone.)
 
 - Effects of slopes on movement and sight. (Sight followed; see
   `docs/decisions/fogOfWar.md`. Movement followed in the ninth milestone,

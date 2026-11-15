@@ -273,22 +273,27 @@ spare, the portable build is kept, and the assembly of dav1d waits for a
 measurement with real videos. These parts were left for later:
 
 - More than two speakers, which wait for the three-dimensional camera.
+  (Done in the tenth milestone for quad, 5.1 and 7.1, panned by the place
+  on the screen; `tenthMilestoneAudio.md`.)
 - A menu for the volumes and a way to choose the music. (The volumes are
   on the settings screen since the ninth milestone, A1; choosing the music
   is still open.)
 - Fading and crossfading between pieces of music, and music that changes
-  with the battle. (Crossfades came in the ninth milestone, F3; music that
-  follows the battle is still open.)
+  with the battle. (Crossfades came in the ninth milestone, F3, and music
+  that follows the battle in the tenth.)
 - Voices that are decoded only when needed; every sound of the test game is
   small enough to decode while loading.
 - Resampling better than linear interpolation for masters that are not at
-  48 kHz.
+  48 kHz. (Done in the tenth milestone for sounds; music must still be at
+  48 kHz.)
 - The SIMD code of libopus, if encoding or the sound of videos ever needs
-  it.
+  it. (Done in the tenth milestone.)
 - The assembly of dav1d and 10-bit pictures, once real videos need them.
+  (Done in the tenth milestone; `tenthMilestoneVideo.md`.)
 - Transparent videos, which cinematicVideo.md leaves to VP9 with alpha if
-  they are ever needed.
+  they are ever needed. (Done in the tenth milestone, in AV1.)
 - A volume of its own for the sound of videos, which now follows the
-  master volume alone.
+  master volume alone. (Done in the tenth milestone.)
 - Seeking and pausing videos, an intro before the menus, and missions that
-  wait for a cut-scene to end before they go on.
+  wait for a cut-scene to end before they go on. (Done in the tenth
+  milestone.)

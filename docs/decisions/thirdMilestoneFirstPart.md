@@ -260,8 +260,8 @@ parts were left for later:
   milestone.)
 - Decals, props, normal maps for the materials and lighting are not drawn.
   (Decals and props came in the sixth milestone; lit sprites and the
-  shadows of hills in the ninth, D1 and D2. Normal maps for the materials
-  are still open.)
+  shadows of hills in the ninth, D1 and D2; normal maps for the materials
+  in the tenth, `tenthMilestoneDrawing.md`.)
 - The terrain mesh is drawn whole every frame. Large maps will need it cut
   into pieces that are drawn only when visible. (Done in the ninth
   milestone, D3.)
@@ -285,4 +285,6 @@ parts were left for later:
   yet run in the Linux container, and the DXIL shaders have so far only
   been built, not run on Windows. (The Linux container now runs every
   test but those that draw, which still skip there; see the ninth
-  milestone, A4.)
+  milestone, A4. Since the tenth milestone the drawing tests run there
+  too, on Mesa's lavapipe; see `tenthMilestoneLinuxGpu.md`. The shaders
+  have still not run on Windows.)

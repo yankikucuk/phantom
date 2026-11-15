@@ -99,7 +99,9 @@ three faults that macOS hid, now fixed:
 All 104 tests pass in the container, twelve that draw are skipped, and
 the headless runs end with the same state hashes as on the Mac, which
 confirms that the simulation is the same on both. Running the GPU tests
-on Linux needs a machine with a graphics card and stays open.
+on Linux needs a machine with a graphics card and stays open. (The tenth
+milestone runs them in the container on Mesa's lavapipe, a Vulkan driver
+on the processor; see `tenthMilestoneLinuxGpu.md`.)
 
 
 ## B. The simulation of the toolkit

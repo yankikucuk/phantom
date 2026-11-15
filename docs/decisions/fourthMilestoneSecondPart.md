@@ -267,16 +267,17 @@ Games now have real fonts and missions. These parts were left for later:
   the sixth milestone, campaigns and the generated reference with the
   interface's version in the ninth, A2 and A3.)
 - Missions that create buildings; `world.createUnits` creates units only.
-  (Still open.)
+  (Done in the tenth milestone with `world.createBuildings`;
+  `tenthMilestoneSimulation.md`.)
 - Characters beyond Latin Extended-A, text from right to left and complex
   scripts, and a single-channel atlas, which would take a quarter of the
   eight megabytes that the atlas uses at density 2. (Shaped text, fallback
-  fonts and right-to-left reading came in the ninth milestone, F4; the
-  single-channel atlas is still open.)
+  fonts and right-to-left reading came in the ninth milestone, F4, and the
+  single-channel atlas in the tenth, `tenthMilestoneDrawing.md`.)
 - Keyboard shortcuts, tooltips and scrolling for the sidebar, and power
   plants that make less when damaged, which the first part had already
-  postponed. (The sidebar's part was done in the ninth milestone, C3;
-  damaged power plants are still open.)
+  postponed. (The sidebar's part was done in the ninth milestone, C3, and
+  damaged power plants in the tenth, `tenthMilestoneSimulation.md`.)
 - A screen for the end of a mission beyond the banner; the game stops and
   the window stays open until it is closed. (Done in the ninth milestone,
   A1.)
