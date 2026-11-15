@@ -3,6 +3,9 @@
  * with Turkish letters and malformed bytes, measuring texts in the fonts of
  * the test game, fitting them into widths, breaking them into lines without
  * cutting words, and rasterising the glyph atlas at two pixel densities.
+ * Arabic and Hebrew come from the fallback fonts through the shaper: their
+ * letters join, right-to-left words are read from the right, and numbers
+ * and left-to-right words keep their places among them.
  */
 
 #include "check.h"
@@ -204,6 +207,9 @@ static void checkLayout(const Fonts* fonts, float density) {
         CHECK(near(quad->left * density, roundf(quad->left * density), 0.001F));
         CHECK(near(quad->top * density, roundf(quad->top * density), 0.001F));
         CHECK(quadIsCovered(atlas, quad));
+        /* The glyph has as many pixels in the atlas as it covers on the display. */
+        float atlasWidth = (quad->atlasRight - quad->atlasLeft) * (float)atlas->width;
+        CHECK(near(atlasWidth, (quad->right - quad->left) * density, 0.01F));
     }
     /* A size that the atlas lacks lays out nothing. */
     CHECK(fontsLayout(fonts, FONT_ROLE_TEXT, 30, word, 0.0F, 0.0F, quads, QUAD_CAPACITY) == 0);
@@ -221,10 +227,10 @@ static void testAtlas(Fonts* fonts) {
     checkLayout(fonts, 1.0F);
     int lowHeight = atlas->height;
 
-    /* At twice the density the glyphs have twice the pixels, so the atlas grows. */
+    /* At twice the density the glyphs have twice the pixels, so the atlas does not shrink. */
     CHECK(fontsNeedBake(fonts, 2.0F));
     CHECK(fontsBake(fonts, 2.0F));
-    CHECK(fontsAtlas(fonts)->height > lowHeight);
+    CHECK(fontsAtlas(fonts)->height >= lowHeight);
     checkLayout(fonts, 2.0F);
 
     /* A new size outdates the atlas until the next bake. */
@@ -232,6 +238,168 @@ static void testAtlas(Fonts* fonts) {
     CHECK(fontsNeedBake(fonts, 2.0F));
     CHECK(fontsBake(fonts, 2.0F));
     CHECK(!fontsNeedBake(fonts, 2.0F));
+}
+
+/* The words of the shaping tests, written as UTF-8 bytes so that the source stays readable. */
+#define HEBREW_SHALOM "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D"
+#define HEBREW_SHIN "\xD7\xA9"
+#define ARABIC_SALAM "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85"
+#define ARABIC_ALAM "\xD8\xB9\xD8\xA7\xD9\x84\xD9\x85"
+#define ARABIC_SEEN "\xD8\xB3"
+#define ARABIC_LAM "\xD9\x84"
+#define ARABIC_ALEF "\xD8\xA7"
+#define ARABIC_MEEM "\xD9\x85"
+
+/* A shaped text laid out on the baked atlas, with the quads in the order of their left edges. */
+typedef struct LaidOut {
+    FontQuad quads[QUAD_CAPACITY];
+    uint32_t count;
+} LaidOut;
+
+static LaidOut layOut(const Fonts* fonts, const char* text) {
+    LaidOut laidOut = {0};
+    laidOut.count =
+        fontsLayout(fonts, FONT_ROLE_TEXT, 14, text, 0.0F, 40.0F, laidOut.quads, QUAD_CAPACITY);
+    return laidOut;
+}
+
+/* Tells whether two quads show the same glyph of the atlas. */
+static bool sameGlyph(const FontQuad* first, const FontQuad* second) {
+    return first->atlasLeft == second->atlasLeft && first->atlasTop == second->atlasTop;
+}
+
+/* Returns where the leftmost quad of the text that shows one of the reference's glyphs starts. */
+static float leftmostOf(const LaidOut* text, const LaidOut* reference) {
+    float leftmost = 1.0e9F;
+    for (uint32_t index = 0; index < text->count; index++) {
+        for (uint32_t known = 0; known < reference->count; known++) {
+            if (sameGlyph(&text->quads[index], &reference->quads[known])) {
+                leftmost = fminf(leftmost, text->quads[index].left);
+            }
+        }
+    }
+    return leftmost;
+}
+
+/* Every text that the shaping tests lay out, so that their glyphs are baked first. */
+static const char* const SHAPED_TEXTS[] = {
+    HEBREW_SHALOM,
+    HEBREW_SHIN,
+    HEBREW_SHALOM " 12",
+    "12" HEBREW_SHIN,
+    "ab " HEBREW_SHALOM " cd",
+    ARABIC_SALAM,
+    ARABIC_ALAM,
+    "x " ARABIC_SALAM " 12 " ARABIC_ALAM,
+    "12" ARABIC_SEEN,
+};
+
+/*
+ * Arabic letters join: a word is narrower than its letters written apart,
+ * because every letter takes the form that links it to its neighbours.
+ */
+static void testArabicJoins(const Fonts* fonts) {
+    CHECK(fontsHasGlyph(fonts, FONT_ROLE_TEXT, 0x633) &&
+          fontsHasGlyph(fonts, FONT_ROLE_TEXT, 0x5E9));
+    float word = fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_SALAM);
+    float apart = fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_SEEN) +
+                  fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_LAM) +
+                  fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_ALEF) +
+                  fontsTextWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_MEEM);
+    CHECK(word > 10.0F && word < apart);
+    /* A span of a shaped text measures like the shorter text. */
+    CHECK(near(fontsSpanWidth(fonts, FONT_ROLE_TEXT, 14, ARABIC_SALAM " 12", 8), word, 0.001F));
+}
+
+/*
+ * A Hebrew word is read from the right, so its first letter lies right of
+ * the others. Numbers inside right-to-left text keep their own order but
+ * stand where the reading puts them, and a left-to-right paragraph keeps its
+ * Latin words around a right-to-left one.
+ */
+static void testRightToLeftOrder(const Fonts* fonts) {
+    LaidOut shalom = layOut(fonts, HEBREW_SHALOM);
+    LaidOut shin = layOut(fonts, HEBREW_SHIN);
+    CHECK(shalom.count == 4 && shin.count == 1);
+    float shinLeft = leftmostOf(&shalom, &shin);
+    for (uint32_t index = 0; index < shalom.count; index++) {
+        CHECK(shalom.quads[index].left <= shinLeft);
+    }
+
+    /* In a Hebrew paragraph the number that follows the word stands left of it. */
+    LaidOut digits = layOut(fonts, "12" HEBREW_SHIN);
+    LaidOut withNumber = layOut(fonts, HEBREW_SHALOM " 12");
+    CHECK(digits.count == 3 && withNumber.count == 6);
+    float numberLeft = 1.0e9F;
+    float numberRight = -1.0e9F;
+    for (uint32_t index = 0; index < withNumber.count; index++) {
+        const FontQuad* quad = &withNumber.quads[index];
+        if (leftmostOf(&(LaidOut){.quads = {*quad}, .count = 1}, &shalom) > 1.0e8F) {
+            numberLeft = fminf(numberLeft, quad->left);
+            numberRight = fmaxf(numberRight, quad->right);
+        }
+    }
+    CHECK(numberRight < leftmostOf(&withNumber, &shalom));
+    CHECK(numberLeft < numberRight);
+
+    /* In a Latin paragraph the Hebrew word sits between the Latin words, read from the right. */
+    LaidOut mixed = layOut(fonts, "ab " HEBREW_SHALOM " cd");
+    CHECK(mixed.count == 8);
+    float hebrewLeft = leftmostOf(&mixed, &shalom);
+    CHECK(mixed.quads[1].right <= hebrewLeft + 0.5F);
+    CHECK(leftmostOf(&mixed, &shin) > hebrewLeft &&
+          leftmostOf(&mixed, &shin) < mixed.quads[6].left);
+}
+
+/*
+ * In a Latin paragraph, an Arabic sentence with a number in it is read as
+ * one right-to-left stretch: its first word stands rightmost, the number in
+ * the middle, and its last word leftmost, right of the Latin word.
+ */
+static void testArabicSentenceInLatin(const Fonts* fonts) {
+    LaidOut salam = layOut(fonts, ARABIC_SALAM);
+    LaidOut alam = layOut(fonts, ARABIC_ALAM);
+    LaidOut sentence = layOut(fonts, "x " ARABIC_SALAM " 12 " ARABIC_ALAM);
+    CHECK(salam.count == 4 && alam.count == 4 && sentence.count == 11);
+    float salamLeft = leftmostOf(&sentence, &salam);
+    float alamLeft = leftmostOf(&sentence, &alam);
+    CHECK(sentence.quads[0].right <= alamLeft + 0.5F);
+    CHECK(alamLeft < salamLeft);
+    /* The two digits stand between the words, in their own order. */
+    uint32_t between = 0;
+    for (uint32_t index = 0; index < sentence.count; index++) {
+        const FontQuad* quad = &sentence.quads[index];
+        between += quad->left > alamLeft && quad->right <= salamLeft + 0.5F &&
+                   leftmostOf(&(LaidOut){.quads = {*quad}, .count = 1}, &alam) > 1.0e8F;
+    }
+    CHECK(between == 2);
+}
+
+/*
+ * The glyphs of a shaped text enter the atlas only once the text asks for
+ * them: before that the layout leaves them out, and the request outdates
+ * the atlas until the next bake.
+ */
+static void testShapedText(Fonts* fonts) {
+    fontsRequest(fonts, FONT_ROLE_TEXT, 14);
+    CHECK(fontsBake(fonts, 1.0F));
+    CHECK(layOut(fonts, HEBREW_SHALOM).count == 0);
+    for (size_t index = 0; index < sizeof SHAPED_TEXTS / sizeof SHAPED_TEXTS[0]; index++) {
+        fontsRequestText(fonts, FONT_ROLE_TEXT, 14, SHAPED_TEXTS[index]);
+    }
+    CHECK(fontsNeedBake(fonts, 1.0F));
+    CHECK(fontsBake(fonts, 1.0F));
+    CHECK(!fontsNeedBake(fonts, 1.0F));
+    /* A text that is already cached does not outdate the atlas again. */
+    fontsRequestText(fonts, FONT_ROLE_TEXT, 14, HEBREW_SHALOM);
+    CHECK(!fontsNeedBake(fonts, 1.0F));
+    LaidOut shalom = layOut(fonts, HEBREW_SHALOM);
+    for (uint32_t index = 0; index < shalom.count; index++) {
+        CHECK(quadIsCovered(fontsAtlas(fonts), &shalom.quads[index]));
+    }
+    testArabicJoins(fonts);
+    testRightToLeftOrder(fonts);
+    testArabicSentenceInLatin(fonts);
 }
 
 static void testGameWithoutFonts(void) {
@@ -260,6 +428,9 @@ int main(void) {
     testFitting(fonts);
     testWrapping(fonts);
     testAtlas(fonts);
+    fontsDestroy(fonts);
+    fonts = loadFonts();
+    testShapedText(fonts);
     fontsDestroy(fonts);
     testGameWithoutFonts();
     return EXIT_SUCCESS;

@@ -82,7 +82,7 @@ void panelRendererPrepare(PanelRenderer* panels, const RenderPanel* panel, float
     for (uint32_t number = 0; panel != NULL && number < panel->count; number++) {
         const PanelItem* item = &panel->items[number];
         if (item->kind == PANEL_TEXT) {
-            fontsRequest(panels->fonts, (FontRole)item->font, item->fontSize);
+            fontsRequestText(panels->fonts, (FontRole)item->font, item->fontSize, item->text);
         }
     }
     if (!fontsNeedBake(panels->fonts, density) || !fontsBake(panels->fonts, density)) {

@@ -1,6 +1,7 @@
-# Builds the font rasteriser stb_truetype from its single upstream header.
-# The header holds the whole library, and truetype.c, which belongs to
-# Phantom, compiles its implementation once. The library is built without
+# Builds the font rasteriser stb_truetype and the rectangle packer
+# stb_rect_pack from their single upstream headers.
+# Each header holds a whole library, and truetype.c, which belongs to
+# Phantom, compiles their implementations once. The library is built without
 # Phantom's warning policy, like the other vendored code.
 
 add_library(stbTruetype STATIC truetype.c)

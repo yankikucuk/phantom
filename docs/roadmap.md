@@ -211,8 +211,9 @@ in a milestone:
 - The `.phx` packages of maps and missions, campaigns, and the generated
   documentation and version number of the mission interface.
 - Missions that create buildings.
-- Characters beyond Latin Extended-A, text from right to left, complex
-  scripts and a single-channel glyph atlas.
+- A single-channel glyph atlas. (Characters beyond Latin Extended-A, text
+  from right to left and complex scripts were done in the ninth
+  milestone; see `docs/decisions/ninthMilestone.md`, F4.)
 - An end screen for missions beyond the banner.
 
 ## The fifth milestone

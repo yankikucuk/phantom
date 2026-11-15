@@ -112,8 +112,8 @@ target_link_libraries(phantomVideo PUBLIC phantomPlatform phantomSound dav1d nes
     PRIVATE phantomWarnings)
 
 # The drawing primitives: the sprite batch, atlases, sprite sheets and
-# their frame index, fonts rasterised with stb_truetype, and the camera of
-# the two views. They use
+# their frame index, fonts shaped with kb_text_shape and rasterised with
+# stb_truetype, and the camera of the two views. They use
 # floating point, because they lie outside the simulation.
 add_library(phantomRender STATIC
     render/atlas.c
@@ -127,7 +127,7 @@ add_library(phantomRender STATIC
     render/spriteSheet.c
     render/utf8.c)
 target_link_libraries(phantomRender PUBLIC phantomPlatform phantomEngineData phantomTerrain
-    PRIVATE stbTruetype miniz phantomWarnings)
+    PRIVATE stbTruetype kbTextShape miniz phantomWarnings)
 if(UNIX AND NOT APPLE)
     target_link_libraries(phantomRender PUBLIC m)
 endif()

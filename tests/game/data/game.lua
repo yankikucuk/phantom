@@ -28,10 +28,22 @@ game = {
     -- Headings and numbers, such as the stock, the power and titles, are
     -- written in Oxanium. A size is in window pixels per em, and the
     -- interface may shrink a text down to the smallest size so that it
-    -- fits. The licences lie beside the files in assets/fonts.
+    -- fits. Letters that a role's font lacks, such as Arabic and Hebrew,
+    -- come from its fallbacks, Noto Sans Arabic and Noto Sans Hebrew, tried
+    -- in their order. The licences lie beside the files in assets/fonts.
     fonts = {
-        text = { file = "assets/fonts/chakraPetchSemiBold.ttf", size = 14, smallest = 11 },
-        heading = { file = "assets/fonts/oxaniumSemiBold.ttf", size = 17, smallest = 13 },
+        text = {
+            file = "assets/fonts/chakraPetchSemiBold.ttf",
+            size = 14,
+            smallest = 11,
+            fallbacks = { "assets/fonts/notoSansArabicSemiBold.ttf", "assets/fonts/notoSansHebrewSemiBold.ttf" },
+        },
+        heading = {
+            file = "assets/fonts/oxaniumSemiBold.ttf",
+            size = 17,
+            smallest = 13,
+            fallbacks = { "assets/fonts/notoSansArabicSemiBold.ttf", "assets/fonts/notoSansHebrewSemiBold.ttf" },
+        },
     },
 
     -- The definition files are run in this order, in one sandboxed state.

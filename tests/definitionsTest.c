@@ -40,6 +40,9 @@ static void testGameSettings(void) {
     CHECK(text->size == 14 && text->smallest == 11);
     CHECK(strcmp(heading->file, "assets/fonts/oxaniumSemiBold.ttf") == 0);
     CHECK(heading->size == 17 && heading->smallest == 13);
+    CHECK(text->fallbackCount == 2 && heading->fallbackCount == 2);
+    CHECK(strcmp(text->fallbacks[0], "assets/fonts/notoSansArabicSemiBold.ttf") == 0);
+    CHECK(strcmp(heading->fallbacks[1], "assets/fonts/notoSansHebrewSemiBold.ttf") == 0);
 }
 
 static void testTerrainAndMovementClasses(void) {
@@ -278,6 +281,9 @@ static void testBrokenGameIsRejected(void) {
     CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/escapingFont", &definitions, error,
                            sizeof error));
     CHECK(strstr(error, "fonts.text") != NULL && strstr(error, "inside the game folder") != NULL);
+    CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/escapingFallback", &definitions, error,
+                           sizeof error));
+    CHECK(strstr(error, "fallbacks[2]") != NULL && strstr(error, "inside the game folder") != NULL);
 }
 
 int main(void) {

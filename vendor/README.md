@@ -141,6 +141,22 @@ would need a checked font reader first.
 When stb_truetype is updated, the header and the licence are copied
 again, and the table above is updated.
 
+### stb_rect_pack 1.02
+
+stb_rect_pack is compiled into the same library by `vendor/stb/truetype.c`.
+With it, stb_truetype packs the glyph atlas with a skyline packer instead
+of its plain row packer, and the fonts can pack the glyphs of shaped
+texts, which they name by glyph number, into the same atlas.
+
+| Item | Value |
+|---|---|
+| Version | 1.02, as the header names itself |
+| File | `stb_rect_pack.h`, downloaded from `https://raw.githubusercontent.com/nothings/stb/9f755b604db3492df2cbeb39bf84b81e3e3932e3/stb_rect_pack.h`, the same commit as `stb_truetype.h` |
+| SHA-256 of the header | `cc13ffb3eee8b07b82274a16481007ee1f8c852203a89ab41a3ab8a4a9e32db9` |
+| Licence | MIT licence or public domain, at the user's choice, see `stb/LICENSE` |
+
+The header is unchanged.
+
 ## libopus 1.6.1, libogg 1.3.6, opusfile 0.12 and libopusenc 0.3
 
 These four libraries of the Xiph.Org Foundation play and write the Opus
@@ -330,3 +346,29 @@ The copy holds the library's C files, its headers in `include/enet`,
 build files, documentation and project files are left out. In the sanitizing builds ENet is compiled
 without UndefinedBehaviorSanitizer's shift check, because its fragment
 bits shift an int into its sign bit; see `enet/CMakeLists.txt`.
+
+## kb_text_shape 2.32
+
+kb_text_shape shapes the texts that the glyph-by-glyph path of the fonts
+cannot draw: it splits a text into runs of one direction, script and
+font, picks for every character the first font of a role that has it, and
+applies the OpenType rules of the fonts, which Arabic needs to join its
+letters, as `docs/decisions/ninthMilestone.md` (F4) decides. It is a
+single header; `vendor/kb/CMakeLists.txt` and `vendor/kb/textShape.c`,
+which belong to Phantom, build it as a small static library that compiles
+the implementation once. Only `phantomRender` links it.
+
+| Item | Value |
+|---|---|
+| Version | 2.32, as the header names itself; commit `4eec43b4c753a42b64aa8d7fd55dbce16a70343c` of <https://github.com/JimmyLefevre/kb> |
+| File | `kb_text_shape.h`, downloaded from `https://raw.githubusercontent.com/JimmyLefevre/kb/4eec43b4c753a42b64aa8d7fd55dbce16a70343c/kb_text_shape.h` |
+| SHA-256 of the header | `de2619d986753a643c8243855592e91e30613816c3944e08f8104868d7e789fd` |
+| SHA-256 of `LICENSE` | `6a1df426554cc040b98280f76e4d46b796c4ab845ef290c032d94a1c16e1b588` |
+| Licence | zlib licence, see `kb/LICENSE` |
+
+The copy holds the upstream header and licence unchanged; the repository's
+README and images are left out.
+
+The header states that it gives no security guarantee for untrusted font
+files. Like stb_truetype, it only reads the fonts that a game folder
+ships, which are trusted in the same way as the game's scripts.

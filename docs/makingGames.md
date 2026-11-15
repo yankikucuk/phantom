@@ -66,7 +66,13 @@ The data folder holds Lua tables, read once while the game loads. They
 hold no logic, so balancing a game needs no new build.
 
 - `game.lua`: the title, the tick rate, the view, the fonts and the list
-  of definition files.
+  of definition files. Each font role (`text`, `heading`) names a `file`,
+  a `size`, an optional `smallest` size and optional `fallbacks`: up to
+  four further font files that supply the letters its own font lacks,
+  tried in their order. Text in Arabic, Hebrew or any script beyond
+  Latin is shaped and written from right to left where the script asks
+  for it, so a game reaches such languages by naming fonts that cover
+  them.
 - Definitions: terrain classes, movement classes, resources, rules, and
   the units and buildings with the toolkit's components (movement,
   weapon, turret, health, sight, building, harvester, refinery, factory,

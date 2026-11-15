@@ -57,7 +57,9 @@ Retina screen, and every glyph is placed on a whole pixel of the display,
 so text is sharp. The atlas holds the printable characters of Basic Latin,
 Latin-1 and Latin Extended-A, which include every Turkish letter, and a
 few signs such as dashes, quotes and the ellipsis; any other character is
-drawn as a question mark. Sizes are rasterised when the interface first
+drawn as a question mark. (The ninth milestone added shaped text, fallback
+fonts and right-to-left reading for every other character; see
+`ninthMilestone.md`, F4.) Sizes are rasterised when the interface first
 uses them, and the atlas is rasterised again only for a new size or a new
 density, never on an ordinary frame. Texts are UTF-8, decoded by
 `src/engine/render/utf8.c`, which turns every malformed byte into the replacement

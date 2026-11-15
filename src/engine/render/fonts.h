@@ -24,8 +24,20 @@
  * Texts are UTF-8. The atlas holds the printable characters of Basic
  * Latin, Latin-1 and Latin Extended-A, which cover English, Turkish and
  * most languages written in Latin letters, and a few signs such as dashes,
- * quotes and the ellipsis. A character that the atlas or the font lacks is
- * drawn as a question mark.
+ * quotes and the ellipsis. A text made only of those characters is drawn
+ * glyph by glyph from left to right.
+ *
+ * Any other text is shaped by kb_text_shape: every character is taken from
+ * the first of the role's fonts that has it, its own font first and then
+ * its fallbacks, the OpenType rules of the fonts join and place the
+ * glyphs, as Arabic needs, and right-to-left runs, such as Arabic or
+ * Hebrew, are put into the order in which they are read. Each line finds
+ * its direction from its first letter. A character that no font of the
+ * role has is drawn as a question mark. The glyphs of shaped texts enter
+ * the atlas once a text asks for them through fontsRequestText.
+ *
+ * The fonts are not safe to use from several threads at once, because
+ * measuring a shaped text uses the role's shaper.
  */
 typedef struct Fonts Fonts;
 
@@ -53,12 +65,14 @@ typedef struct FontLine {
 } FontLine;
 
 /*
- * Reads the font files of the roles, one definition per role in the order
- * of FontRole, relative to a game folder, found in the content folders. A role without a file of
- * its own uses the font of the other role, and a game without any font gets fonts that measure
- * every text as empty and draw nothing. It returns NULL and writes the reason into the error buffer
- * when a file cannot be read or is not a font. The caller owns the result and releases it with
- * fontsDestroy.
+ * Reads the font files of the roles and their fallbacks, one definition per
+ * role in the order of FontRole, relative to a game folder, found in the
+ * content folders. A file that several roles name is read once. A role
+ * without a file of its own uses the fonts of the other role, and a game
+ * without any font gets fonts that measure every text as empty and draw
+ * nothing. It returns NULL and writes the reason into the error buffer
+ * when a file cannot be read or is not a font. The caller owns the result
+ * and releases it with fontsDestroy.
  */
 Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const ContentFolders* content,
                  char* error, size_t errorCapacity);
@@ -81,7 +95,7 @@ float fontsAscent(const Fonts* fonts, FontRole role, uint32_t size);
 /* Returns the distance from one baseline to the next for the role and the size. */
 float fontsLineHeight(const Fonts* fonts, FontRole role, uint32_t size);
 
-/* Tells whether the font of the role draws the character itself rather than a question mark. */
+/* Tells whether a font of the role, its own or a fallback, has a glyph for the character. */
 bool fontsHasGlyph(const Fonts* fonts, FontRole role, uint32_t codepoint);
 
 /* Measures the width of a text in the role and the size. */
@@ -115,7 +129,18 @@ uint32_t fontsWrap(const Fonts* fonts, FontRole role, uint32_t size, const char*
  */
 void fontsRequest(Fonts* fonts, FontRole role, uint32_t size);
 
-/* Tells whether the atlas lacks a requested size or was rasterised for another density. */
+/*
+ * Makes sure that the next atlas holds the glyphs of the role at the size
+ * and, when the text is shaped, every glyph that the text needs. The
+ * glyphs of shaped texts are kept in a cache of a few thousand glyphs, and
+ * further ones are ignored.
+ */
+void fontsRequestText(Fonts* fonts, FontRole role, uint32_t size, const char* text);
+
+/*
+ * Tells whether the atlas lacks a requested size or glyph, or was
+ * rasterised for another density.
+ */
 bool fontsNeedBake(const Fonts* fonts, float density);
 
 /*
@@ -134,7 +159,8 @@ const GraphicsImage* fontsAtlas(const Fonts* fonts);
  * Lays out a text with its pen starting at the left edge of the baseline
  * and writes the quads of its visible glyphs, at most the capacity of
  * them. Each glyph lands on whole pixels of the display. A size that the
- * atlas lacks lays out nothing. It returns the number of quads written.
+ * atlas lacks lays out nothing, and a glyph of a shaped text that it lacks
+ * is left out. It returns the number of quads written.
  */
 uint32_t fontsLayout(const Fonts* fonts, FontRole role, uint32_t size, const char* text, float left,
                      float baseline, FontQuad* quads, uint32_t capacity);

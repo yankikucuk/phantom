@@ -537,6 +537,38 @@ static bool staysInsideFolder(const char* path) {
            strchr(path, ':') == NULL;
 }
 
+/*
+ * Reads the optional list of fallback font files of one role, whose table
+ * is open. Each must be a relative path inside the game folder.
+ */
+static bool readFontFallbacks(Loader* loader, const char* place, FontDefinition* font) {
+    if (!scriptHasField(loader->script, "fallbacks")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, place, "fallbacks")) {
+        return false;
+    }
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count <= FONT_FALLBACK_CAPACITY;
+    if (!valid) {
+        loaderFail(loader, "%s: fallbacks must list at most %u files", place,
+                   (unsigned)FONT_FALLBACK_CAPACITY);
+    }
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char* file = font->fallbacks[position - 1];
+        valid = scriptReadElementText(loader->script, position, file, DEFINITIONS_PATH_CAPACITY) ==
+                    SCRIPT_READ_FOUND &&
+                staysInsideFolder(file);
+        if (!valid) {
+            loaderFail(loader, "%s: fallbacks[%u] must be a relative path inside the game folder",
+                       place, position);
+        }
+    }
+    font->fallbackCount = valid ? count : 0;
+    scriptClose(loader->script);
+    return valid;
+}
+
 /* Reads the font of one role, whose table is open. */
 static bool readFont(Loader* loader, const char* place, FontDefinition* font) {
     int64_t size = 0;
@@ -556,7 +588,7 @@ static bool readFont(Loader* loader, const char* place, FontDefinition* font) {
     }
     font->size = (uint32_t)size;
     font->smallest = (uint32_t)smallest;
-    return true;
+    return readFontFallbacks(loader, place, font);
 }
 
 /*

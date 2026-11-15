@@ -502,3 +502,78 @@ crossfade ends the first at once. Without music playing the new piece
 starts at once, and `mixerSetMusic` still changes at once. The toolkit's
 game audio crossfades over two seconds whenever the music changes, as a
 mission's `playMusic` asks.
+
+### F4. Text beyond Latin letters and from right to left
+
+Core (`engine/render/fonts.c`), since every game with an interface writes
+text and none of this names the genre. Shaping is a solved problem with a
+few established libraries, so the engine takes one instead of writing its
+own: kb_text_shape, a single C header under the zlib licence that
+segments text (direction, script, line, word and grapheme breaks) and
+applies the OpenType rules of every shaper, Arabic and the Indic scripts
+included. HarfBuzz, the reference shaper, is C++ and would bring a second
+language and a far larger build; SheenBidi and FriBidi only cover the
+bidirectional part. The library and its pinned commit are listed in
+`vendor/README.md`.
+
+| Part | Layer | Where |
+|---|---|---|
+| Fallback fonts per role (`fallbacks` in `game.lua`, at most four) | Engine | `engine/data/fontDefinition.h`, read by `strategy/data/definitionsLoader.c` |
+| Shaping, run order and the cache of shaped glyphs | Engine | `engine/render/fonts.c` |
+| Requesting the glyphs of the texts of a frame | Engine | `engine/render/panelRenderer.c` (`fontsRequestText`) |
+| Arabic and Hebrew fallbacks of the test game | Test game | `tests/game/data/assets/fonts` |
+
+Two paths draw text. A text whose every character the role's own font has
+in the atlas of Latin characters is drawn as before, glyph by glyph, so
+the look and the cost of Latin text do not change. Any other text is
+shaped: the shaper takes each character from the first of the role's
+fonts that has it, its own font first, then the fallbacks in their order;
+it joins Arabic letters and places marks by the fonts' rules; and it
+returns runs of one direction, script and font, whose glyphs are named by
+glyph number. A character that no font has is drawn as a question mark,
+as before.
+
+The runs come in the order of the text, and the engine puts them into the
+order of the eye by rule L2 of the Unicode bidirectional algorithm
+(UAX #9): from the highest embedding level down to level 1, every stretch
+of runs at that level or above is reversed. The shaper gives each run its
+direction but no level, so the level follows from rules W1 to I2 for text
+without explicit embeddings: right-to-left runs take level 1, left-to-right
+runs level 0, or 2 in a right-to-left paragraph, and a run of digits that
+the shaper places in a right-to-left script (it gives digits the script of
+the letters before them) takes level 2, so that "x سلام 12 عالم" reads
+with the Arabic words around the number and the first Arabic word
+rightmost. The paragraph's direction is that of its first letter. Each
+line of a wrapped text is shaped on its own, after wrapping, as UAX #9
+reorders per line. Two simplifications are known and accepted for an
+interface's short texts: a line takes its direction from its own first
+letter rather than its paragraph's, and punctuation that trails a
+left-to-right number at the end of a right-to-left line stays with the
+number.
+
+Shaped glyphs share the atlas with the Latin faces. The atlas is packed by
+stb_rect_pack, now compiled with stb_truetype, so the same pack places
+both the faces and rectangles for glyphs named by number, which
+stb_truetype rasterises one by one. Which glyphs a frame needs is only
+known once its texts are shaped, so the panel renderer hands every text
+to `fontsRequestText` before the frame is drawn; the glyphs enter a cache
+keyed by font file, glyph and size (an open-addressing table of 4096
+slots, filled to three quarters), and the atlas is baked again only when
+the cache gained a glyph, a size is new or the density changed. Until
+then a glyph that is not baked is left out of the layout, for one frame.
+
+The font files are read once even when both roles name them, parsed once
+for the shaper (`kbts_FontFromMemory`), and pushed onto one shaper per
+role. Measuring a shaped text shapes it, so the fonts are not used from
+several threads, which the interface never does. The shaper documents
+that it gives no security guarantee for untrusted fonts; Phantom only
+reads the fonts that a game folder ships, as for stb_truetype.
+
+The text test checks, with Noto Sans Arabic and Noto Sans Hebrew as the
+test game's fallbacks: that Arabic letters join (a word is narrower than
+its letters apart), that a Hebrew word's first letter lies rightmost, that
+a number after a Hebrew word stands left of it in a Hebrew paragraph, that
+a Hebrew word sits between Latin words in a Latin paragraph, and that an
+Arabic sentence with a number reads in the right order inside a Latin
+paragraph. Removing either the reordering or the level of numbers makes
+the test fail.
