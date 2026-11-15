@@ -75,16 +75,28 @@ static bool isClaimed(const ResourceFields* fields, uint32_t field) {
 }
 
 /*
+ * The slots of every harvester, dying ones too, in rising order, gathered
+ * once at the start of a pass of the harvest system. No entity appears or
+ * goes during the pass, so the list holds the harvesters that a walk over
+ * every slot would find, without a lookup of every slot for every search.
+ */
+typedef struct HarvesterList {
+    uint32_t count;
+    uint16_t slots[WORLD_MAX_ENTITIES];
+} HarvesterList;
+
+/*
  * Sets or clears the claim marks of the fields that every harvester but
  * the one in the slot heads for or gathers from. The marks are set before
- * a search and cleared after it, which costs a walk over the entities
+ * a search and cleared after it, which costs a walk over the harvesters
  * rather than over every field.
  */
-static void markClaims(World* world, uint32_t index, bool claimed) {
+static void markClaims(World* world, const HarvesterList* harvesters, uint32_t index,
+                       bool claimed) {
     uint8_t* marks = world->resources.claimMarks;
-    for (uint32_t other = 0; other < WORLD_MAX_ENTITIES; other++) {
-        const EntityRecord* record = entityAtIndex(world, other);
-        if (other == index || record == NULL || !(record->components & COMPONENT_HARVESTER)) {
+    for (uint32_t number = 0; number < harvesters->count; number++) {
+        uint32_t other = harvesters->slots[number];
+        if (other == index) {
             continue;
         }
         const Harvester* harvester = &world->harvesters[other];
@@ -193,8 +205,9 @@ void visitFieldSquares(const World* world, WorldPosition point, const int64_t* n
  * nearest unclaimed field found; only when every field is claimed does it
  * weigh all of them, as the whole list was before.
  */
-static int32_t nearestField(World* world, uint32_t index, WorldPosition point) {
-    markClaims(world, index, true);
+static int32_t nearestField(World* world, const HarvesterList* harvesters, uint32_t index,
+                            WorldPosition point) {
+    markClaims(world, harvesters, index, true);
     FieldSearch search = {
         .index = index,
         .resource = typeOf(world, index)->harvester.resource,
@@ -202,7 +215,7 @@ static int32_t nearestField(World* world, uint32_t index, WorldPosition point) {
         .choice = {{-1, -1}, {INT64_MAX, INT64_MAX}},
     };
     visitFieldSquares(world, point, &search.choice.distance[0], weighBucket, &search);
-    markClaims(world, index, false);
+    markClaims(world, harvesters, index, false);
     return search.choice.best[0] >= 0 ? search.choice.best[0] : search.choice.best[1];
 }
 
@@ -282,9 +295,9 @@ static bool headForRefinery(World* world, uint32_t index) {
     return true;
 }
 
-static bool headForField(World* world, uint32_t index) {
+static bool headForField(World* world, const HarvesterList* harvesters, uint32_t index) {
     Harvester* harvester = &world->harvesters[index];
-    int32_t field = nearestField(world, index, harvester->searchPoint);
+    int32_t field = nearestField(world, harvesters, index, harvester->searchPoint);
     if (field < 0) {
         return false;
     }
@@ -295,14 +308,14 @@ static bool headForField(World* world, uint32_t index) {
 }
 
 /* A full harvester returns, and any other looks for a field first and returns what it has. */
-static void seek(World* world, uint32_t index) {
+static void seek(World* world, const HarvesterList* harvesters, uint32_t index) {
     Harvester* harvester = &world->harvesters[index];
     if (harvester->waitTicks > 0) {
         harvester->waitTicks--;
         return;
     }
     bool full = harvester->cargo >= typeOf(world, index)->harvester.capacity;
-    bool found = !full && headForField(world, index);
+    bool found = !full && headForField(world, harvesters, index);
     if (!found && harvester->cargo > 0) {
         found = headForRefinery(world, index);
     }
@@ -425,12 +438,12 @@ static void unload(World* world, uint32_t index) {
  * finished a task looks for the next one in the same tick, so no tick is
  * lost between gathering, driving and unloading.
  */
-static void runHarvester(World* world, uint32_t index) {
+static void runHarvester(World* world, const HarvesterList* harvesters, uint32_t index) {
     Harvester* harvester = &world->harvesters[index];
     uint8_t before = harvester->state;
     switch (before) {
     case HARVESTER_SEEKING:
-        seek(world, index);
+        seek(world, harvesters, index);
         break;
     case HARVESTER_TO_FIELD:
         if (hasArrived(world, index)) {
@@ -453,7 +466,7 @@ static void runHarvester(World* world, uint32_t index) {
     }
     if (before != HARVESTER_SEEKING && harvester->state == HARVESTER_SEEKING &&
         harvester->waitTicks == 0) {
-        seek(world, index);
+        seek(world, harvesters, index);
     }
 }
 
@@ -488,10 +501,19 @@ static void regrowFields(World* world) {
 
 void harvestResources(World* world) {
     regrowFields(world);
+    /* The list takes 8 KB of the stack, which keeps the system free of shared state. */
+    HarvesterList harvesters;
+    harvesters.count = 0;
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
-        if (record != NULL && !record->dying && (record->components & COMPONENT_HARVESTER)) {
-            runHarvester(world, index);
+        if (record != NULL && (record->components & COMPONENT_HARVESTER)) {
+            harvesters.slots[harvesters.count++] = (uint16_t)index;
+        }
+    }
+    for (uint32_t number = 0; number < harvesters.count; number++) {
+        uint32_t index = harvesters.slots[number];
+        if (!entityAtIndex(world, index)->dying) {
+            runHarvester(world, &harvesters, index);
         }
     }
 }
