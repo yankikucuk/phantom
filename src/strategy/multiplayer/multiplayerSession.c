@@ -180,6 +180,20 @@ bool multiplayerResume(MultiplayerSession* session, const char* path, char* erro
     return resumed;
 }
 
+/*
+ * Copies the player's name for a file name, with every character that
+ * separates folders or that Windows forbids in file names replaced, so a
+ * name such as "a/b" names a file in the player's folder and not a folder.
+ */
+static void fileNameOfPlayer(const char* name, char* fileName, size_t capacity) {
+    snprintf(fileName, capacity, "%s", name);
+    for (char* character = fileName; *character != '\0'; character++) {
+        if ((unsigned char)*character < 32 || strchr("/\\:*?\"<>|", *character) != NULL) {
+            *character = '_';
+        }
+    }
+}
+
 void multiplayerFilePath(const MultiplayerSession* session, const char* purpose, char* path,
                          size_t capacity) {
     char folder[MULTIPLAYER_FOLDER_CAPACITY] = "";
@@ -187,7 +201,9 @@ void multiplayerFilePath(const MultiplayerSession* session, const char* purpose,
         !platformUserFolder(session->definitions->title, folder, sizeof folder)) {
         folder[0] = '\0';
     }
-    snprintf(path, capacity, "%smultiplayer %s %s.phs", folder, purpose, session->client.name);
+    char player[sizeof session->client.name];
+    fileNameOfPlayer(session->client.name, player, sizeof player);
+    snprintf(path, capacity, "%smultiplayer %s %s.phs", folder, purpose, player);
 }
 
 bool multiplayerHosting(const MultiplayerSession* session) {

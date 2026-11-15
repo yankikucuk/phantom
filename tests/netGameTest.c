@@ -19,6 +19,7 @@
 #include "network/netServer.h"
 #include "network/netTransport.h"
 #include "strategy/multiplayer/multiplayerGame.h"
+#include "strategy/multiplayer/multiplayerSession.h"
 #include "strategy/opponent/opponent.h"
 
 #include <stdio.h>
@@ -276,8 +277,18 @@ static void testUnknownDifficulty(void) {
     CHECK(settings.opponentCount == 1 && settings.opponents[0].difficulty == OPPONENT_HARD);
 }
 
+/* A player's name that holds a slash names a file in the folder, not a folder. */
+static void testFileNameOfPlayer(void) {
+    static MultiplayerSession session;
+    snprintf(session.client.name, sizeof session.client.name, "a/b\\c:d");
+    char path[256];
+    multiplayerFilePath(&session, "save", path, sizeof path);
+    CHECK(strcmp(path, "multiplayer save a_b_c_d.phs") == 0);
+}
+
 int main(void) {
     testUnknownDifficulty();
+    testFileNameOfPlayer();
     CHECK(netTransportStartup());
     uint16_t port = (uint16_t)(41000 + (uint32_t)time(NULL) % 2000);
     startGame(port);

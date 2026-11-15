@@ -86,8 +86,9 @@ bool multiplayerResume(MultiplayerSession* session, const char* path, char* erro
 /*
  * Writes the path of one of this machine's multiplayer files, such as the
  * saved game the relay asks for, into the player's folder of the game,
- * named after the purpose and the player; or into the current folder when
- * the player's folder cannot be found.
+ * named after the purpose and the player, whose characters that cannot
+ * stand in a file name are replaced; or into the current folder when the
+ * player's folder cannot be found.
  */
 void multiplayerFilePath(const MultiplayerSession* session, const char* purpose, char* path,
                          size_t capacity);
