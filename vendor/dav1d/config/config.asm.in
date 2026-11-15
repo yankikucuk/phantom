@@ -1,0 +1,10 @@
+; The configuration of dav1d's x86-64 assembly, which upstream's meson.build
+; generates as config.asm and vendor/dav1d/CMakeLists.txt writes into the
+; build folder. Apple's symbols take a leading underscore (PREFIX).
+%define private_prefix dav1d
+%define ARCH_X86_64 1
+%define ARCH_X86_32 0
+%define PIC 1
+%define FORCE_VEX_ENCODING 0
+%define STACK_ALIGNMENT 16
+@dav1dNasmPrefix@

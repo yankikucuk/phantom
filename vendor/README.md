@@ -297,16 +297,58 @@ Only the parts that the build needs were copied: `COPYING`, `README.md`,
 `THANKS.md`, the headers in `include/common` and `include/dav1d`, the GCC
 `stdatomic.h` of `include/compat`, the C files and headers at the top of
 `src`, `src/win32/thread.c`, which stands in for POSIX threads on Windows,
-and `src/meson.build`, which the build reads. The assembly for ARM, x86 and
-the other architectures, the tools, the tests, the examples and the
+and `src/meson.build`, which the build reads. Since the tenth milestone the
+assembly of the two architectures that Phantom ships for is copied too,
+unchanged from the same archive: the C files, headers and `asm.S` at the
+top of `src/arm` with the arm64 assembly of `src/arm/64`, and everything
+in `src/x86` with `src/ext/x86/x86inc.asm`. The 32-bit ARM assembly, the
+other architectures, the tools, the tests, the examples and the
 documentation were left out.
 
-dav1d is built in portable C for 8-bit pictures, as the owner decided for
-the first step: its speed on the development Mac decides whether the
-assembly is added later. The files whose names end in `_tmpl.c` are
-compiled once with `BITDEPTH=8`. `vendor/dav1d/config/config.h` and
-`config/vcs_version.h`, which belong to Phantom, take the place of the
-headers that meson generates; every architecture switch is off there.
+dav1d decodes 8-bit and high-bit-depth pictures: the files whose names end
+in `_tmpl.c` are compiled once with `BITDEPTH=8` and once with
+`BITDEPTH=16`, which serves 10 and 12 bits. `vendor/dav1d/config/config.h`
+and `config/vcs_version.h`, which belong to Phantom, take the place of the
+headers that meson generates. What depends on the architecture and the
+assembler is tested by `vendor/dav1d/CMakeLists.txt` as the upstream
+`meson.build` tests it, and written into `dav1dAssembly.h` and, for x86-64,
+`config.asm` in the build folder. `TRIM_DSP_FUNCTIONS` is off, unlike an
+upstream release build, so the portable functions stay in the library and
+the processor features can be masked at run time
+(`videoDecoderUseAssembly`).
+
+The assembly is built for arm64 with the C compiler and for x86-64 with
+nasm 2.14 or newer, on macOS, Linux and the Windows cross build;
+`-DPHANTOM_DAV1D_ASSEMBLY=OFF` builds the portable C alone, as does an
+x86-64 build without nasm and a Mac build for several architectures at
+once. dav1d chooses its functions when a decoder opens, from what the
+processor reports: `sysctlbyname` on macOS, `getauxval` on Linux and
+`IsProcessorFeaturePresent` on Windows for arm64, and `cpuid` for x86-64,
+so one program uses NEON, dot products and SVE, or SSE, AVX2 and AVX-512,
+where the processor has them. The objects that nasm writes for macOS carry
+no platform load command, which the linker notes and which upstream's
+builds share.
+
+`videoDecoderTest` decodes every test video with the assembly and in
+portable C and requires the same pictures byte for byte. These figures were
+measured with a decoding loop of dav1d alone (packets in memory) on an
+Apple M5 Pro, while other builds shared the machine, so they vary by about
+a fifth from run to run; `docs/decisions/tenthMilestoneVideo.md` has the
+whole table:
+
+| Video, 1080p | One thread: assembly / C | Every core: assembly / C |
+|---|---|---|
+| The test tour, flat colours, 8 bits | about 2.9 times | about 2 times |
+| Grain over test bars, 34 Mbit/s, 8 bits | about 1.8 to 2 times | about 1.1 times |
+| A zooming fractal, 10 bits | about 2.1 to 2.3 times | about 1.4 times |
+
+The pictures were also identical with and without the assembly, and the
+gains alike (1.8 to 2 times on one thread), in an arm64 Linux container,
+in the x86-64 build of macOS under Rosetta, which offers SSE up to 4.2,
+and in an x86-64 Linux container under Rosetta, which offers AVX2. No
+machine at hand had AVX-512 or a real x86-64 processor, so the AVX-512
+functions were built and linked but not run, and the Windows build was
+compiled and linked but not run.
 
 ## nestegg
 

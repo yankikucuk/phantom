@@ -1,0 +1,32 @@
+/*
+ * The switches of dav1d that depend on the architecture and the assembler,
+ * which vendor/dav1d/CMakeLists.txt tests as the upstream meson.build does
+ * and writes into the build folder; config.h includes this file. A
+ * portable build has every switch off.
+ */
+#ifndef PHANTOM_DAV1D_ASSEMBLY_H
+#define PHANTOM_DAV1D_ASSEMBLY_H
+
+#define HAVE_ASM @dav1dHaveAssembly@
+#define ARCH_AARCH64 @dav1dArchAarch64@
+#define ARCH_X86 @dav1dArchX86@
+#define ARCH_X86_64 @dav1dArchX86@
+
+/* What the arm64 assembler understands: the .arch level and the extensions it may enable. */
+#define HAVE_AS_FUNC 0
+#define HAVE_AS_ARCH_DIRECTIVE @dav1dHaveArchDirective@
+#define AS_ARCH_LEVEL @dav1dArchLevel@
+#define HAVE_AS_ARCHEXT_DOTPROD_DIRECTIVE @dav1dHaveArchextDOTPROD@
+#define HAVE_AS_ARCHEXT_I8MM_DIRECTIVE @dav1dHaveArchextI8MM@
+#define HAVE_AS_ARCHEXT_SVE_DIRECTIVE @dav1dHaveArchextSVE@
+#define HAVE_AS_ARCHEXT_SVE2_DIRECTIVE @dav1dHaveArchextSVE2@
+#define HAVE_DOTPROD @dav1dHaveDOTPROD@
+#define HAVE_I8MM @dav1dHaveI8MM@
+#define HAVE_SVE @dav1dHaveSVE@
+#define HAVE_SVE2 @dav1dHaveSVE2@
+
+/* How the arm64 code asks Linux and FreeBSD what the processor supports. */
+#define HAVE_GETAUXVAL @dav1dHaveGetauxval@
+#define HAVE_ELF_AUX_INFO @dav1dHaveElfAuxInfo@
+
+#endif
