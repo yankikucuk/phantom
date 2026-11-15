@@ -308,6 +308,7 @@ drawn at the refresh rate of the display, between the last two ticks.
 | A, then left click on the ground or the minimap | Attack move: the selection heads there and fights every enemy on the way, shown by a red marker; Escape or a right click gives it up |
 | Alt with a move order | Moves the selection in formation, keeping its shape at the pace of its slowest unit |
 | Tab | Opens the sidebar's other tab |
+| Enter, in a multiplayer game or its lobby | Opens a line of chat; Enter sends it to every player, Escape gives it up |
 | A type's hotkey, such as P for the test game's power plant | Clicks its sidebar button |
 | Arrow keys, or the mouse at the window's edge | Scroll the view |
 | F5 | Saves the game into the quick save |

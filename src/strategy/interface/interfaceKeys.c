@@ -14,6 +14,7 @@ const KeyAction INTERFACE_ACTIONS[INTERFACE_ACTION_COUNT] = {
     [INTERFACE_ACTION_GAME_MENU] = {"gameMenu", "Game menu", PLATFORM_KEY_F10},
     [INTERFACE_ACTION_SKIP] = {"skip", "Skip a cut-scene", PLATFORM_KEY_SPACE},
     [INTERFACE_ACTION_NEXT_TAB] = {"nextTab", "Next sidebar tab", PLATFORM_KEY_TAB},
+    [INTERFACE_ACTION_CHAT] = {"chat", "Chat", PLATFORM_KEY_ENTER},
 };
 
 bool interfaceKeyIsBound(const KeyBindings* bindings, PlatformKey key) {

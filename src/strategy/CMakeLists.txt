@@ -108,6 +108,7 @@ target_link_libraries(phantomScene PUBLIC phantomRender phantomData PRIVATE phan
 # The local player's interface: the selection, orders, the sidebar, placing
 # buildings, and the panels of missions and the lobby.
 add_library(phantomInterface STATIC
+    interface/chatPanel.c
     interface/interface.c
     interface/interfaceKeys.c
     interface/interfaceState.c
@@ -115,7 +116,7 @@ add_library(phantomInterface STATIC
     interface/missionPanel.c
     interface/placement.c
     interface/sidebar.c)
-target_link_libraries(phantomInterface PUBLIC phantomScene phantomUi PRIVATE phantomWarnings)
+target_link_libraries(phantomInterface PUBLIC phantomScene phantomUi phantomNet PRIVATE phantomWarnings)
 
 # The map editor's library: brushes, placing and the history of a map open
 # in the editor, without windows or drawing, so the tests drive it directly.

@@ -27,6 +27,8 @@ typedef enum InterfaceAction {
     INTERFACE_ACTION_SKIP,
     /* Opens the sidebar's other tab. */
     INTERFACE_ACTION_NEXT_TAB,
+    /* Opens the line of chat in a multiplayer game. */
+    INTERFACE_ACTION_CHAT,
     INTERFACE_ACTION_COUNT,
 } InterfaceAction;
 

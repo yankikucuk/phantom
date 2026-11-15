@@ -402,3 +402,17 @@ among turns already sent, so the outbox waits until the target passes
 them. Delays may differ between players, and since only the relay's whole
 turns reach the simulation, the game stays deterministic. The protocol is
 at version 6.
+
+### E2. Chat
+
+The network carries it (`NET_CHAT`): a player sends a line, and the relay
+hands it to every player with the writer's slot, so nobody can speak for
+another; a client keeps the last sixteen lines. The toolkit shows them
+(`strategy/interface/chatPanel.c`): the last six lines at the bottom
+left of the map, each after its writer's name from the lobby, fading after
+twelve seconds, and all of them while the line to type into is open. The
+chat key, Enter by default and bindable as `chat`, opens the line from the
+next frame, so the key that opens it does not also end it; Enter sends,
+Escape gives up, and while the line is open the interface hears no keys.
+The lobby shows the same panel. The engine's widgets gained
+`widgetFocus`, which gives a text field the keyboard without a click.

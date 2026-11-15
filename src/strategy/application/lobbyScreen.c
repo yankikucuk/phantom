@@ -1,5 +1,7 @@
 #include "strategy/application/lobbyScreen.h"
 
+#include "strategy/interface/chatPanel.h"
+
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
 #include "strategy/data/definitionsLoader.h"
@@ -30,6 +32,8 @@ typedef struct LobbyStage {
     PlatformInput input;
     /* When the last frame was drawn, by platformNanoseconds, which times the tooltips. */
     uint64_t lastFrame;
+    /* The players talk in the lobby as they do in the game. */
+    ChatPanel chat;
     char status[STATUS_CAPACITY];
 } LobbyStage;
 
@@ -129,7 +133,7 @@ static void describeConnection(LobbyStage* stage, const MultiplayerSession* sess
 }
 
 static void drawLobby(LobbyStage* stage, Platform* platform, LobbyChoice* choice,
-                      const MultiplayerSession* session) {
+                      MultiplayerSession* session) {
     int width = 0;
     int height = 0;
     platformWindowSize(platform, &width, &height);
@@ -149,7 +153,22 @@ static void drawLobby(LobbyStage* stage, Platform* platform, LobbyChoice* choice
         .windowHeight = (float)height,
     };
     *choice = lobbyPanelUpdate(&stage->widgets, &view);
-    widgetsEnd(&stage->widgets);
+    chatPanelUpdate(&stage->chat, &session->client, seconds);
+    bool wasTyping = stage->chat.typing;
+    chatPanelDescribe(&stage->chat, &stage->widgets, rendererFonts(stage->renderer), (float)width,
+                      (float)height, &session->client);
+    /* Enter opens the line when no other field has the keyboard, from the next frame on. */
+    if (!wasTyping && !widgetsWantText(&stage->widgets) &&
+        stage->input.keysPressed[PLATFORM_KEY_ENTER]) {
+        chatPanelOpen(&stage->chat, &stage->widgets);
+    }
+    if (widgetsEnd(&stage->widgets)) {
+        if (widgetsWantText(&stage->widgets)) {
+            platformStartTextInput(platform);
+        } else {
+            platformStopTextInput(platform);
+        }
+    }
     RenderOverlay overlay = {0};
     RenderPanel panel = {stage->panel->items, stage->panel->count};
     RenderScene scene = {stage->definitions,

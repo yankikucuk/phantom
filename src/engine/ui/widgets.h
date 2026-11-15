@@ -114,6 +114,12 @@ int32_t widgetList(WidgetContext* context, uint32_t id, PanelBox box, float rowH
                    const char* const* labels, uint32_t count, int32_t selected, uint32_t* scroll);
 
 /*
+ * Gives the keyboard to the text field of the number, with the cursor at
+ * the end of its text, as a key that opens a chat line does.
+ */
+void widgetFocus(WidgetContext* context, uint32_t id, const char* text);
+
+/*
  * Gives the widget of the number, drawn in the box this frame, a tooltip
  * with the text, which shows once the mouse has rested on the box.
  */

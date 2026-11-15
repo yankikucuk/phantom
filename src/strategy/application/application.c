@@ -35,6 +35,7 @@
 #include "strategy/data/audioDefinitions.h"
 #include "strategy/data/campaign.h"
 #include "strategy/data/definitionsLoader.h"
+#include "strategy/interface/chatPanel.h"
 #include "strategy/interface/interface.h"
 #include "strategy/match/match.h"
 #include "strategy/multiplayer/multiplayerGame.h"
@@ -549,6 +550,8 @@ typedef struct Screen {
     GameMenuChoice menuChoice;
     /* Whether a game's panel lay under the mouse or held it in the last frame. */
     bool panelsTookMouse;
+    /* The chat of a multiplayer game, whose line, while open, takes the keys. */
+    ChatPanel chat;
     /* The player's settings, read when the match starts, and the keys they bind. */
     GameSettings playerSettings;
     KeyBindings keyBindings;
@@ -876,6 +879,24 @@ static bool showsEnd(const Match* match) {
 }
 
 /*
+ * Describes the chat of a multiplayer game over the map, and opens its
+ * line when the chat key was pressed; the line takes the keys from the
+ * next frame on, so the key that opened it does not also end it.
+ */
+static void describeChat(Screen* screen, const Fonts* fonts, float width, float height) {
+    if (screen->session == NULL) {
+        return;
+    }
+    bool wasTyping = screen->chat.typing;
+    chatPanelDescribe(&screen->chat, &screen->menuWidgets, fonts, width, height,
+                      &screen->session->client);
+    PlatformKey chatKey = interfaceKey(&screen->keyBindings, INTERFACE_ACTION_CHAT);
+    if (!wasTyping && screen->input.keysPressed[chatKey]) {
+        chatPanelOpen(&screen->chat, &screen->menuWidgets);
+    }
+}
+
+/*
  * Adds the game's own panels over the interface's panel while nothing
  * covers the game, or else the game menu or the end of the mission, and
  * keeps what the player chose for the main loop.
@@ -896,6 +917,7 @@ static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel
             gamePanelsDescribe(match->code, &screen->menuWidgets, fonts, &match->definitions,
                                screen->current, screen->localPlayer, width - SIDEBAR_WIDTH, height);
         }
+        describeChat(screen, fonts, width - SIDEBAR_WIDTH, height);
     } else if (screen->menu.page != GAME_MENU_CLOSED) {
         screen->menuChoice =
             gameMenuDescribe(&screen->menu, &screen->menuWidgets, fonts, width, height,
@@ -917,6 +939,9 @@ static void describeMenus(const Match* match, Screen* screen, RenderPanel* panel
 }
 
 static void drawFrame(Match* match, Screen* screen, float blend, float seconds) {
+    if (screen->session != NULL) {
+        chatPanelUpdate(&screen->chat, &screen->session->client, seconds);
+    }
     int width = 0;
     int height = 0;
     platformWindowSize(screen->platform, &width, &height);
@@ -958,6 +983,11 @@ static void drawFrame(Match* match, Screen* screen, float blend, float seconds) 
         heard.leftPressed = false;
         heard.rightPressed = false;
         heard.wheel = 0.0F;
+    }
+    /* While the chat's line is open, the keys are the line's alone. */
+    if (screen->chat.typing) {
+        memset(heard.keys, 0, sizeof heard.keys);
+        memset(heard.keysPressed, 0, sizeof heard.keysPressed);
     }
     interfaceUpdate(&screen->interface, covered ? &quiet : &heard, &screen->camera, &view, seconds);
     RenderOverlay overlay;

@@ -412,6 +412,11 @@ int32_t widgetList(WidgetContext* context, uint32_t id, PanelBox box, float rowH
     return chosen;
 }
 
+void widgetFocus(WidgetContext* context, uint32_t id, const char* text) {
+    context->focused = id;
+    context->cursor = (uint32_t)strlen(text);
+}
+
 void widgetTooltip(WidgetContext* context, uint32_t id, PanelBox box, const char* text) {
     if (mouseOver(context, box)) {
         tooltipHover(&context->tooltip, id, text);
