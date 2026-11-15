@@ -123,6 +123,11 @@ typedef struct ProjectileDefinition {
     Fixed speed;
     /* Zero hits the target alone. */
     Fixed splashRadius;
+    /*
+     * The sprite that phantomArt renders for the projectile, turned along
+     * its flight, or empty for a bright dot. Only the renderer reads it.
+     */
+    char sprite[DEFINITIONS_NAME_CAPACITY];
 } ProjectileDefinition;
 
 typedef struct WeaponDefinition {

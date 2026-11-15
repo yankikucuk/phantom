@@ -62,11 +62,17 @@ units = {
         turret = { turnRate = 150 },
         -- The tank lobs shells that land where the target stood when they
         -- left the barrel, and hurt everything around, but not its own side.
+        -- The renderer draws them from the shell sprite.
         weapon = {
             range = 5,
             damage = 25,
             cooldown = 2,
-            projectile = { speed = 12, arc = "ballistic", splashRadius = 0.8 },
+            projectile = {
+                speed = 12,
+                arc = "ballistic",
+                splashRadius = 0.8,
+                sprite = "shell",
+            },
         },
         build = { cost = { ore = 800 }, time = 12, requires = { "barracks" } },
     },

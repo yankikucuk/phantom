@@ -41,7 +41,8 @@ and their hashes stay as they were.
   the shooter's `impact` sound there.
 - **Picture.** The renderer draws each projectile as a bright dot with a
   short trail, blended between the snapshots by its serial number, and a
-  flash where one landed.
+  flash where one landed. A projectile may name a sprite, as described
+  below, and is then drawn from it.
 - **State.** Snapshots carry the projectiles, the state hash covers them
   when any fly, and saved games keep them in the second version of the
   simulation's section; a saved game of the first version loads with none
@@ -49,8 +50,26 @@ and their hashes stay as they were.
 
 The proving ground's tank now lobs ballistic shells with a small splash.
 
+### Sprites
+
+The owner then asked for projectiles drawn from sprites, as units are. A
+projectile's table may name a `sprite`, which phantomArt renders from a
+model and recipe in the models folder like any other; the art tool now
+gathers the sprites of projectiles with those of entity types and props.
+The renderer finds the sprite of each shooter type's projectile and draws
+it in the facing nearest the projectile's heading, which it takes from
+where the projectile was a tick before, at its height in the air, with the
+shadow of the sprite's first part on the ground beneath it. The parts that
+take the owner's colour take the shooter's. A projectile without a sprite,
+or whose sprite the sheet lacks, stays a dot. The sprite only changes the
+picture, so it stays out of the definitions' hash.
+
+The proving ground's tank fires `shell`, a pointed shell with a brass band
+and a glowing tracer, rendered in sixteen facings. `spriteTest` draws one
+in flight and checks that the shell's pixels change the ground there and
+that no dot is drawn.
+
 ## Postponed
 
 - Craters that landings leave on the ground, which wait for runtime decals.
-- Sprites for projectiles, rendered by phantomArt like the units.
 - Projectiles that obstacles or cliffs stop.

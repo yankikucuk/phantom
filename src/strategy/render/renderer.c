@@ -117,6 +117,8 @@ struct Renderer {
     SpriteSheet sheet;
     /* The sprite of every entity type in the sheet, or -1 for the placeholder. */
     int32_t spriteOfType[DEFINITIONS_MAX_ENTITY_TYPES];
+    /* The sprite of the projectile that every entity type fires, or -1 for a dot. */
+    int32_t spriteOfProjectile[DEFINITIONS_MAX_ENTITY_TYPES];
     /* The level of the sheet that this frame draws, and the screen size of one of its pixels. */
     uint32_t level;
     float spriteScale;
@@ -370,30 +372,36 @@ static bool uploadAtlas(Renderer* renderer) {
  * Finds the sprite of every entity type in the sheet. A type whose sprite
  * is missing keeps its placeholder, and the renderer says so once.
  */
+/* Returns the sheet's sprite of the name, or -1 with a warning when the sheet lacks it. */
+static int32_t findSprite(const Renderer* renderer, const char* name, const char* fallback) {
+    int32_t sprite = renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
+    if (sprite < 0) {
+        fprintf(stderr, "phantom: the sprite %s is missing, so %s is drawn\n", name, fallback);
+    }
+    return sprite;
+}
+
 static void matchSprites(Renderer* renderer, const GameDefinitions* definitions) {
     for (uint32_t type = 0; type < DEFINITIONS_MAX_ENTITY_TYPES; type++) {
         renderer->spriteOfType[type] = -1;
+        renderer->spriteOfProjectile[type] = -1;
+    }
+    for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
+        const char* name = definitions->entityTypes[type].weapon.projectile.sprite;
+        if (name[0] != '\0') {
+            renderer->spriteOfProjectile[type] = findSprite(renderer, name, "a dot");
+        }
     }
     for (uint32_t type = 0; type < definitions->entityTypeCount; type++) {
         const char* name = definitions->entityTypes[type].sprite;
         if (name[0] == '\0') {
             continue;
         }
-        int32_t sprite =
-            renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
-        if (sprite < 0) {
-            fprintf(stderr, "phantom: the sprite %s is missing, so a placeholder is drawn\n", name);
-        }
-        renderer->spriteOfType[type] = sprite;
+        renderer->spriteOfType[type] = findSprite(renderer, name, "a placeholder");
     }
     for (uint32_t prop = 0; prop < renderer->props.count; prop++) {
         const char* name = renderer->props.props[prop].sprite;
-        int32_t sprite =
-            renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
-        if (sprite < 0) {
-            fprintf(stderr, "phantom: the sprite %s is missing, so a placeholder is drawn\n", name);
-        }
-        renderer->spriteOfProp[prop] = sprite;
+        renderer->spriteOfProp[prop] = findSprite(renderer, name, "a placeholder");
     }
 }
 
@@ -580,11 +588,15 @@ static void projectRectangle(const Renderer* renderer, const Camera* camera, flo
     corners[3] = groundPoint(renderer, camera, x - alongX + acrossX, y - alongY + acrossY);
 }
 
+/* Returns the point on a whole pixel of the drawable, so sprites stay sharp. */
+static ScreenPoint onWholePixel(const Renderer* renderer, ScreenPoint point) {
+    float density = renderer->density;
+    return (ScreenPoint){roundf(point.x * density) / density, roundf(point.y * density) / density};
+}
+
 /* Returns the anchor of an entity's sprite: its position, on a whole pixel of the drawable. */
 static ScreenPoint spriteAnchor(const Renderer* renderer, const DrawnEntity* entity) {
-    float density = renderer->density;
-    return (ScreenPoint){roundf(entity->centre.x * density) / density,
-                         roundf(entity->centre.y * density) / density};
+    return onWholePixel(renderer, entity->centre);
 }
 
 /* Sets the enclosing rectangle from the selection bounds of the sprite's facing. */
@@ -1096,6 +1108,30 @@ static void drawFog(Renderer* renderer, const Camera* camera, const RenderScene*
     }
 }
 
+/*
+ * Draws a projectile from its sprite, in the facing nearest its heading:
+ * the shadow of the first part on the ground beneath it, when the sprite
+ * has one, and every part at its place in the air.
+ */
+static void drawProjectileSprite(Renderer* renderer, int32_t spriteNumber, ScreenPoint place,
+                                 ScreenPoint ground, Angle heading, Color owner) {
+    const SpriteIndex* index = &renderer->sheet.index;
+    const Sprite* sprite = &index->sprites[spriteNumber];
+    const SpritePart* base = &index->parts[sprite->firstPart];
+    const SpriteAnimation* shadowed = pickAnimation(index, base, false);
+    if (shadowed->hasShadows) {
+        addScaledImage(renderer, frameImage(index, sprite, shadowed, heading, 0, true),
+                       onWholePixel(renderer, ground), renderer->spriteScale, WHITE, WHITE);
+    }
+    for (uint32_t number = 0; number < sprite->partCount; number++) {
+        const SpritePart* part = &index->parts[sprite->firstPart + number];
+        const SpriteAnimation* animation = pickAnimation(index, part, false);
+        addScaledImage(renderer, frameImage(index, sprite, animation, heading, 0, false),
+                       onWholePixel(renderer, place), renderer->spriteScale, WHITE, owner);
+    }
+    usePlaceholderAtlas(renderer);
+}
+
 /* Returns where a projectile stood in the previous snapshot, by its serial number, if it did. */
 static const ProjectileView* previousProjectile(const WorldSnapshot* previous, uint32_t* cursor,
                                                 uint32_t serial) {
@@ -1137,6 +1173,18 @@ static void drawProjectiles(Renderer* renderer, const Camera* camera, const Rend
             z = fromZ + (z - fromZ) * scene->blend;
         }
         ScreenPoint head = cameraToScreen(camera, x, y, z);
+        int32_t sprite = after->shooterType < DEFINITIONS_MAX_ENTITY_TYPES
+                             ? renderer->spriteOfProjectile[after->shooterType]
+                             : -1;
+        if (sprite >= 0) {
+            Angle heading = before != NULL ? angleOfVector(after->position.x - before->position.x,
+                                                           after->position.y - before->position.y)
+                                           : 0;
+            ScreenPoint ground = cameraToScreen(camera, x, y, renderGroundHeight(scene->map, x, y));
+            Color owner = playerColor(scene->map, after->owner);
+            drawProjectileSprite(renderer, sprite, head, ground, heading, owner);
+            continue;
+        }
         spriteBatchAddLine(&renderer->batch, tail, head, 2.0F, renderer->atlas.plain,
                            PROJECTILE_TRAIL);
         spriteBatchAddRectangle(&renderer->batch, head.x - 3.0F, head.y - 3.0F, 6.0F, 6.0F,

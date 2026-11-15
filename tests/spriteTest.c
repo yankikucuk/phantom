@@ -6,7 +6,8 @@
  * the drawn frame there: a pixel of a tank that takes the owner's colour
  * must show that player's colour, and a pixel of the outpost's shadow that
  * the outpost does not cover must darken the ground that a frame without
- * entities shows.
+ * entities shows. A tank's shell in flight must be drawn from the shell
+ * sprite at its height, not as the dot of projectiles without one.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -24,6 +25,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     SKIPPED = 77,
@@ -187,6 +189,58 @@ static void checkShadow(const GraphicsImage* frame, const GraphicsImage* ground,
     CHECK(checked >= 4);
 }
 
+/*
+ * Draws a snapshot that holds nothing but one of the tank's shells high
+ * over the middle of the map, and checks that the pixels of the shell's
+ * image change the ground there, while the dot of a projectile without a
+ * sprite appears nowhere near.
+ */
+static void checkShell(const Match* match, const Sheet* sheet, const Camera* camera,
+                       ViewDefinition view, const GraphicsImage* ground) {
+    int32_t tank = definitionsFindEntityType(&match->definitions, "tank");
+    CHECK(tank >= 0 &&
+          strcmp(match->definitions.entityTypes[tank].weapon.projectile.sprite, "shell") == 0);
+    static WorldSnapshot flight;
+    flight = (WorldSnapshot){.tick = TICKS, .projectileCount = 1};
+    float x = (float)match->map.width / 2.0F;
+    float y = (float)match->map.height / 2.0F;
+    float z = 1.5F;
+    flight.projectiles[0] = (ProjectileView){
+        .serial = 1,
+        .position = {(Fixed)(x * FIXED_ONE), (Fixed)(y * FIXED_ONE), (Fixed)(z * FIXED_ONE)},
+        .owner = 0,
+        .shooterType = (uint16_t)tank,
+    };
+    GraphicsImage frame;
+    CHECK(drawFrame(match, &flight, camera, view, &frame));
+    const SpriteImage* image = imageOf(&sheet->index, "shell", 0, 0, false);
+    ScreenPoint head = cameraToScreen(camera, x, y, z);
+    ScreenPoint anchor = {roundf(head.x), roundf(head.y)};
+    uint32_t changed = 0;
+    for (uint32_t row = 0; row < image->height; row += sheet->ratio) {
+        for (uint32_t column = 0; column < image->width; column += sheet->ratio) {
+            if (sheetPixel(&sheet->colors, sheet, image, column, row)[3] < 200) {
+                continue;
+            }
+            float left = anchor.x + ((float)column - (float)image->anchorX) / (float)sheet->ratio;
+            float top = anchor.y + ((float)row - (float)image->anchorY) / (float)sheet->ratio;
+            Pixel drawn = framePixel(&frame, left, top);
+            Pixel open = framePixel(ground, left, top);
+            changed += abs(brightness(drawn) - brightness(open)) > 30;
+        }
+    }
+    CHECK(changed >= 4);
+    for (int offsetY = -3; offsetY <= 3; offsetY++) {
+        for (int offsetX = -3; offsetX <= 3; offsetX++) {
+            Pixel pixel = framePixel(&frame, head.x + (float)offsetX, head.y + (float)offsetY);
+            bool dot = pixel.red > 240 && pixel.green > 200 && pixel.green < 228 &&
+                       pixel.blue > 105 && pixel.blue < 135;
+            CHECK(!dot);
+        }
+    }
+    graphicsFreeImage(&frame);
+}
+
 static Angle turnBetween(Angle first, Angle second) {
     int32_t difference = angleDifference(first, second);
     return (Angle)(difference < 0 ? -difference : difference);
@@ -227,6 +281,7 @@ static bool checkView(const Match* match, const WorldSnapshot* snapshot, ViewPro
         checkOwnerColour(&frame, &sheet, &camera, tank, tank->owner == 0);
     }
     checkShadow(&frame, &ground, &sheet, &camera, &entities[0]);
+    checkShell(match, &sheet, &camera, view, &ground);
     releaseSheet(&sheet);
     graphicsFreeImage(&frame);
     graphicsFreeImage(&ground);

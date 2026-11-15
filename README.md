@@ -98,7 +98,7 @@ cmake --preset windowsCross
 cmake --build --preset windowsCross
 ```
 
-The engine is then `build/windowsCross/src/phantom.exe`, beside the map
+The engine is then `build/windowsCross/src/programs/phantom.exe`, beside the map
 editor `phantomEdit.exe`, and the tests
 are in `build/windowsCross/tests/`. Each test is a program that exits
 with status 0 when it passes.
@@ -219,7 +219,7 @@ Run the program from the repository root, because it finds the test game
 in `games/proving`:
 
 ```sh
-build/default/src/phantom
+build/default/src/programs/phantom
 ```
 
 This opens a window titled "Phantom" with the map called the crossing.
@@ -517,7 +517,7 @@ writing opponents is listed at the top of `src/strategy/opponent/opponentApi.c`.
 ## Playing the test mission
 
 ```sh
-build/default/src/phantom --mission foothold
+build/default/src/programs/phantom --mission foothold
 ```
 
 The foothold is the test mission of `games/proving`. A mission is a map
@@ -578,8 +578,8 @@ in the `PHANTOM_BLENDER` environment variable, or with `--blender`. Run it
 from the repository root:
 
 ```sh
-build/default/src/phantomArt render   # renders every changed model into build/art/frames
-build/default/src/phantomArt pack     # packs the frames of both views into games/proving/sprites
+build/default/src/programs/phantomArt render   # renders every changed model into build/art/frames
+build/default/src/programs/phantomArt pack     # packs the frames of both views into games/proving/sprites
 ```
 
 `render` runs Blender without a window on `tools/blender/renderSprites.py`
@@ -595,7 +595,8 @@ three test models takes about a minute.
 
 To add a sprite, write a model script with the helpers of
 `tools/blender/modelKit.py` and a recipe in the models folder, name the
-recipe with `sprite = "name"` in a definition, then render and pack.
+recipe with `sprite = "name"` in an entity type, a weapon's projectile or a
+prop, then render and pack.
 `docs/decisions/thirdMilestoneSecondPart.md` describes the camera, the
 light, the layers, the packer and the index.
 

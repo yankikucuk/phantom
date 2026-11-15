@@ -134,7 +134,8 @@ static bool addRecipe(ArtWork* work, const char* sprite, char* error, size_t err
 
 /*
  * Loads the definitions, the sprite settings and the recipe of every
- * sprite that the entity types and the props of the game name.
+ * sprite that the entity types, their projectiles and the props of the
+ * game name.
  */
 static bool loadWork(ArtWork* work) {
     char error[ERROR_CAPACITY];
@@ -144,7 +145,9 @@ static bool loadWork(ArtWork* work) {
                   spriteSettingsLoad(game, &work->sprites, error, sizeof error) &&
                   propSetLoad(game, &props, error, sizeof error);
     for (uint32_t type = 0; loaded && type < work->definitions.entityTypeCount; type++) {
-        loaded = addRecipe(work, work->definitions.entityTypes[type].sprite, error, sizeof error);
+        const EntityDefinition* entityType = &work->definitions.entityTypes[type];
+        loaded = addRecipe(work, entityType->sprite, error, sizeof error) &&
+                 addRecipe(work, entityType->weapon.projectile.sprite, error, sizeof error);
     }
     for (uint32_t prop = 0; loaded && prop < props.count; prop++) {
         loaded = addRecipe(work, props.props[prop].sprite, error, sizeof error);
