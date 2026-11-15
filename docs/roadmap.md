@@ -108,19 +108,24 @@ way, the measurements and the postponed parts are described in
 These parts were postponed and are not yet scheduled in a milestone:
 
 - Units that wait for their route stand still instead of moving along
-  the coarse route.
+  the coarse route. (Since the tenth milestone they walk greedy legs
+  toward their goal instead; see `docs/decisions/tenthMilestoneSimulation.md`.)
 - Terrain heights other than zero, with a depth buffer and picking
   against the height field. (Done in the sixth milestone.)
 - Decals, props, normal maps for the terrain materials and lighting.
-  (Decals and props came in the sixth milestone, lighting in the ninth;
-  normal maps for the materials are still open.)
+  (Decals and props came in the sixth milestone, lighting in the ninth,
+  normal maps for the materials in the tenth.)
 - Drawing only the visible pieces of the terrain mesh on large maps.
   (Done in the ninth milestone.)
 - Formations for groups that follow a flow field. (Moves in formation
   came in the ninth milestone.)
-- Tuning the memory of the route finding for the largest maps.
+- Tuning the memory of the route finding for the largest maps. (The
+  tenth milestone set the largest map at 512 by 512 cells and measured
+  what it costs; nothing needed shrinking.)
 - Running the GPU tests on Linux, which the container cannot (it has no
-  graphics card), and the shaders on Windows.
+  graphics card), and the shaders on Windows. (The container draws with
+  Mesa's lavapipe since the tenth milestone; the shaders on Windows are
+  still open.)
 
 The second part of the third milestone is complete as well. Three test
 models, a tank with a turret, a rifleman with a walk cycle and an outpost
@@ -146,10 +151,11 @@ in a milestone:
 - Drawing the normal and emissive layers, for dynamic lighting, lamps and
   muzzle flashes. (Done in the ninth milestone.)
 - Turrets that turn about a pivot away from the model's origin, and
-  shadows that turn with the turret.
+  shadows that turn with the turret. (Done in the tenth milestone.)
 - Shadows that follow the terrain's height.
 - Picking units by the pixels of their sprites.
 - Rendering several models at once, and only the view a game uses.
+  (Done in the tenth milestone.)
 
 ## The fourth milestone
 
@@ -178,11 +184,12 @@ These parts of the first part were postponed and are not yet scheduled.
 The second part has since built the defences that stop without power, the
 primary factory and the real fonts, so they are no longer listed.
 
-- Power plants that make less when damaged.
+- Power plants that make less when damaged. (Done in the tenth
+  milestone, for the buildings that a game marks.)
 - Harvesters that spread over the cells of a field, a spatial index for
   very many fields, fields that grow back, and maps with more than 16384
   cells of resources. (Spreading and regrowth came in the ninth
-  milestone; the index and the limit are still open.)
+  milestone, the index and the end of the limit in the tenth.)
 - Keyboard shortcuts, tooltips and scrolling for the sidebar. (Done in the
   ninth milestone.)
 - Animations for placing and selling buildings. (Done in the ninth
@@ -218,10 +225,11 @@ in a milestone:
 - The `.phx` packages of maps and missions, campaigns, and the generated
   documentation and version number of the mission interface. (Packages
   came in the sixth milestone, the rest in the ninth.)
-- Missions that create buildings.
-- A single-channel glyph atlas. (Characters beyond Latin Extended-A, text
-  from right to left and complex scripts were done in the ninth
-  milestone; see `docs/decisions/ninthMilestone.md`, F4.)
+- Missions that create buildings. (Done in the tenth milestone.)
+- A single-channel glyph atlas. (Done in the tenth milestone. Characters
+  beyond Latin Extended-A, text from right to left and complex scripts
+  were done in the ninth milestone; see `docs/decisions/ninthMilestone.md`,
+  F4.)
 - An end screen for missions beyond the banner. (Done in the ninth
   milestone.)
 
@@ -368,11 +376,50 @@ notes of each milestone, leave without a note of being done: among them
 units that move along the coarse route while they wait,
 damaged power plants, missions that create buildings, turrets that turn
 about their own pivot, picking by the pixels of sprites, matchmaking and
-ways through routers.
+ways through routers. (The tenth milestone did the first four; waiting
+units walk greedy legs toward their goal rather than the coarse route.)
+
+## The tenth milestone: the leftovers of the engine
+
+The tenth milestone takes the items that the postponed lists left open
+and that the owner chose to do on the engine before the first game, in
+six tracks run side by side, each placed in the engine's core, the
+network or the strategy toolkit by the criterion of the ninth. It is
+complete, and the engine's version rose to 0.2.0 with it, so builds with
+and without it refuse each other in multiplayer. The overview is in
+`docs/decisions/tenthMilestone.md`, and each track has a note of its own.
+
+- The simulation: power plants that make less when damaged, buildings
+  that missions create with `world.createBuildings`, maps of 512 by 512
+  cells with resources in every cell and an index of the fields, and
+  units that walk while their route waits. They walk greedy legs toward
+  their goal rather than the coarse route, which a waiting unit does not
+  have yet.
+- The art: turrets that turn about their own pivot with shadows that
+  turn with them, a shadow mask in which overlapping shadows darken
+  once, and an art tool that renders several models at once and only the
+  game's view.
+- Drawing: a single-channel glyph atlas, hills shaded smoothly through
+  normals in the mesh, normal maps for the materials of terrain sets, and
+  roads along curves, kept in version 2 of `terrain.bin`.
+- Sound: music that follows the battle, resampling by a windowed sinc,
+  the SIMD code of libopus, and mixing for quad, 5.1 and 7.1.
+- Video: an intro before the menus, `mission.onVideoEnded`, pausing and
+  seeking, a volume for the sound of videos, dav1d's assembly, 10-bit
+  pictures and transparent videos.
+- Linux: the drawing tests run in the container on Mesa's lavapipe, and
+  `--no-gpu` keeps a run without a graphics device.
+
+The owner set aside picking by the pixels of sprites, matchmaking and
+ways through routers, testing on a real Windows machine, the whole
+bidirectional algorithm of Unicode (UAX #9), and the licence and the
+public repository; they stay open, with the other items of the postponed
+lists that carry no note of being done.
 
 ## Platforms
 
 Windows builds are produced by cross-compiling on a Mac with Clang and
-MinGW, and they are tested on a real Windows machine. Linux builds are
-tested in a Debian container on the Mac with `tools/linux/testInDocker.sh`,
-which runs every test but those that draw.
+MinGW; testing them on a real Windows machine is still open. Linux builds
+are tested in a Debian 13 container on the Mac with
+`tools/linux/testInDocker.sh`, which runs every test, those that draw on
+Mesa's lavapipe, a Vulkan driver that runs on the processor.
