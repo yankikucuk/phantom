@@ -18,7 +18,7 @@ the simulation, the game data or any mods.
 
 ## Project status
 
-The first four milestones are in place. The skeleton brought the build
+The first ten milestones are in place. The skeleton brought the build
 system, the vendored libraries and the core library. The first playable
 slice added the Lua script host, game
 definitions and maps written in Lua, the entity component system with
@@ -56,7 +56,16 @@ props as well. The seventh milestone has begun with multiplayer games in
 lockstep over the network, hosted and joined from a lobby. The eighth
 milestone turned the engine into a kit: one shared library with public
 headers, a CMake package, a project template and tools, with games made
-outside the repository in C. The planned order of work is described in
+outside the repository in C. The ninth milestone made finished games
+possible: a front end with menus, campaigns, a generated reference of the
+interfaces, flying units, formations, lit sprites, BC7 atlases, chat, and
+text beyond Latin letters. The tenth closed most of the leftovers: damaged
+power plants, buildings that missions create, maps of 512 by 512 cells,
+units that walk while their route waits, turrets that turn about their own
+pivot, smooth hills with normal maps and curved roads, music that follows
+the battle, surround sound, an intro, pausing and seeking in videos, 10-bit
+and transparent videos, and the drawing tests on Linux; the engine's version
+is now 0.2.0. The planned order of work is described in
 `docs/roadmap.md`.
 
 ## Making a game
@@ -82,6 +91,10 @@ with `--mod <folder or file.phm>`, where the game allows them.
   Homebrew's LLVM (`brew install llvm`).
 - For the Windows build, Homebrew's LLVM and MinGW-w64
   (`brew install llvm mingw-w64`).
+- Optionally nasm 2.14 or newer (`brew install nasm`), which builds dav1d's
+  x86-64 assembly for the Windows build and for x86-64 Linux; without it
+  those builds decode videos in portable C. The arm64 assembly needs
+  nothing beyond the C compiler.
 
 SDL3, Lua and stb_truetype are part of the repository, so no other
 libraries need to be installed. The shaders are committed in their
@@ -175,8 +188,14 @@ headless runs save a frame of each view; without a graphics card these
 tests report themselves as skipped. The terrain drawing test checks that
 hills are shaded smoothly, that flat ground without normal maps keeps its
 texture's colour and that normal maps lean the light the right way, and
-prints how long a frame of the terrain of a map of 1024 by 1024 cells
-takes.
+prints how long a frame of the terrain of a generated map of 1024 by 1024
+cells takes, twice the edge that maps may have. The road curve test checks
+that roads pass through the points they were laid through and never run
+backwards. The largest map test loads a map of 512 by 512 cells with ore in
+122764 cells, lets four computer opponents play it, saves and loads it, and
+refuses a map of 513 cells. The waiting walk test keeps the route planner
+busy and requires a unit ordered then to set out within the same tick and
+still arrive.
 
 The sprite index test loads the committed frame index of both views and
 maps facing angles to rendered facings, the packer test packs random
@@ -184,7 +203,9 @@ rectangles and a few synthetic frames and requires the same bytes twice,
 and the render cache test checks that unchanged models are skipped. The
 sprite test draws the skirmish map with its sprites in both views, saves
 both frames as PNG files in `build/<preset>/tests`, and checks owner
-colours, shadows and turrets that point away from their hulls. The sidebar
+colours, shadows and turrets that point away from their hulls and stand at
+the pivot of the hull's facing, and the shadow mask test requires
+overlapping shadows to darken the ground only once. The sidebar
 test plays the scripted game until a power plant waits to be placed, drives
 the interface in its own process to place it, saves `sidebarFront.png` and
 `sidebarIsometric.png` there as well, and checks the green and red
@@ -242,10 +263,13 @@ does nothing.
 The audio test decodes FLAC, WAV at another rate and Opus made by
 libopusenc, streams and loops music, and checks the mixer's panning,
 fading, volumes, limit of audible sounds, merging of repeated sounds and
-giving way. The game audio test decodes every sound of the proving ground,
-listens to the scripted battle, whose shots and deaths must start sounds,
-plays the units' answers through the interface's cues, and refuses
-malformed `audio.lua` and `settings.lua` files. The sound packing test packs
+giving way, and the panning over quad, 5.1 and 7.1. The resampler test
+requires masters at 44.1, 22.05 and 96 kHz to come to 48 kHz without
+audible distortion or folded tones, and the battle music test the levels of
+`battleMusic` and their hysteresis. The game audio test decodes every
+sound of the proving ground, listens to the scripted battle, whose shots
+and deaths must start sounds and turn the music to the battle loop, plays
+the units' answers through the interface's cues, and refuses malformed `audio.lua` and `settings.lua` files. The sound packing test packs
 a small game folder, skips unchanged masters, encodes a changed one again
 and plays the Opus file once the master is gone. The production test checks
 the new events, and the mission test the mission's sounds and music and the
@@ -253,14 +277,18 @@ upgrade of a mission section of the first version.
 
 The video decoder test decodes every picture and the sound of the small
 test video, also when the sound is read first, refuses files that are no
-WebM video and measures how fast the 1080p video decodes. The video player
-test reads the English and Turkish subtitles, refuses a malformed one, and
-plays the video silently and through a mixer, whose sound must set the
-clock. The video render test draws a decoded picture through the video
-shader and compares its colours with a conversion on the processor, and the
-interface test checks the layout of cut-scenes and panel videos.
+WebM video, decodes the 10-bit and the transparent fixtures, seeks exactly,
+requires the same pictures from dav1d's assembly and its portable C, and
+measures how fast the 1080p video decodes. The video player test reads the
+English and Turkish subtitles, refuses a malformed one, plays the video
+silently and through a mixer, whose sound must set the clock, and pauses,
+seeks and skips it with the keys. The video render test draws a decoded
+picture through the video shader and compares its colours with a conversion
+on the processor, in 8 and 10 bits and over the map for a transparent
+video, and plays the intro's screen on an offscreen window; the interface
+test checks the layout of cut-scenes and panel videos.
 
-The test `floatCheck` fails if any file in `src/simulation` contains
+The test `floatCheck` fails if any file in `src/strategy/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
 the shaders no longer match their sources. Some tests run the test game's
 program, which CTest starts from `tests/game`, where its data lies.
@@ -300,7 +328,9 @@ buildings, on open ground without ore. The barracks and the refinery need
 a power plant, the vehicle factory a refinery, the tank and the outpost a
 barracks. When your buildings use more power than they make, everything is
 produced at half speed, and the outposts, which need power, stop firing.
-The new buildings and the harvester are drawn as placeholder shapes.
+The new buildings and the harvester are drawn as placeholder shapes. A
+damaged power plant makes only the share of its power that its health is
+of its maximum.
 
 Riflemen, tanks and outposts are drawn from sprites rendered in Blender,
 with their owner's colour and their shadows, and a tank's turret turns
@@ -333,7 +363,9 @@ drawn at the refresh rate of the display, between the last two ticks.
 | F5 | Saves the game into the quick save |
 | F9 | Loads the quick save |
 
-During a cut-scene, Escape or Space skips it.
+During a cut-scene, Escape or Space skips it, P pauses it and lets it go
+on, and the left and right arrows, the keys that scroll the view, go five
+seconds back and ahead.
 
 Every key of the table, and F10 for the game menu, can be bound to another
 key on the Keys page of the settings, in the main menu or the game menu:
@@ -403,6 +435,8 @@ giving orders work the same way in both views.
 | `--load file.phs` | Continues a saved game, which brings its own map, mission and seed |
 | `--save file.phs` | With `--headless`, saves the game it ends with |
 | `--video file.webm` | Plays the video as a cut-scene before the game; a headless run decodes it and reports its pictures |
+| `--no-intro` | Leaves out the intro video that `game.lua` names, which otherwise plays once before the menus |
+| `--no-fog` | Plays the match without the fog of war |
 | `--opponent player=script[:level]` | Lets the opponent of `opponents/script.lua` play the player, counted from 1, at the level `easy`, `normal` (the default) or `hard`; may be given once per player |
 | `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map and the sidebar |
 
@@ -449,9 +483,17 @@ like any other. A replay cannot be saved.
 
 The audio plays the sounds that a game's `audio.lua` names: shots, deaths
 and placed buildings where they happen, the answers of units, the
-announcements of finished production and the music. The proving ground's
-sounds and music are synthesized by `tools/audio/makeTestSounds.py`, which
-writes them as FLAC masters into `tests/game/data/assets`.
+announcements of finished production and the music. With `battleMusic`,
+the music follows the battle around the player: the proving ground
+switches from its calm loop to its battle loop when fighting flares up,
+and back once it has stayed quiet for fifteen seconds, unless a mission
+has chosen its music. The mix follows the device's speakers, stereo, quad,
+5.1 or 7.1, with sounds up the screen in front and those down the screen
+behind. Sounds that are not at 48 kHz are resampled while they load; music
+must be at 48 kHz. The proving ground's sounds and music are synthesized
+by `tools/audio/makeTestSounds.py`, which writes them as FLAC masters into
+`tests/game/data/assets`; `docs/decisions/tenthMilestoneAudio.md` explains
+the choices.
 
 The volumes are kept in `settings.lua` in the player's folder for the game,
 beside the saved games, which the first start writes with defaults:
@@ -680,10 +722,15 @@ game names them in `game.lua`, so another game can bring its own.
 | Labels, buttons, messages and the text of missions | Chakra Petch SemiBold, by Cadson Demak | SIL Open Font License 1.1, `chakraPetchOfl.txt` |
 | Headings and numbers, such as the stock, the power and titles | Oxanium SemiBold, by Severin Meyer | SIL Open Font License 1.1, `oxaniumOfl.txt` |
 
+Letters that these lack, such as Arabic and Hebrew, come from Noto Sans
+Arabic and Noto Sans Hebrew, which `game.lua` names as fallbacks, under the
+same licence (`notoOfl.txt`).
+
 The glyphs are rasterised with stb_truetype at the pixel density of the
-display, so text stays sharp on high-density screens. Texts are UTF-8, and
-the fonts cover the Latin alphabets, Turkish included. `credits.md` beside
-the fonts records where each file comes from.
+display, so text stays sharp on high-density screens, into a glyph atlas of
+one channel. Texts are UTF-8; the Latin alphabets, Turkish included, and
+Arabic and Hebrew are shaped and written in their direction. `credits.md`
+beside the fonts records where each file comes from.
 
 ## Rendering and packing the art
 
@@ -780,6 +827,13 @@ The decisions below are listed in the order in which they were made.
 29. [The layers of the engine](docs/decisions/engineLayers.md)
 30. [The engine as a kit for making games](docs/decisions/engineSdk.md)
 31. [The ninth milestone: from a kit to finished games](docs/decisions/ninthMilestone.md)
+32. [The tenth milestone: the leftovers of the engine](docs/decisions/tenthMilestone.md), with the notes of its tracks:
+    [the simulation](docs/decisions/tenthMilestoneSimulation.md),
+    [the art](docs/decisions/tenthMilestoneArt.md),
+    [drawing](docs/decisions/tenthMilestoneDrawing.md),
+    [audio](docs/decisions/tenthMilestoneAudio.md),
+    [video](docs/decisions/tenthMilestoneVideo.md) and
+    [the drawing tests on Linux](docs/decisions/tenthMilestoneLinuxGpu.md)
 
 ## Layout
 
@@ -803,16 +857,16 @@ test enforces.
 | Path | Purpose |
 |---|---|
 | `src/engine/core` | Memory arenas and pools, handles, fixed-point math, angles, random numbers and the state hash |
-| `src/engine/platform` | The window, input, timing, the GPU device and its pipelines, the audio output and file dialogs; the only code that uses SDL |
+| `src/engine/platform` | The window, input, timing, the GPU device and its pipelines, the audio output, file dialogs and child processes; the only code that uses SDL |
 | `src/engine/script` | The Lua host and its sandbox, and the values that scripts keep in saved games; the only code that uses the Lua interface |
 | `src/engine/data` | Reading Lua tables into C values, the player's settings, the capacities of names, and the definitions of the view and the fonts |
-| `src/engine/terrain` | Terrain sets, material weights, the fixed-point heights of the ground, and props |
+| `src/engine/terrain` | Terrain sets, material weights, the fixed-point heights of the ground and the shadows of hills, the curves of roads, and props |
 | `src/engine/render` | The camera for both views, the ground renderer of the terrain and its decals, the panel renderer of boxes, texts and videos, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
-| `src/engine/ui` | The widgets of tool panels, the panel builder that fits and wraps text, and the panel of a cinematic video |
-| `src/engine/sound` | Decoding sounds, streaming music and the mixer |
-| `src/engine/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
+| `src/engine/ui` | The widgets of tool panels, the panel builder that fits and wraps text, tooltips, key bindings, the menus and the screens drawn without a map, the panel of a cinematic video and the screen that plays an intro |
+| `src/engine/sound` | Decoding sounds, resampling them to 48 kHz, streaming music and the mixer |
+| `src/engine/video` | Decoding videos with nestegg, dav1d and libopus, playing, pausing and seeking them in time with their sound, their keys, and their SRT subtitles |
 | `src/engine/save` | Writing and reading saved game files and their checked sections |
-| `src/engine/pack` | Encoding sound masters into Opus for release |
+| `src/engine/pack` | Encoding sound masters into Opus and sprite pages into BC7 for release |
 | `src/engine/art` | The rectangle packer of atlas pages and the render cache of the sprite pipeline |
 | `src/network` | The messages, the client's lockstep, the relay that hands out whole turns, the server and the ENet transport |
 | `src/strategy/simulation` | The deterministic game simulation with its entities, systems, commands, route finding, sight, saved state and the questions that opponents ask, which uses no floating point |
@@ -824,7 +878,8 @@ test enforces.
 | `src/strategy/multiplayer` | A match run in lockstep through the network, the encoding of its commands, and the session of client and relay on one machine |
 | `src/strategy/render` | The scene renderer, which draws the simulation's snapshots on the engine's ground, the craters, the fog of war, the minimap and the panels |
 | `src/strategy/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the lobby panel and the preview of building placement |
-| `src/strategy/audio` | The sound of a game's events |
+| `src/strategy/audio` | The sound of a game's events, and the music that follows the battle |
+| `src/strategy/behaviour` | The Lua behaviours that mods give entities |
 | `src/strategy/editor` | The map editor's library: the open map, its brushes for materials, classes, heights and resources, placing units, decals, props and areas, and the history of undo and redo, without windows so its tests drive it directly |
 | `src/strategy/application` | The application of a strategy game, which `phantomRun` runs: the command line, the main loop of the window, the headless mode, the lobby screen and the headless multiplayer game |
 | `src/strategy/art` | The recipes and sprite packages of the art tool |
@@ -832,14 +887,14 @@ test enforces.
 | `src/api` | The shared library `phantom`, which implements the public headers on top of the layers below and exports nothing else |
 | `src/programs/phantomEdit` | The map editor: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
 | `src/programs/phantomArt` | The art tool, which drives Blender and the packer |
-| `src/programs/phantomPack` | The packaging tool of a game's sounds |
+| `src/programs/phantomPack` | The packaging tool of a game's sounds, sprite pages and mods |
 | `fuzz` | The fuzz targets of the readers of outside data, with their libFuzzer driver, described in `fuzz/README.md` |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
 | `tests/game` | The test game, made like an outside game: `main.c` describes it, with its mission in C, and calls `phantomRun`; `data` holds its definitions in Lua, its maps and the Lua test mission, its Lua computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
-| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
+| `vendor` | The pinned sources of SDL3, Lua, stb_truetype, kb_text_shape, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz, bc7enc and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `templates/game` | The project template that the kit installs: a game of its own that builds against the kit |
-| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
+| `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites, in `audio` the script that synthesizes the test sounds, in `video` the scripts that make the test videos, in `terrain` the one that draws the test decals, in `docs` the generator of the reference and in `linux` the Linux container, described in `tools/README.md` |
 | `cmake` | The vendored-library setup, the Windows toolchain, the floating-point, shader, layer and export checks and the embedding of shaders |
 | `docs` | Design decisions, the roadmap and the guide to making a game |
 
