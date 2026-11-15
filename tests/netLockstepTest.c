@@ -105,6 +105,29 @@ static void testChatPingAndDelay(void) {
     free(delay);
 }
 
+/*
+ * A message that names a slot names one of the lobby's, which the machines
+ * use to index their arrays of players, so a slot beyond them is refused.
+ */
+static void testSlotsInRange(void) {
+    uint8_t kinds[] = {NET_WELCOME,        NET_CHOOSE_SLOT,     NET_PLAYER_RETURNED,
+                       NET_PLAYER_WAITING, NET_PLAYER_REPLACED, NET_CHAT};
+    for (size_t index = 0; index < sizeof kinds; index++) {
+        NetMessage* message = newMessage(kinds[index]);
+        strcpy(message->text, "hi");
+        message->slot = NET_MAX_SLOTS - 1;
+        NetMessage* copy = roundTrip(message);
+        CHECK(copy->slot == NET_MAX_SLOTS - 1);
+        free(copy);
+        message->slot = NET_MAX_SLOTS;
+        ByteWriter writer = {0};
+        CHECK(netEncode(message, &writer));
+        CHECK(!netDecode(writer.bytes, writer.size, message));
+        byteWriterRelease(&writer);
+        free(message);
+    }
+}
+
 static void testMessages(void) {
     NetMessage* hello = newMessage(NET_HELLO);
     hello->version = NET_PROTOCOL_VERSION;
@@ -368,6 +391,7 @@ static void testFullTurn(void) {
 int main(void) {
     testMessages();
     testChatPingAndDelay();
+    testSlotsInRange();
     testLockstep();
     testPayloadAndResuming();
     testChangingDelay();

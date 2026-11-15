@@ -186,7 +186,8 @@ bool netEncode(const NetMessage* message, ByteWriter* writer);
 
 /*
  * Reads a message. It returns false when the bytes are not a whole, valid
- * message, such as one cut short or with more commands than a turn holds.
+ * message, such as one cut short, with more commands than a turn holds or
+ * naming a slot beyond NET_MAX_SLOTS.
  */
 bool netDecode(const uint8_t* bytes, size_t size, NetMessage* message);
 

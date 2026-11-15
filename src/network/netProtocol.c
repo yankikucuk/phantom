@@ -188,6 +188,19 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
     return !writer->failed;
 }
 
+/*
+ * Reads the number of a slot. The machines index their arrays of players
+ * with it, so a number beyond the lobby's slots breaks the message.
+ */
+static uint8_t readSlot(ByteReader* reader) {
+    uint64_t slot = byteReadNumber(reader, 1);
+    if (slot >= NET_MAX_SLOTS) {
+        reader->broken = true;
+        return 0;
+    }
+    return (uint8_t)slot;
+}
+
 /* Reads the body of a message whose kind is known. */
 static bool readBody(ByteReader* reader, NetMessage* message) {
     switch (message->kind) {
@@ -207,7 +220,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         return true;
     case NET_WELCOME:
     case NET_CHOOSE_SLOT:
-        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->slot = readSlot(reader);
         return true;
     case NET_REFUSE:
         byteReadText(reader, message->text, sizeof message->text);
@@ -235,11 +248,11 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         message->turn = (uint32_t)byteReadNumber(reader, 4);
         return readPayload(reader, message);
     case NET_PLAYER_RETURNED:
-        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->slot = readSlot(reader);
         message->turn = (uint32_t)byteReadNumber(reader, 4);
         return true;
     case NET_PLAYER_WAITING:
-        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->slot = readSlot(reader);
         message->number = byteReadNumber(reader, 4);
         return true;
     case NET_TURN_COMMANDS:
@@ -253,7 +266,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         message->turn = (uint32_t)byteReadNumber(reader, 4);
         return true;
     case NET_PLAYER_REPLACED:
-        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->slot = readSlot(reader);
         message->turn = (uint32_t)byteReadNumber(reader, 4);
         return true;
     case NET_PING:
@@ -263,7 +276,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         message->number = byteReadNumber(reader, 1);
         return message->number >= NET_MIN_INPUT_DELAY && message->number <= NET_MAX_INPUT_DELAY;
     case NET_CHAT:
-        message->slot = (uint8_t)byteReadNumber(reader, 1);
+        message->slot = readSlot(reader);
         byteReadText(reader, message->text, sizeof message->text);
         return true;
     default:
