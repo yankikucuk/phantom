@@ -6,7 +6,7 @@ function(phantomTest name)
     add_executable(${name} ${name}.c)
     target_link_libraries(${name} PRIVATE ${ARGN} phantomWarnings)
     target_compile_definitions(${name} PRIVATE
-        PHANTOM_GAME_FOLDER="${PROJECT_SOURCE_DIR}/games/proving"
+        PHANTOM_GAME_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/game/data"
         PHANTOM_FIXTURE_FOLDER="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         PHANTOM_TEST_OUTPUT="${CMAKE_CURRENT_BINARY_DIR}")
     add_test(NAME ${name} COMMAND ${name})
@@ -101,7 +101,7 @@ endif()
 
 # The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
-# packed sprites that are committed in games/proving/sprites.
+# packed sprites that are committed in tests/game/data/sprites.
 set_tests_properties(renderTest editorRenderTest spriteTest sidebarTest videoRenderTest PROPERTIES SKIP_RETURN_CODE 77)
 
 # The angle and camera tests compare with the C library's sin() and sqrt().
@@ -136,6 +136,17 @@ add_test(NAME layerCheckDetectsUpwardIncludes
             -P "${PROJECT_SOURCE_DIR}/cmake/layerCheck.cmake")
 set_tests_properties(layerCheckDetectsUpwardIncludes PROPERTIES WILL_FAIL TRUE)
 
+# The test game includes nothing but the public headers, as an outside game
+# would have to. The second test runs the check on a fixture that reaches
+# into the engine, and passes only if the check fails.
+add_test(NAME publicCheck
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/game"
+            -P "${PROJECT_SOURCE_DIR}/cmake/publicCheck.cmake")
+add_test(NAME publicCheckDetectsInternalIncludes
+    COMMAND ${CMAKE_COMMAND} -D "folder=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/publicOnly"
+            -P "${PROJECT_SOURCE_DIR}/cmake/publicCheck.cmake")
+set_tests_properties(publicCheckDetectsInternalIncludes PROPERTIES WILL_FAIL TRUE)
+
 # The committed shader translations must belong to the current sources. The
 # second test runs the check on a fixture whose source has changed since its
 # manifest was written, and passes only if the check fails.
@@ -147,21 +158,25 @@ add_test(NAME shaderCheckDetectsChanges
             -P "${PROJECT_SOURCE_DIR}/cmake/shaderCheck.cmake")
 set_tests_properties(shaderCheckDetectsChanges PROPERTIES WILL_FAIL TRUE)
 
+# The test game is a program of its own, made like any outside game.
+add_subdirectory(game)
+set(testGameFolder "${CMAKE_CURRENT_SOURCE_DIR}/game")
+
 # The headless mode must run the test game and print the final state hash.
-# The program finds the game folder relative to the repository root.
-add_test(NAME headlessRun COMMAND phantom --headless --ticks 600
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+# The program finds its data folder relative to the test game's folder.
+add_test(NAME headlessRun COMMAND testGame --headless --ticks 600
+    WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessRun PROPERTIES
     PASS_REGULAR_EXPRESSION "^tick 600 hash 0x[0-9a-f]+")
 
 # A headless run records a replay, and a second run plays it back and must
 # report that every stored hash matches.
 add_test(NAME headlessRecord
-    COMMAND phantom --headless --ticks 300 --record "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    COMMAND testGame --headless --ticks 300 --record "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
+    WORKING_DIRECTORY "${testGameFolder}")
 add_test(NAME headlessReplay
-    COMMAND phantom --headless --replay "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    COMMAND testGame --headless --replay "${CMAKE_CURRENT_BINARY_DIR}/headless.phr"
+    WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessRecord PROPERTIES FIXTURES_SETUP headlessReplayFile)
 set_tests_properties(headlessReplay PROPERTIES
     FIXTURES_REQUIRED headlessReplayFile
@@ -174,13 +189,13 @@ set_tests_properties(headlessReplay PROPERTIES
 foreach(viewName IN ITEMS Front Isometric)
     string(TOLOWER "${viewName}" view)
     add_test(NAME headlessDump${viewName}
-        COMMAND phantom --headless --ticks 90 --view ${view}
+        COMMAND testGame --headless --ticks 90 --view ${view}
                 --dump "${CMAKE_CURRENT_BINARY_DIR}/${view}Frame.png"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        WORKING_DIRECTORY "${testGameFolder}")
     add_test(NAME headlessDumpSkirmish${viewName}
-        COMMAND phantom --headless --map skirmish --ticks 45 --view ${view}
+        COMMAND testGame --headless --map skirmish --ticks 45 --view ${view}
                 --dump "${CMAKE_CURRENT_BINARY_DIR}/${view}Skirmish.png"
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        WORKING_DIRECTORY "${testGameFolder}")
     set_tests_properties(headlessDump${viewName} headlessDumpSkirmish${viewName} PROPERTIES
         PASS_REGULAR_EXPRESSION "frame saved to"
         SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
@@ -188,23 +203,31 @@ endforeach()
 
 # A headless run plays the test video before the game, decoding every picture.
 add_test(NAME headlessVideo
-    COMMAND phantom --headless --video games/proving/videos/tourSmall.webm --ticks 30
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    COMMAND testGame --headless --video data/videos/tourSmall.webm --ticks 30
+    WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessVideo PROPERTIES PASS_REGULAR_EXPRESSION "video: 540 pictures")
 
 # A headless run plays the test mission for ten seconds and reports that its
 # outcome is still open.
-add_test(NAME headlessMission COMMAND phantom --headless --mission foothold --ticks 300
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+add_test(NAME headlessMission COMMAND testGame --headless --mission foothold --ticks 300
+    WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessMission PROPERTIES
     PASS_REGULAR_EXPRESSION "tick 300 hash 0x[0-9a-f]+\nmission: undecided")
+
+# A headless run plays the mission that the test game wrote in C, which the
+# map outpost names, until the blue player has held out and won.
+add_test(NAME headlessNativeMission COMMAND testGame --headless --mission outpost --ticks 700
+    WORKING_DIRECTORY "${testGameFolder}")
+set_tests_properties(headlessNativeMission PROPERTIES
+    PASS_REGULAR_EXPRESSION "mission: player 1 won\n"
+    FAIL_REGULAR_EXPRESSION "script errors")
 
 # A headless run of the test mission draws its objectives and its first
 # message over the map into a PNG file.
 add_test(NAME headlessDumpMission
-    COMMAND phantom --headless --mission foothold --ticks 90
+    COMMAND testGame --headless --mission foothold --ticks 90
             --dump "${CMAKE_CURRENT_BINARY_DIR}/missionFront.png"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    WORKING_DIRECTORY "${testGameFolder}")
 set_tests_properties(headlessDumpMission PROPERTIES
     PASS_REGULAR_EXPRESSION "frame saved to"
     SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
@@ -213,26 +236,26 @@ set_tests_properties(headlessDumpMission PROPERTIES
 # and the two halves must end with the same state hash as one whole run,
 # once on the crossing and once in the test mission.
 add_test(NAME headlessSaveAndLoad
-    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:testGame>"
             -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headless.phs" -D half=300 -D whole=900
             -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    WORKING_DIRECTORY "${testGameFolder}")
 add_test(NAME headlessMissionSaveAndLoad
-    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:testGame>"
             -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headlessMission.phs"
             -D "arguments=--mission;foothold" -D half=1500 -D whole=3000
             -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    WORKING_DIRECTORY "${testGameFolder}")
 
 # Two computer opponents play each other headless; a game saved halfway and
 # loaded again must end like the game played in one run.
 add_test(NAME headlessOpponentsSaveAndLoad
-    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:phantom>"
+    COMMAND ${CMAKE_COMMAND} -D "phantom=$<TARGET_FILE:testGame>"
             -D "saveFile=${CMAKE_CURRENT_BINARY_DIR}/headlessOpponents.phs"
             -D "arguments=--opponent;1=standard:normal;--opponent;2=standard:hard"
             -D half=3001 -D whole=6000
             -P "${PROJECT_SOURCE_DIR}/cmake/savedRunCheck.cmake"
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    WORKING_DIRECTORY "${testGameFolder}")
 
 # The packages of the test maps must match their folders, as the converter
 # of phantomEdit writes them.
@@ -243,7 +266,7 @@ foreach(map crossing skirmish foothold)
     add_test(NAME mapPackageCurrent${first}${rest}
         COMMAND ${CMAKE_COMMAND}
             -DCONVERTER=$<TARGET_FILE:phantomEdit>
-            -DGAME_FOLDER=${PROJECT_SOURCE_DIR}/games/proving
+            -DGAME_FOLDER=${testGameFolder}/data
             -DMAP=${map}
             -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/converted${first}${rest}.phx
             -P ${CMAKE_CURRENT_SOURCE_DIR}/checkMapPackage.cmake)
@@ -253,10 +276,10 @@ endforeach()
 # address and must end in the same state. The script needs a POSIX shell.
 if(UNIX)
     add_test(NAME headlessMultiplayer
-        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessMultiplayer.sh $<TARGET_FILE:phantom>
-            ${PROJECT_SOURCE_DIR}/games/proving ${CMAKE_CURRENT_BINARY_DIR} 44123)
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessMultiplayer.sh $<TARGET_FILE:testGame>
+            ${testGameFolder}/data ${CMAKE_CURRENT_BINARY_DIR} 44123)
     # Separate processes join a running game and resume a saved one; it uses two ports.
     add_test(NAME headlessJoinResume
-        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessJoinResume.sh $<TARGET_FILE:phantom>
-            ${PROJECT_SOURCE_DIR}/games/proving ${CMAKE_CURRENT_BINARY_DIR} 44125)
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessJoinResume.sh $<TARGET_FILE:testGame>
+            ${testGameFolder}/data ${CMAKE_CURRENT_BINARY_DIR} 44125)
 endif()

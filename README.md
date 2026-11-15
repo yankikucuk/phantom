@@ -98,8 +98,9 @@ cmake --preset windowsCross
 cmake --build --preset windowsCross
 ```
 
-The engine is then `build/windowsCross/src/programs/phantom.exe`, beside the map
-editor `phantomEdit.exe`, and the tests
+The test game is then `build/windowsCross/tests/game/testGame.exe`, beside
+the library `libphantom.dll`, the map editor is
+`build/windowsCross/src/programs/phantomEdit.exe`, and the tests
 are in `build/windowsCross/tests/`. Each test is a program that exits
 with status 0 when it passes.
 
@@ -210,16 +211,18 @@ interface test checks the layout of cut-scenes and panel videos.
 
 The test `floatCheck` fails if any file in `src/simulation` contains
 floating point, and `shaderCheck` fails if the committed translations of
-the shaders no longer match their sources. Some tests read the test game,
-so CTest runs the program from the repository root.
+the shaders no longer match their sources. Some tests run the test game's
+program, which CTest starts from `tests/game`, where its data lies.
 
 ## Playing the slice
 
-Run the program from the repository root, because it finds the test game
-in `games/proving`:
+The engine itself has no game. Its test game, in `tests/game`, is a program
+made like any game made with the engine; run it from its folder, because
+it finds its data in `tests/game/data`:
 
 ```sh
-build/default/src/programs/phantom
+cd tests/game
+../../build/default/tests/game/testGame
 ```
 
 This opens a window titled "Phantom" with the map called the crossing.
@@ -308,7 +311,7 @@ While a building is placed, its footprint follows the mouse, green where it
 fits and red where it does not.
 
 The test game uses the front view, in which north is up and the grid is
-square. `phantom --view isometric` shows the same game from the
+square. `testGame --view isometric` shows the same game from the
 isometric view, turned by 45 degrees so that the grid appears as
 diamonds; north then points up and to the left. Scrolling, selecting and
 giving orders work the same way in both views.
@@ -320,9 +323,9 @@ giving orders work the same way in both views.
 | `--headless` | Runs the game without a window and prints the final state hash |
 | `--ticks count` | Stops when the game reaches this tick; a headless run without a replay defaults to 600 ticks after its start |
 | `--seed number` | Sets the seed of the simulation's random numbers, which defaults to 1 |
-| `--game folder` | Loads the game from this folder, which defaults to `games/proving` |
+| `--game folder` | Loads the game's data from this folder instead of the one the game's description names |
 | `--map name` | Plays the map in the game's `maps` folder with this name, which defaults to `crossing` |
-| `--mission name` | Plays the map with this name as a mission, which runs the `mission.lua` in its folder |
+| `--mission name` | Plays the map with this name as a mission: the game's mission in C that its `map.lua` names, or else the `mission.lua` in its folder when the game lets mods add missions |
 | `--view front` or `--view isometric` | Shows the game in this view instead of the one its `game.lua` chooses |
 | `--record file.phr` | Records the game into a replay file |
 | `--replay file.phr` | Plays a replay back and checks its stored state hashes |
@@ -332,13 +335,13 @@ giving orders work the same way in both views.
 | `--opponent player=script[:level]` | Lets the opponent of `opponents/script.lua` play the player, counted from 1, at the level `easy`, `normal` (the default) or `hard`; may be given once per player |
 | `--dump file.png` | With `--headless`, draws the last tick into a PNG image that shows the whole map and the sidebar |
 
-For example, `phantom --headless --ticks 600` prints a line such as
+For example, `testGame --headless --ticks 600` prints a line such as
 `tick 600 hash 0x...`, and the same options always print the same hash.
-`phantom --headless --ticks 300 --view isometric --dump frame.png` saves
+`testGame --headless --ticks 300 --view isometric --dump frame.png` saves
 the state after ten seconds as a picture. A game recorded with
-`phantom --record game.phr` can be watched again with
-`phantom --replay game.phr`. A playback prints whether every stored
-hash matched, and `phantom --headless --replay game.phr` does the same
+`testGame --record game.phr` can be watched again with
+`testGame --replay game.phr`. A playback prints whether every stored
+hash matched, and `testGame --headless --replay game.phr` does the same
 without a window and fails when the replay was not reproduced.
 
 ## Saved games
@@ -350,8 +353,8 @@ continues as if it had never stopped, so a game saved and loaded ends with
 the same state hash as one played straight through:
 
 ```sh
-phantom --headless --ticks 300 --save half.phs
-phantom --headless --load half.phs --ticks 600   # the same hash as --ticks 600 alone
+testGame --headless --ticks 300 --save half.phs
+testGame --headless --load half.phs --ticks 600   # the same hash as --ticks 600 alone
 ```
 
 In the window, F5 writes the quick save and F9 loads it, and the game saves
@@ -370,7 +373,7 @@ The audio plays the sounds that a game's `audio.lua` names: shots, deaths
 and placed buildings where they happen, the answers of units, the
 announcements of finished production and the music. The proving ground's
 sounds and music are synthesized by `tools/audio/makeTestSounds.py`, which
-writes them as FLAC masters into `games/proving/assets`.
+writes them as FLAC masters into `tests/game/data/assets`.
 
 The volumes are kept in `settings.lua` in the player's folder for the game,
 beside the saved games, which the first start writes with defaults:
@@ -389,7 +392,7 @@ released game holds Opus files instead, which the packaging tool makes from
 the masters, encoding only those that changed:
 
 ```sh
-phantomPack sounds                 # writes games/proving/packed/...opus
+phantomPack sounds                 # writes tests/game/data/packed/...opus
 ```
 
 The engine plays a master while it exists and its Opus file in `packed/`
@@ -406,7 +409,7 @@ the game goes on. Missions start them with `mission.playVideo(name)` and
 a panel. To watch the test video:
 
 ```sh
-phantom --video games/proving/videos/tour.webm
+testGame --video data/videos/tour.webm
 ```
 
 The test videos are made by `tools/video/makeTestVideo.sh` from the test
@@ -422,7 +425,7 @@ panel on the right:
 phantomEdit                                  # a new map of the test game
 phantomEdit crossing                         # a map of the game by name
 phantomEdit path/to/map.phx
-phantomEdit --convert foothold games/proving/maps/foothold.phx
+phantomEdit --convert foothold tests/game/data/maps/foothold.phx
 ```
 
 The tools paint materials of the terrain set (and with them the terrain
@@ -463,8 +466,8 @@ address; every machine runs the whole simulation in lockstep, and only
 the players' commands travel, through a relay on the host's machine:
 
 ```sh
-phantom --host 41234 --name Yanki --map crossing      # the host's lobby
-phantom --join 192.168.1.20:41234 --name Friend       # another machine joins
+testGame --host 41234 --name Yanki --map crossing      # the host's lobby
+testGame --join 192.168.1.20:41234 --name Friend       # another machine joins
 ```
 
 The lobby shows every slot of the map. The host turns free slots into
@@ -477,14 +480,14 @@ Headless, a computer opponent can play the local player, which tries the
 network between two machines:
 
 ```sh
-phantom --headless --host 41234 --autopilot standard:normal --ticks 900
-phantom --headless --join 127.0.0.1:41234 --autopilot standard:hard --ticks 900
+testGame --headless --host 41234 --autopilot standard:normal --ticks 900
+testGame --headless --join 127.0.0.1:41234 --autopilot standard:hard --ticks 900
 ```
 
 Both print the same tick and hash.
 
 The host saves a multiplayer game with F5: every machine writes the same
-saved game into its player's folder, and `phantom --host 41234 --load
+saved game into its player's folder, and `testGame --host 41234 --load
 "file.phs"` resumes it, sending it to every player, whose saved names get
 their slots back; a player of another name can press Sit here on an open
 slot of the lobby to take it, and a slot the computer had taken over can
@@ -506,9 +509,9 @@ simulation as commands like the local player's, so replays record them.
 The proving ground's opponent is `standard`:
 
 ```sh
-phantom --opponent 2=standard                     # play blue against a normal red
-phantom --opponent 2=standard:hard
-phantom --headless --ticks 9000 --opponent 1=standard:normal --opponent 2=standard:hard
+testGame --opponent 2=standard                     # play blue against a normal red
+testGame --opponent 2=standard:hard
+testGame --headless --ticks 9000 --opponent 1=standard:normal --opponent 2=standard:hard
 ```
 
 It builds its base in a fixed order and builds again what it loses, keeps
@@ -521,10 +524,13 @@ writing opponents is listed at the top of `src/strategy/opponent/opponentApi.c`.
 ## Playing the test mission
 
 ```sh
-build/default/src/programs/phantom --mission foothold
+cd tests/game
+../../build/default/tests/game/testGame --mission foothold
 ```
 
-The foothold is the test mission of `games/proving`. A mission is a map
+The foothold is the test mission of the test game, written in Lua as a
+mod would write it; the outpost (`--mission outpost`) is the same map with
+a mission that the test game's program writes in C. A Lua mission is a map
 whose folder also holds a script called `mission.lua`, so the option
 `--mission` plays the map of that name and runs its script, which reacts
 to what happens and changes the game as it goes. You command the blue
@@ -558,7 +564,7 @@ The Lua interface of missions is listed at the top of
 
 The interface writes its text in two typefaces from Google Fonts, both
 published under the SIL Open Font License 1.1. They belong to the test
-game and lie in `games/proving/assets/fonts`, each with its licence; the
+game and lie in `tests/game/data/assets/fonts`, each with its licence; the
 game names them in `game.lua`, so another game can bring its own.
 
 | Role | Font | Licence |
@@ -574,16 +580,16 @@ the fonts records where each file comes from.
 ## Rendering and packing the art
 
 The units of the test game are models generated by the Python scripts in
-`games/proving/models`, each with a render recipe in Lua beside it. The
+`tests/game/data/models`, each with a render recipe in Lua beside it. The
 art tool `phantomArt`, which the build makes beside the engine, turns them
-into the atlases and frame indexes in `games/proving/sprites`. It needs
+into the atlases and frame indexes in `tests/game/data/sprites`. It needs
 Blender 5.3, which it looks for in `/Applications/Blender.app` on a Mac,
 in the `PHANTOM_BLENDER` environment variable, or with `--blender`. Run it
-from the repository root:
+from the repository root, naming the game's data folder:
 
 ```sh
-build/default/src/programs/phantomArt render   # renders every changed model into build/art/frames
-build/default/src/programs/phantomArt pack     # packs the frames of both views into games/proving/sprites
+build/default/src/programs/phantomArt render --game tests/game/data   # renders every changed model into build/art/frames
+build/default/src/programs/phantomArt pack --game tests/game/data     # packs the frames of both views into tests/game/data/sprites
 ```
 
 `render` runs Blender without a window on `tools/blender/renderSprites.py`
@@ -662,9 +668,11 @@ the layers before it in this list, and the `layerCheck` test enforces it:
 3. `src/strategy`: the toolkit of real-time strategy games.
 4. `src/api`: the public interface, which games use through the shared
    library `phantom` and the headers in `include/phantom`.
-5. `src/programs`: the executables.
+5. `src/programs`: the engine's tools. Games are programs of their own.
 
-A game's own content lives in `games/<name>` as data and scripts.
+A game lives in a project of its own and uses only the public interface;
+the test game in `tests/game` is made that way, which the `publicCheck`
+test enforces.
 
 | Path | Purpose |
 |---|---|
@@ -696,13 +704,12 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/strategy/art` | The recipes and sprite packages of the art tool |
 | `include/phantom` | The public headers that games include: versions, fixed-point numbers and, as the kit grows, everything a game needs |
 | `src/api` | The shared library `phantom`, which implements the public headers on top of the layers below and exports nothing else |
-| `src/programs/phantom` | The proving ground's program, which describes the game and calls `phantomRun`, using only the public interface |
 | `src/programs/phantomEdit` | The map editor: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
 | `src/programs/phantomArt` | The art tool, which drives Blender and the packer |
 | `src/programs/phantomPack` | The packaging tool of a game's sounds |
 | `fuzz` | The fuzz targets of the readers of outside data, with their libFuzzer driver, described in `fuzz/README.md` |
 | `shaders` | The HLSL shaders, and in `compiled` their translations and hash manifest |
-| `games/proving` | The test game: its definitions in Lua, its maps and the test mission, its computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
+| `tests/game` | The test game, made like an outside game: `main.c` describes it, with its mission in C, and calls `phantomRun`; `data` holds its definitions in Lua, its maps and the Lua test mission, its Lua computer opponent in `opponents`, its terrain set with its textures and decals, its props in `props.lua`, its fonts in `assets/fonts`, its model scripts and recipes in `models`, and its packed sprites in `sprites` |
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |

@@ -2,7 +2,8 @@
  * The art tool phantomArt turns a game's models into the sprites that the
  * engine draws, as docs/decisions/spritesAndViews.md and
  * docs/decisions/thirdMilestoneSecondPart.md describe. It has two
- * commands, which run from the repository root:
+ * commands; the game folder defaults to the current folder, and the frames
+ * and the render scripts to their places in the engine's repository:
  *
  *   phantomArt render [--game folder] [--frames folder] [--blender program]
  *                     [--tools folder] [--force]
@@ -70,7 +71,7 @@ static void printUsage(void) {
 
 static bool parseSettings(int argumentCount, char** arguments, ToolSettings* settings) {
     *settings = (ToolSettings){
-        .gameFolder = "games/proving",
+        .gameFolder = ".",
         .framesFolder = "build/art/frames",
         .blender = getenv("PHANTOM_BLENDER") != NULL ? getenv("PHANTOM_BLENDER") : DEFAULT_BLENDER,
         .toolsFolder = "tools/blender",

@@ -5,10 +5,9 @@
  *
  *   phantomPack sounds [--game folder]
  *
- * It runs from the repository root, where the game folder defaults to
- * games/proving, and encodes only the masters that changed since its last
- * run. The engine plays the masters while they are there and the Opus
- * files of packed/ once they are gone, so a release leaves the masters out.
+ * The game folder defaults to the current folder. It encodes only the masters that changed since
+ * its last run. The engine plays the masters while they are there and the Opus files of packed/
+ * once they are gone, so a release leaves the masters out.
  */
 
 #include "engine/pack/soundPacking.h"
@@ -26,7 +25,7 @@ static void printUsage(void) {
 }
 
 int main(int argumentCount, char** arguments) {
-    const char* gameFolder = "games/proving";
+    const char* gameFolder = ".";
     if (argumentCount < 2 || strcmp(arguments[1], "sounds") != 0) {
         printUsage();
         return EXIT_FAILURE;

@@ -1,9 +1,5 @@
-# The executables, which tie the layers together.
-
-# The proving ground's program, which uses only the public interface, as
-# every game does.
-add_executable(phantom phantom/main.c)
-target_link_libraries(phantom PRIVATE phantomLibrary phantomWarnings)
+# The engine's tools, which tie the layers together. Games are programs of
+# their own, built outside the engine against the public interface.
 
 # The map editor phantomEdit shows the editor's library through the game's
 # renderer, with a tool panel of the engine's widgets.

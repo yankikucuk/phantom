@@ -3,7 +3,7 @@
 # the same bytes for the same map, so a difference means that the folder
 # changed and the package must be converted anew:
 #
-#   phantomEdit --convert <map> games/proving/maps/<map>.phx
+#   phantomEdit --convert <map> tests/game/data/maps/<map>.phx
 #
 # Expects CONVERTER, GAME_FOLDER, MAP and OUTPUT.
 execute_process(
@@ -16,5 +16,5 @@ execute_process(
     COMMAND "${CMAKE_COMMAND}" -E compare_files "${OUTPUT}" "${GAME_FOLDER}/maps/${MAP}.phx"
     RESULT_VARIABLE different)
 if(NOT different EQUAL 0)
-    message(FATAL_ERROR "games/proving/maps/${MAP}.phx is older than its folder; convert it anew")
+    message(FATAL_ERROR "tests/game/data/maps/${MAP}.phx is older than its folder; convert it anew")
 endif()

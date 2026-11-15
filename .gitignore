@@ -4,10 +4,10 @@ build/
 # The art tool packs normal and emissive atlas pages beside the colour and
 # mask pages, but the engine does not draw them yet, so they stay out of the
 # repository until it does (docs/decisions/thirdMilestoneSecondPart.md).
-games/*/sprites/*/normalPage*.png
-games/*/sprites/*/emissivePage*.png
+tests/game/data/sprites/*/normalPage*.png
+tests/game/data/sprites/*/emissivePage*.png
 
 # The packaging tool writes a game's Opus files from its sound masters into
 # packed/. They are made again from the masters at release, so they stay
 # out of the repository (docs/decisions/fifthMilestoneSecondPart.md).
-games/*/packed/
+tests/game/data/packed/

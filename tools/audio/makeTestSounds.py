@@ -9,7 +9,7 @@ the format that sound designers deliver.
 
 Usage: python3 tools/audio/makeTestSounds.py [game folder]
 
-The game folder defaults to games/proving. The random numbers start from a
+The game folder defaults to tests/game/data. The random numbers start from a
 fixed seed, so the script always writes the same sounds.
 """
 
@@ -200,7 +200,7 @@ def write_flac(temporary, path, channels):
 
 
 def main():
-    game = sys.argv[1] if len(sys.argv) > 1 else "games/proving"
+    game = sys.argv[1] if len(sys.argv) > 1 else "tests/game/data"
     if shutil.which("flac") is None:
         sys.exit("makeTestSounds: the flac program is needed, for example from Homebrew")
     generator = random.Random(2026)

@@ -47,7 +47,7 @@ identical.
 
 The second milestone is complete. The script host runs Lua in a sandbox
 with a memory cap and an instruction budget, and the states for the
-simulation use the deterministic mode. The test game in `games/proving`
+simulation use the deterministic mode. The test game in `games/proving` (now `tests/game`)
 defines a rifleman, a scout and an outpost, and its map, the crossing,
 has a ridge of rock that only infantry can climb. Units move with A* and
 local avoidance, fight, die and are removed at the end of the tick.

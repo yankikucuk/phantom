@@ -4,8 +4,8 @@
 # the test music into WebM files with AV1 pictures and Opus sound, as
 # docs/decisions/cinematicVideo.md decides:
 #
-#   games/proving/videos/tour.webm       1920 by 1080
-#   games/proving/videos/tourSmall.webm  480 by 270, which the tests decode quickly
+#   tests/game/data/videos/tour.webm       1920 by 1080
+#   tests/game/data/videos/tourSmall.webm  480 by 270, which the tests decode quickly
 #
 # Usage: tools/video/makeTestVideo.sh
 #
@@ -15,7 +15,7 @@ set -eu
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 blender="${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
-videos="$root/games/proving/videos"
+videos="$root/tests/game/data/videos"
 frames="$(mktemp -d "${TMPDIR:-/tmp}/phantomVideoFrames.XXXXXX")"
 trap 'rm -rf "$frames"' EXIT
 
@@ -23,7 +23,7 @@ trap 'rm -rf "$frames"' EXIT
     --python "$root/tools/video/renderTestVideo.py" -- "$frames" 1920 1080 >/dev/null
 
 mkdir -p "$videos"
-music="$root/games/proving/assets/music/proving.flac"
+music="$root/tests/game/data/assets/music/proving.flac"
 # The music fades out over the last two of the video's eighteen seconds.
 sound="-t 18 -af afade=t=out:st=16:d=2 -c:a libopus -b:a 128k"
 

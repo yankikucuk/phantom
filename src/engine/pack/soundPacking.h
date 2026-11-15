@@ -8,8 +8,8 @@
  * The sound part of the packaging tool, as audio.md decides: it turns
  * every FLAC and WAV master in a game folder into an Ogg Opus file at
  * 48 kHz, which is what a released game holds. A master at
- * games/proving/assets/sounds/click.flac becomes
- * games/proving/packed/assets/sounds/click.opus, where the engine looks
+ * data/assets/sounds/click.flac becomes
+ * data/packed/assets/sounds/click.opus, where the engine looks
  * when the master is missing.
  *
  * Only masters that changed since the last run are encoded again. The

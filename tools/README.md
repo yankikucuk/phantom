@@ -89,7 +89,7 @@ light, the layers and the choice of Cycles.
 
 `video/makeTestVideo.sh` renders the frames of `video/renderTestVideo.py`
 in Blender, a camera that circles the proving ground's test models, and
-encodes them with the test music into `games/proving/videos/tour.webm`
+encodes them with the test music into `tests/game/data/videos/tour.webm`
 (1920 by 1080) and `tourSmall.webm` (480 by 270), with AV1 pictures and
 Opus sound, as `docs/decisions/cinematicVideo.md` decides. It needs
 Blender and an ffmpeg with the encoders libsvtav1 and libopus, and it takes

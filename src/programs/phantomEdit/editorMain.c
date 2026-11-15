@@ -15,6 +15,9 @@
  *
  *   phantomEdit [--game <folder>] [--terrain <set>] [<map name> | <path.phx>]
  *   phantomEdit [--game <folder>] --convert <map name> <path.phx>
+ *
+ * The game folder defaults to the current folder. A new map needs the
+ * terrain set that --terrain names, unless a map is open, whose set it keeps.
  */
 
 #include "engine/platform/fileDialog.h"
@@ -60,6 +63,7 @@ static const Color AREA_LABEL = {200, 230, 255, 255};
 
 typedef struct Options {
     const char* gameFolder;
+    /* The terrain set of a new map, or NULL when the command line names none. */
     const char* terrainSet;
     /* A map name of the game, or the path of a package when it ends in .phx. */
     const char* map;
@@ -126,7 +130,7 @@ static void printUsage(void) {
 }
 
 static bool readOptions(int argumentCount, char** arguments, Options* options) {
-    *options = (Options){.gameFolder = "games/proving", .terrainSet = "highland"};
+    *options = (Options){.gameFolder = "."};
     for (int index = 1; index < argumentCount; index++) {
         const char* argument = arguments[index];
         bool hasValue = index + 1 < argumentCount;
@@ -290,6 +294,9 @@ static void newMap(Editor* editor) {
     char error[ERROR_CAPACITY];
     if (editor->documentOpen) {
         set = editor->document.set;
+    } else if (editor->options->terrainSet == NULL) {
+        editorToolsSay(&editor->tools, "start the editor with --terrain <set> to make a new map");
+        return;
     } else if (!definitionsLoadTerrainSet(editor->options->gameFolder, editor->options->terrainSet,
                                           editor->definitions, &set, error, sizeof error)) {
         editorToolsSay(&editor->tools, "%s", error);

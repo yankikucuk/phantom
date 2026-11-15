@@ -15,7 +15,7 @@ if(PHANTOM_FUZZ)
         add_executable(fuzz${first}${rest} libFuzzerMain.c)
         target_compile_definitions(fuzz${first}${rest} PRIVATE
             FUZZ_TARGET_NAME="${target}"
-            FUZZ_GAME_FOLDER="${PROJECT_SOURCE_DIR}/games/proving")
+            FUZZ_GAME_FOLDER="${PROJECT_SOURCE_DIR}/tests/game/data")
         target_link_libraries(fuzz${first}${rest} PRIVATE phantomFuzzTargets phantomWarnings)
         target_link_options(fuzz${first}${rest} PRIVATE -fsanitize=fuzzer)
     endforeach()

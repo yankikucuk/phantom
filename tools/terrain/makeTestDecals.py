@@ -10,7 +10,7 @@ rectangle that the terrain set gives the decal.
     tools/terrain/makeTestDecals.py [game folder]
 
 writes road.png, crater.png and tracks.png into textures/decals of the game
-folder, games/proving by default. The same run always gives the same bytes.
+folder, tests/game/data by default. The same run always gives the same bytes.
 """
 
 import math
@@ -113,7 +113,7 @@ def write_png(path: pathlib.Path, paint) -> None:
 
 
 def main() -> None:
-    game = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "games/proving")
+    game = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "tests/game/data")
     folder = game / "textures" / "decals"
     folder.mkdir(parents=True, exist_ok=True)
     for name, paint in (("road", road), ("crater", crater), ("tracks", tracks)):
