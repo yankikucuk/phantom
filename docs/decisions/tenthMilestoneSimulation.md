@@ -334,4 +334,4 @@ runs.
 - Multiplayer games between a build with this milestone and one without
   it would part ways once a unit walks a leg, as with any change to the
   simulation; a host refuses a machine whose engine version differs, so
-  that version should rise when the milestone ships.
+  that version rose to 0.2.0 when the milestone was merged.

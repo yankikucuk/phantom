@@ -18,7 +18,9 @@ in its table.
 
 Measurements were taken on an Apple M5 Pro through Metal, offscreen, by
 `terrainDrawTest`, which draws a generated map of 1024 by 1024 cells,
-the largest a map may be, with rolling hills and the three materials of
+twice the edge of the largest map that the simulation track of this
+milestone allows (512, `tenthMilestoneSimulation.md`), so the figures
+bound what a game's map costs, with rolling hills and the three materials of
 the test game's highland set: a view of 1920 by 1080 pixels 600 times
 and the whole map, culling nothing, 60 times, and divides the time until
 the graphics card finished by the frames. Other work shared the machine,

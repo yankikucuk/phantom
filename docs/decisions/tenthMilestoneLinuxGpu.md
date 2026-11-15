@@ -151,15 +151,17 @@ the run.
   builds the x86-64 image of the same digest, which was not measured.
 - Debian's packages follow its point releases, so a later rebuild of the
   image may bring a newer Mesa than 25.0.7.
-- `savedGameTest` fails in every fresh build, on Linux and on macOS: it
-  asks a run to replay `short.phr` before the test has written that file
+- `savedGameTest` failed in every fresh build, on Linux and on macOS: it
+  asked a run to replay `short.phr` before the test had written that file
   (`tests/savedGameTest.c`, the refusal "brings its own start"). It
-  passed before only where an older build had left the file behind.
-- `compressedSpritesPack` expects 24 pages, which needs the normal and
-  glow pages that `.gitignore` keeps out of the repository; a fresh
-  clone or worktree has only 12, and the test and the three after it
-  fail there. The runs above were made with those pages copied in from
-  the main checkout, as the main checkout has them.
+  passed before only where an older build had left the file behind. The
+  test now records the replay first, so it passes in a fresh build.
+- `compressedSpritesPack` expected 24 pages, which needed the normal and
+  glow pages that `.gitignore` kept out of the repository; a fresh clone
+  or worktree had only 12, and the test and the three after it failed
+  there. The runs above were made with those pages copied in from the
+  main checkout. The art track of this milestone committed those pages,
+  and the test now expects 48 (`tenthMilestoneArt.md`).
 
 Sources: the vendored SDL 3.4.20 source named above; Mesa's llvmpipe
 page (<https://docs.mesa3d.org/drivers/llvmpipe.html>); the Vulkan
