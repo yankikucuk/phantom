@@ -244,29 +244,6 @@ bool netServerSetSlot(NetServer* server, uint8_t slot, NetSlotKind kind, const c
     return true;
 }
 
-bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, uint32_t slotCount) {
-    if (server->started || server->resumeState != NULL || slotCount == 0 ||
-        slotCount > NET_MAX_SLOTS) {
-        return false;
-    }
-    for (uint32_t slot = slotCount; slot < server->lobby.slotCount; slot++) {
-        if (server->lobby.slots[slot].kind == NET_SLOT_HUMAN) {
-            return false;
-        }
-    }
-    for (uint32_t slot = 0; slot < NET_MAX_SLOTS; slot++) {
-        if (slot >= slotCount || server->lobby.slots[slot].kind != NET_SLOT_HUMAN) {
-            server->lobby.slots[slot] = (NetSlot){.kind = NET_SLOT_OPEN};
-        }
-        server->lobby.slots[slot].ready = false;
-    }
-    snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
-    server->lobby.mapHash = mapHash;
-    server->lobby.slotCount = slotCount;
-    serverSendLobby(server);
-    return true;
-}
-
 bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint8_t takenOver, uint32_t turn,
                          const uint8_t* state, uint32_t size) {
     if (server->started || saved->slotCount == 0 || saved->slotCount > NET_MAX_SLOTS || size == 0 ||

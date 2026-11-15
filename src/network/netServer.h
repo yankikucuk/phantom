@@ -46,12 +46,6 @@ bool netServerSetSlot(NetServer* server, uint8_t slot, NetSlotKind kind, const c
                       uint8_t difficulty);
 
 /*
- * Chooses another map with its hash and number of slots, opening them all
- * again but the humans', who must say again that they are ready.
- */
-bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, uint32_t slotCount);
-
-/*
  * Starts the game with the seed when at least one human holds a slot and
  * every human is ready; open slots are closed. It returns false otherwise.
  */

@@ -15,10 +15,6 @@
  * every message it receives for a delay before handing it over.
  */
 
-enum {
-    NET_TRANSPORT_HOST_CAPACITY = 256,
-};
-
 typedef struct NetTransport NetTransport;
 
 typedef enum NetEventKind {
