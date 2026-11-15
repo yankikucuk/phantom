@@ -41,7 +41,8 @@ static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
     GraphicsDraw* last = batch->drawCount > 0 ? &batch->draws[batch->drawCount - 1] : NULL;
     if (last != NULL && last->colors == wanted.colors && last->masks == wanted.masks &&
         last->normals == wanted.normals && last->emissions == wanted.emissions &&
-        last->lit == wanted.lit && last->video == wanted.video) {
+        last->lit == wanted.lit && last->video == wanted.video &&
+        last->coverage == wanted.coverage) {
         return;
     }
     wanted.firstQuad = batch->quadCount;
@@ -82,6 +83,10 @@ void spriteBatchSetLit(SpriteBatch* batch, bool lit) {
 
 void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video) {
     useDraw(batch, (GraphicsDraw){.video = video});
+}
+
+void spriteBatchUseCoverage(SpriteBatch* batch, const GraphicsTexture* coverage) {
+    useDraw(batch, (GraphicsDraw){.coverage = coverage});
 }
 
 static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tint, Color owner) {

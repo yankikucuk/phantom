@@ -7,10 +7,11 @@
 #include <stdint.h>
 
 /*
- * Drawing on the graphics card through SDL_GPU. The platform owns two
+ * Drawing on the graphics card through SDL_GPU. The platform owns its
  * pipelines, built from the shaders in shaders/: the terrain pipeline,
  * which blends the materials of a map, and the sprite pipeline, which
- * draws batches of textured quads. The renderer in src/render decides
+ * draws batches of textured quads, beside which the text and the video
+ * pipelines draw glyphs and video pictures. The renderer decides
  * what to draw and hands over one complete frame at a time, so this layer
  * holds no game logic.
  */
@@ -41,6 +42,17 @@ bool graphicsSaveImage(const char* path, const GraphicsImage* image);
 /* Frees the pixels of an image. */
 void graphicsFreeImage(GraphicsImage* image);
 
+/*
+ * A picture of one byte per pixel, from the top row down: how much of each
+ * pixel a shape covers, from 0 to 255, such as the glyphs of the fonts.
+ * It takes a quarter of the memory of an image of four channels.
+ */
+typedef struct GraphicsCoverage {
+    uint8_t* values;
+    int width;
+    int height;
+} GraphicsCoverage;
+
 /* A texture on the graphics card. */
 typedef struct GraphicsTexture GraphicsTexture;
 
@@ -51,6 +63,15 @@ typedef struct GraphicsTexture GraphicsTexture;
  * with graphicsDestroyTexture.
  */
 GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image);
+
+/*
+ * Creates a texture of a single channel from a coverage picture, which the
+ * text shader reads as the alpha of white glyphs. Every graphics card of
+ * SDL's back ends samples this format. It returns NULL when that fails;
+ * the caller releases the texture with graphicsDestroyTexture.
+ */
+GraphicsTexture* graphicsCreateCoverageTexture(Platform* platform,
+                                               const GraphicsCoverage* coverage);
 
 /* Tells whether the graphics card samples BC7 blocks, as every desktop card of our targets does. */
 bool graphicsSupportsBc7(Platform* platform);
@@ -189,7 +210,9 @@ void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video);
  * A run of consecutive quads that use the same pair of textures: the
  * premultiplied colours and the mask whose red channel marks the parts
  * that take the owner's colour. A run with a video draws the video's
- * picture instead, through the video shader.
+ * picture instead, through the video shader, and a run with a coverage
+ * texture draws text through the text shader: white glyphs whose alpha is
+ * the coverage, multiplied by the tint.
  */
 typedef struct GraphicsDraw {
     const GraphicsTexture* colors;
@@ -205,6 +228,7 @@ typedef struct GraphicsDraw {
     /* Whether the frame's lighting falls on the run; the panels over the world stay unlit. */
     bool lit;
     const GraphicsVideo* video;
+    const GraphicsTexture* coverage;
     uint32_t firstQuad;
     uint32_t quadCount;
 } GraphicsDraw;

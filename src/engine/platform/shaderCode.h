@@ -23,6 +23,10 @@ extern const ShaderCode SPRITE_FRAGMENT_SHADER;
 extern const ShaderCode VIDEO_VERTEX_SHADER;
 extern const ShaderCode VIDEO_FRAGMENT_SHADER;
 
+/* The stages of shaders/text.hlsl. */
+extern const ShaderCode TEXT_VERTEX_SHADER;
+extern const ShaderCode TEXT_FRAGMENT_SHADER;
+
 /* The stages of shaders/terrain.hlsl. */
 extern const ShaderCode TERRAIN_VERTEX_SHADER;
 extern const ShaderCode TERRAIN_FRAGMENT_SHADER;

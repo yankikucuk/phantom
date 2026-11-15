@@ -9,12 +9,12 @@
 #include <string.h>
 
 /*
- * The graphics layer owns two pipelines. The terrain pipeline draws the
- * map's mesh of cell corners and blends its materials, and the sprite
- * pipeline draws the frame's quads from one buffer, switching atlases
- * between runs of quads. Every frame is recorded into one command buffer:
- * a copy pass uploads the quads, and a render pass clears the target,
- * draws the terrain and then the quads.
+ * The graphics layer owns four pipelines. The terrain pipeline draws the
+ * map's mesh of cell corners and blends its materials, and the sprite,
+ * text and video pipelines draw the frame's quads from one buffer,
+ * switching pipelines and textures between runs of quads. Every frame is
+ * recorded into one command buffer: a copy pass uploads the quads, and a
+ * render pass clears the target, draws the terrain and then the quads.
  */
 
 struct GraphicsTexture {
@@ -202,14 +202,17 @@ bool graphicsStart(Platform* platform) {
     platform->noGlow = createPixel(platform, 0, 0, 0, 0);
     platform->videoPipeline =
         createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3, 0);
+    platform->textPipeline =
+        createQuadPipeline(platform, &TEXT_VERTEX_SHADER, &TEXT_FRAGMENT_SHADER, 1, 0);
     platform->terrainPipeline = createTerrainPipeline(platform);
     platform->spriteSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     platform->materialSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
     platform->weightSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     return platform->spritePipeline != NULL && platform->videoPipeline != NULL &&
-           platform->terrainPipeline != NULL && platform->spriteSampler != NULL &&
-           platform->materialSampler != NULL && platform->weightSampler != NULL &&
-           platform->flatNormals != NULL && platform->noGlow != NULL;
+           platform->textPipeline != NULL && platform->terrainPipeline != NULL &&
+           platform->spriteSampler != NULL && platform->materialSampler != NULL &&
+           platform->weightSampler != NULL && platform->flatNormals != NULL &&
+           platform->noGlow != NULL;
 }
 
 static void releaseQuadBuffers(Platform* platform) {
@@ -243,6 +246,7 @@ void graphicsStop(Platform* platform) {
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->spritePipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->terrainPipeline);
     SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->videoPipeline);
+    SDL_ReleaseGPUGraphicsPipeline(platform->device, platform->textPipeline);
     SDL_ReleaseGPUSampler(platform->device, platform->spriteSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->materialSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->weightSampler);
@@ -381,6 +385,36 @@ GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* 
     if (texture->texture == NULL ||
         !uploadToTexture(platform, texture->texture, info.width, info.height, 1, layers, false)) {
         platformPrintError("creating a texture");
+        graphicsDestroyTexture(platform, texture);
+        return NULL;
+    }
+    return texture;
+}
+
+GraphicsTexture* graphicsCreateCoverageTexture(Platform* platform,
+                                               const GraphicsCoverage* coverage) {
+    GraphicsTexture* texture = calloc(1, sizeof *texture);
+    if (texture == NULL) {
+        return NULL;
+    }
+    /* SDL_gpu.h lists R8_UNORM among the formats that every back end samples. */
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width = (Uint32)coverage->width,
+        .height = (Uint32)coverage->height,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    texture->texture = SDL_CreateGPUTexture(platform->device, &info);
+    texture->width = info.width;
+    texture->height = info.height;
+    const uint8_t* layers[1] = {coverage->values};
+    if (texture->texture == NULL ||
+        !uploadLayers(platform, texture->texture, info.width, info.height, 1, layers,
+                      info.width * info.height, false)) {
+        platformPrintError("creating a coverage texture");
         graphicsDestroyTexture(platform, texture);
         return NULL;
     }
@@ -1008,6 +1042,44 @@ static void bindSpriteLayers(SDL_GPURenderPass* pass, const Platform* platform,
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
 }
 
+/* Tells whether a run has quads and the textures or the video that they sample. */
+static bool drawHasTextures(const GraphicsDraw* draw) {
+    if (draw->quadCount == 0) {
+        return false;
+    }
+    return draw->video != NULL || draw->coverage != NULL ||
+           (draw->colors != NULL && draw->masks != NULL);
+}
+
+/* Returns the pipeline that draws a run: a video's, the text's or the sprites'. */
+static SDL_GPUGraphicsPipeline* pipelineOf(const Platform* platform, const GraphicsDraw* draw) {
+    if (draw->video != NULL) {
+        return platform->videoPipeline;
+    }
+    if (draw->coverage != NULL) {
+        return platform->textPipeline;
+    }
+    return platform->spritePipeline;
+}
+
+/* Binds what the run's pipeline samples: the video's planes, the glyphs or the sprite layers. */
+static void bindRunTextures(SDL_GPURenderPass* pass, const Platform* platform,
+                            const GraphicsDraw* draw) {
+    if (draw->video != NULL) {
+        SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
+            {draw->video->planes[0], platform->spriteSampler},
+            {draw->video->planes[1], platform->spriteSampler},
+            {draw->video->planes[2], platform->spriteSampler},
+        };
+        SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
+    } else if (draw->coverage != NULL) {
+        SDL_GPUTextureSamplerBinding glyphs = {draw->coverage->texture, platform->spriteSampler};
+        SDL_BindGPUFragmentSamplers(pass, 0, &glyphs, 1);
+    } else {
+        bindSpriteLayers(pass, platform, draw);
+    }
+}
+
 static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
                       const Platform* platform, const GraphicsFrame* frame,
                       const float targetSize[2]) {
@@ -1028,14 +1100,11 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_GPUGraphicsPipeline* bound = NULL;
     for (uint32_t number = 0; number < frame->drawCount; number++) {
         const GraphicsDraw* draw = &frame->draws[number];
-        bool isVideo = draw->video != NULL;
-        if (draw->quadCount == 0 || (!isVideo && (draw->colors == NULL || draw->masks == NULL))) {
+        if (!drawHasTextures(draw)) {
             continue;
         }
-        /* The sprites and the videos share the vertices, so only the pipeline changes between runs.
-         */
-        SDL_GPUGraphicsPipeline* pipeline =
-            isVideo ? platform->videoPipeline : platform->spritePipeline;
+        /* The runs share the vertices, so only the pipeline changes between runs. */
+        SDL_GPUGraphicsPipeline* pipeline = pipelineOf(platform, draw);
         if (pipeline != bound) {
             SDL_BindGPUGraphicsPipeline(pass, pipeline);
             SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
@@ -1045,21 +1114,12 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
             pushedLit = -1;
         }
         /* The sprite shader hears of the lighting only when a run changes it. */
-        if (!isVideo && pushedLit != (int)draw->lit) {
+        if (pipeline == platform->spritePipeline && pushedLit != (int)draw->lit) {
             const LightingUniform* lighting = draw->lit ? &lit : &unlit;
             SDL_PushGPUFragmentUniformData(commands, 0, lighting, sizeof *lighting);
             pushedLit = (int)draw->lit;
         }
-        if (isVideo) {
-            SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
-                {draw->video->planes[0], platform->spriteSampler},
-                {draw->video->planes[1], platform->spriteSampler},
-                {draw->video->planes[2], platform->spriteSampler},
-            };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
-        } else {
-            bindSpriteLayers(pass, platform, draw);
-        }
+        bindRunTextures(pass, platform, draw);
         SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
                                      draw->firstQuad * INDICES_PER_QUAD, 0, 0);
     }

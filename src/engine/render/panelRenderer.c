@@ -13,7 +13,10 @@ static const Color WHITE = {255, 255, 255, 255};
 struct PanelRenderer {
     Platform* platform;
     Fonts* fonts;
-    /* The glyph atlas on the graphics card, which exists once the fonts were rasterised. */
+    /*
+     * The glyph atlas on the graphics card, a single channel of coverage
+     * that the text shader draws, which exists once the fonts were rasterised.
+     */
     GraphicsTexture* glyphs;
     /* A white pixel for boxes, and a mask that marks nothing for everything this draws. */
     GraphicsTexture* white;
@@ -89,7 +92,7 @@ void panelRendererPrepare(PanelRenderer* panels, const RenderPanel* panel, float
         return;
     }
     graphicsDestroyTexture(panels->platform, panels->glyphs);
-    panels->glyphs = graphicsCreateTexture(panels->platform, fontsAtlas(panels->fonts));
+    panels->glyphs = graphicsCreateCoverageTexture(panels->platform, fontsAtlas(panels->fonts));
 }
 
 bool panelRendererCanWrite(const PanelRenderer* panels) {
@@ -106,7 +109,7 @@ static void drawText(const PanelRenderer* panels, SpriteBatch* batch, const Pane
     FontQuad quads[PANEL_TEXT_CAPACITY];
     uint32_t count = fontsLayout(panels->fonts, role, item->fontSize, item->text, item->left,
                                  baseline, quads, PANEL_TEXT_CAPACITY);
-    spriteBatchUseTextures(batch, panels->glyphs, panels->blankMask);
+    spriteBatchUseCoverage(batch, panels->glyphs);
     for (uint32_t index = 0; index < count; index++) {
         const FontQuad* quad = &quads[index];
         AtlasRegion region = {quad->atlasLeft, quad->atlasTop, quad->atlasRight, quad->atlasBottom};

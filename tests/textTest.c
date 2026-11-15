@@ -172,14 +172,14 @@ static void testWrapping(const Fonts* fonts) {
 }
 
 /* Tells whether any pixel of the atlas under the quad is covered. */
-static bool quadIsCovered(const GraphicsImage* atlas, const FontQuad* quad) {
+static bool quadIsCovered(const GraphicsCoverage* atlas, const FontQuad* quad) {
     int left = (int)(quad->atlasLeft * (float)atlas->width);
     int right = (int)(quad->atlasRight * (float)atlas->width);
     int top = (int)(quad->atlasTop * (float)atlas->height);
     int bottom = (int)(quad->atlasBottom * (float)atlas->height);
     for (int y = top; y < bottom; y++) {
         for (int x = left; x < right; x++) {
-            if (atlas->pixels[((size_t)y * (size_t)atlas->width + (size_t)x) * 4 + 3] > 0) {
+            if (atlas->values[(size_t)y * (size_t)atlas->width + (size_t)x] > 0) {
                 return true;
             }
         }
@@ -195,7 +195,7 @@ static void checkLayout(const Fonts* fonts, float density) {
         fontsLayout(fonts, FONT_ROLE_TEXT, 14, word, 10.3F, 40.0F, quads, QUAD_CAPACITY);
     /* The space has no visible glyph, so seven of the eight characters make quads. */
     CHECK(count == 7);
-    const GraphicsImage* atlas = fontsAtlas(fonts);
+    const GraphicsCoverage* atlas = fontsAtlas(fonts);
     for (uint32_t index = 0; index < count; index++) {
         const FontQuad* quad = &quads[index];
         CHECK(quad->atlasLeft >= 0.0F && quad->atlasRight <= 1.0F);
@@ -222,8 +222,8 @@ static void testAtlas(Fonts* fonts) {
     fontsRequest(fonts, FONT_ROLE_TEXT, 14);
     CHECK(fontsBake(fonts, 1.0F));
     CHECK(!fontsNeedBake(fonts, 1.0F));
-    const GraphicsImage* atlas = fontsAtlas(fonts);
-    CHECK(atlas->width == 2048 && atlas->height >= 128 && atlas->pixels != NULL);
+    const GraphicsCoverage* atlas = fontsAtlas(fonts);
+    CHECK(atlas->width == 2048 && atlas->height >= 128 && atlas->values != NULL);
     checkLayout(fonts, 1.0F);
     int lowHeight = atlas->height;
 

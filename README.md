@@ -193,7 +193,11 @@ Blender.
 
 The text test decodes UTF-8 with Turkish letters and malformed bytes,
 measures, fits and wraps texts in the test game's fonts and rasterises
-the glyph atlas at two pixel densities. The interface test checks that
+the glyph atlas at two pixel densities. The text drawing test draws a
+single-channel coverage atlas through the text shader and requires the
+same pixels that the old four-channel atlas gave through the sprite
+shader, and draws a line of text through the panel renderer. The
+interface test checks that
 every label of the test game fits its sidebar button, that the panel
 builder shrinks, wraps and shortens texts with a visible ellipsis, that
 orders go to the primary factory and fall back to the shortest queue, and

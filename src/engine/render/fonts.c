@@ -129,7 +129,8 @@ struct Fonts {
     uint32_t unbakedGlyphs;
     /* The pixel density that the atlas was rasterised for, or zero before the first bake. */
     float density;
-    GraphicsImage atlas;
+    /* The coverage of every glyph, one byte per pixel, as stb_truetype rasterises it. */
+    GraphicsCoverage atlas;
 };
 
 /* Returns the slot of a character in the atlas, or -1 when the atlas lacks it. */
@@ -316,7 +317,7 @@ void fontsDestroy(Fonts* fonts) {
         }
         free(fonts->files[number].bytes);
     }
-    free(fonts->atlas.pixels);
+    free(fonts->atlas.values);
     free(fonts);
 }
 
@@ -850,14 +851,6 @@ static bool packFaces(Fonts* fonts, unsigned char* alpha, int height, float dens
     return packed;
 }
 
-/* Turns the coverage into white glyphs with premultiplied colours. */
-static void fillAtlas(GraphicsImage* atlas, const unsigned char* alpha) {
-    size_t count = (size_t)atlas->width * (size_t)atlas->height;
-    for (size_t pixel = 0; pixel < count; pixel++) {
-        memset(atlas->pixels + pixel * 4, alpha[pixel], 4);
-    }
-}
-
 /* Marks every cached glyph as drawn into the new atlas. */
 static void markCacheBaked(Fonts* fonts) {
     for (uint32_t slot = 0; slot < GLYPH_TABLE_SIZE; slot++) {
@@ -870,20 +863,16 @@ bool fontsBake(Fonts* fonts, float density) {
     for (int height = FIRST_ATLAS_HEIGHT; height <= LARGEST_ATLAS_HEIGHT; height *= 2) {
         size_t count = (size_t)ATLAS_WIDTH * (size_t)height;
         unsigned char* alpha = calloc(count, 1);
-        uint8_t* pixels = alpha == NULL ? NULL : malloc(count * 4);
-        if (pixels == NULL) {
-            free(alpha);
+        if (alpha == NULL) {
             return false;
         }
         if (!packFaces(fonts, alpha, height, density)) {
             free(alpha);
-            free(pixels);
             continue;
         }
-        free(fonts->atlas.pixels);
-        fonts->atlas = (GraphicsImage){pixels, ATLAS_WIDTH, height};
-        fillAtlas(&fonts->atlas, alpha);
-        free(alpha);
+        /* The coverage that stb_truetype wrote is the atlas itself; the text shader reads it. */
+        free(fonts->atlas.values);
+        fonts->atlas = (GraphicsCoverage){alpha, ATLAS_WIDTH, height};
         fonts->density = density;
         fonts->bakedCount = fonts->faceCount;
         markCacheBaked(fonts);
@@ -892,7 +881,7 @@ bool fontsBake(Fonts* fonts, float density) {
     return false;
 }
 
-const GraphicsImage* fontsAtlas(const Fonts* fonts) {
+const GraphicsCoverage* fontsAtlas(const Fonts* fonts) {
     return &fonts->atlas;
 }
 

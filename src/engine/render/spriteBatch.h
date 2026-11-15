@@ -91,6 +91,13 @@ void spriteBatchSetLit(SpriteBatch* batch, bool lit);
 void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video);
 
 /*
+ * Makes the quads added from now on draw glyphs from a single-channel
+ * atlas through the text shader: white whose alpha is the coverage,
+ * multiplied by each quad's tint. The owner's colour plays no part.
+ */
+void spriteBatchUseCoverage(SpriteBatch* batch, const GraphicsTexture* coverage);
+
+/*
  * Adds a quad whose corners are given clockwise from the one that shows
  * the region's top left. A triangle is a quad whose last two corners are
  * the same. A full batch drops further quads.

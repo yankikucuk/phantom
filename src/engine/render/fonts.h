@@ -150,10 +150,11 @@ bool fontsNeedBake(const Fonts* fonts, float density);
 bool fontsBake(Fonts* fonts, float density);
 
 /*
- * Returns the atlas: white glyphs whose coverage is their alpha, with the
- * colours premultiplied. Its pixels change with every bake.
+ * Returns the atlas: one byte per pixel, how much of the pixel a glyph
+ * covers, which the text shader draws as the alpha of white glyphs. Its
+ * values change with every bake.
  */
-const GraphicsImage* fontsAtlas(const Fonts* fonts);
+const GraphicsCoverage* fontsAtlas(const Fonts* fonts);
 
 /*
  * Lays out a text with its pen starting at the left edge of the baseline

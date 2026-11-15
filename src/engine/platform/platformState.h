@@ -46,6 +46,8 @@ struct Platform {
     SDL_GPUGraphicsPipeline* spritePipeline;
     SDL_GPUGraphicsPipeline* terrainPipeline;
     SDL_GPUGraphicsPipeline* videoPipeline;
+    /* Draws the glyphs of a single-channel atlas, whose coverage is their alpha. */
+    SDL_GPUGraphicsPipeline* textPipeline;
     SDL_GPUSampler* spriteSampler;
     SDL_GPUSampler* materialSampler;
     SDL_GPUSampler* weightSampler;
