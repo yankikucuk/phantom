@@ -66,7 +66,8 @@ hold no logic, so balancing a game needs no new build.
 - Definitions: terrain classes, movement classes, resources, rules, and
   the units and buildings with the toolkit's components (movement,
   weapon, turret, health, sight, building, harvester, refinery, factory,
-  power) and the game's own.
+  power, and `minimapProvider`, which makes the minimap depend on owning
+  such a building) and the game's own.
 - `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
   them as `.phx` packages. A map that names `mission = "name"` is played
   as that mission.

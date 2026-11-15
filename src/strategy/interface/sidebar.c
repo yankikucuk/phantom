@@ -17,6 +17,8 @@ static const float ICON_HEIGHT = 58.0F;
 static const float LABEL_INSET = 3.0F;
 
 static const Color PANEL_BACK = {26, 28, 33, 255};
+/* The minimap of a player without its provider. */
+static const Color MINIMAP_DARK = {8, 9, 11, 255};
 static const Color PANEL_EDGE = {70, 76, 88, 255};
 static const Color TEXT = {226, 228, 232, 255};
 static const Color FAINT_TEXT = {150, 154, 162, 255};
@@ -362,11 +364,16 @@ void sidebarDescribe(const Sidebar* sidebar, const InterfaceView* view, uint8_t 
     panelAddBox(panel, sidebar->panel, PANEL_BACK);
     panelAddBox(panel, panelBox(sidebar->panel.left, 0.0F, 2.0F, sidebar->panel.height),
                 PANEL_EDGE);
-    panelAddItem(panel, (PanelItem){.kind = PANEL_MINIMAP,
-                                    .left = sidebar->minimap.left,
-                                    .top = sidebar->minimap.top,
-                                    .width = sidebar->minimap.width,
-                                    .height = sidebar->minimap.height});
+    if (view->snapshot->minimapAvailable[player]) {
+        panelAddItem(panel, (PanelItem){.kind = PANEL_MINIMAP,
+                                        .left = sidebar->minimap.left,
+                                        .top = sidebar->minimap.top,
+                                        .width = sidebar->minimap.width,
+                                        .height = sidebar->minimap.height});
+    } else {
+        /* Without its provider the minimap stays dark, and the map shows nothing there. */
+        panelAddBox(panel, sidebar->minimap, MINIMAP_DARK);
+    }
     describeStock(sidebar, view, player, panel);
     describePower(sidebar, view, &view->snapshot->players[player], panel);
     describeTabs(sidebar, view->fonts, panel);

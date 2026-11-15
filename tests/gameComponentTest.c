@@ -4,7 +4,8 @@
  * the definitions read the components' tables through their readers, a
  * new entity gets its states, the systems run at their slots and
  * intervals, the states enter the world's hash and its saved section,
- * and wrong descriptions and wrong values are refused with a reason.
+ * and wrong descriptions and wrong values are refused with a reason. The
+ * same definitions also read the toolkit's minimap provider.
  */
 
 #include "check.h"
@@ -173,6 +174,18 @@ static void testParametersAreRead(void) {
     CHECK(heal->amount == fixedFromInt(5) && heal->radius == fixedFromInt(3));
     CHECK(heal->every == 30);
     CHECK(definitions->componentLayout.stateStride == 16);
+
+    /* A building of the fixture provides the minimap, which only a building may. */
+    int32_t dome = definitionsFindEntityType(definitions, "radarDome");
+    CHECK(dome >= 0 && definitions->entityTypes[dome].building.providesMinimap);
+    CHECK(definitions->minimapNeedsProvider && !rifleman->building.providesMinimap);
+    char error[512];
+    GameDefinitions* refused = calloc(1, sizeof *refused);
+    CHECK(refused != NULL);
+    CHECK(!definitionsLoadWithCode(PHANTOM_FIXTURE_FOLDER "/minimapOnUnit", &CODE, refused, error,
+                                   sizeof error));
+    CHECK(strstr(error, "only a building can provide the minimap") != NULL);
+    free(refused);
 
     /* Without the code the tables are ignored, and the hash is another one. */
     GameDefinitions* plain = loadDefinitions(NULL);

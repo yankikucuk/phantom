@@ -167,7 +167,9 @@ typedef struct TurretDefinition {
  * uses power has a negative value. A building that needs power stops
  * operating while its owner's buildings use more power than they make; a
  * defence then stops firing. The free unit, when the definition names one,
- * appears beside the building once it has been placed.
+ * appears beside the building once it has been placed. A building that
+ * provides the minimap gives its owner the minimap while it stands and
+ * operates, once a game has such a building at all.
  */
 typedef struct BuildingDefinition {
     uint8_t width;
@@ -176,6 +178,7 @@ typedef struct BuildingDefinition {
     bool needsPower;
     bool hasFreeUnit;
     uint16_t freeUnit;
+    bool providesMinimap;
 } BuildingDefinition;
 
 /*
@@ -308,4 +311,9 @@ typedef struct GameDefinitions {
      */
     const SimulationCode* code;
     ComponentLayout componentLayout;
+    /*
+     * Whether a building type provides the minimap, so a player has the
+     * minimap only while owning one; without one, every player always has it.
+     */
+    bool minimapNeedsProvider;
 } GameDefinitions;

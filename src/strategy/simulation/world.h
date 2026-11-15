@@ -290,6 +290,12 @@ typedef struct WorldSnapshot {
     /* The projectiles in flight, in the order of their serial numbers. */
     uint32_t projectileCount;
     ProjectileView projectiles[WORLD_MAX_PROJECTILES];
+    /*
+     * Whether each player has the minimap: always, unless the game has a
+     * building that provides it, and then while the player owns one that
+     * stands and operates.
+     */
+    bool minimapAvailable[WORLD_MAX_PLAYERS];
 } WorldSnapshot;
 
 /*

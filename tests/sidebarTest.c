@@ -191,6 +191,18 @@ static Handle firstMovingUnit(const Match* match, const WorldSnapshot* snapshot)
     return (Handle){0};
 }
 
+/* Tells whether the interface's panel draws the minimap. */
+static bool hasMinimapItem(const Interface* interface) {
+    RenderPanel panel;
+    interfacePanel(interface, &panel);
+    for (uint32_t number = 0; number < panel.count; number++) {
+        if (panel.items[number].kind == PANEL_MINIMAP) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /*
  * Clicks and drags on the minimap with a view much smaller than the map, so
  * the camera can follow, and orders a unit there with a right press.
@@ -235,6 +247,20 @@ static void checkMinimap(Match* match, Stage* stage) {
     CHECK(fabsf(toFloat(move->targetPosition.y) - 6.0F) < 0.1F);
     CHECK(stage->camera.centreX == centreX);
     match->queue.count = queued;
+
+    /*
+     * A player without the building that provides the minimap sees it dark:
+     * the panel holds no minimap, and presses on it neither move the camera
+     * nor give orders.
+     */
+    WorldSnapshot* snapshot = (WorldSnapshot*)stage->view.snapshot;
+    CHECK(hasMinimapItem(&interface));
+    snapshot->minimapAvailable[0] = false;
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 20.0F, 12.0F), press);
+    CHECK(!interface.minimapDragging && stage->camera.centreX == centreX);
+    CHECK(!hasMinimapItem(&interface));
+    pressMouse(&interface, stage, minimapPoint(&interface, map, 20.0F, 12.0F), (PlatformInput){0});
+    snapshot->minimapAvailable[0] = true;
 }
 
 static void checkView(Match* match, ViewProjection projection, const char* name,

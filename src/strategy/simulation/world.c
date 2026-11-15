@@ -672,6 +672,25 @@ static void publishEconomy(const World* world, WorldSnapshot* snapshot) {
            sizeof(uint16_t) * world->resources.count);
 }
 
+/*
+ * Tells every player whether it has the minimap. A providing building that
+ * is dying or stopped for lack of power provides nothing.
+ */
+static void publishMinimaps(const World* world, WorldSnapshot* snapshot) {
+    bool needed = world->definitions.minimapNeedsProvider;
+    for (uint32_t player = 0; player < WORLD_MAX_PLAYERS; player++) {
+        snapshot->minimapAvailable[player] = !needed;
+    }
+    for (uint32_t index = 0; needed && index < WORLD_MAX_ENTITIES; index++) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        const EntityDefinition* type = &world->definitions.entityTypes[world->entityTypes[index]];
+        if (record != NULL && !record->dying && type->building.providesMinimap &&
+            !isUnpowered(world, index)) {
+            snapshot->minimapAvailable[world->owners[index]] = true;
+        }
+    }
+}
+
 void worldPublish(const World* world, WorldSnapshot* snapshot) {
     snapshot->tick = world->tick;
     snapshot->entityCount = 0;
@@ -702,6 +721,7 @@ void worldPublish(const World* world, WorldSnapshot* snapshot) {
         }
     }
     publishEconomy(world, snapshot);
+    publishMinimaps(world, snapshot);
     snapshot->projectileCount = world->projectileCount;
     for (uint32_t number = 0; number < world->projectileCount; number++) {
         const Projectile* projectile = &world->projectiles[number];

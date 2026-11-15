@@ -34,4 +34,12 @@ units = {
     },
 }
 
-buildings = {}
+buildings = {
+    {
+        name = "radarDome",
+        radius = 1,
+        health = { maximum = 200 },
+        building = { width = 2, height = 2 },
+        minimapProvider = {},
+    },
+}

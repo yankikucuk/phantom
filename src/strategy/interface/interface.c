@@ -489,15 +489,17 @@ static void handleMap(Interface* interface, const PlatformInput* input, const Ca
 /*
  * Answers the minimap: the left button, pressed there and held while the
  * mouse moves, puts the place under the mouse in the middle of the view,
- * and the right button orders the selection to the place. It returns true
- * when the minimap took the mouse.
+ * and the right button orders the selection to the place. A dark minimap,
+ * whose player lacks its provider, takes nothing. It returns true when the
+ * minimap took the mouse.
  */
 static bool useMinimap(Interface* interface, const PlatformInput* input, Camera* camera,
                        const InterfaceView* view, SidebarHit hit) {
     if (!input->leftDown) {
         interface->minimapDragging = false;
     }
-    bool onMinimap = hit.target == SIDEBAR_MINIMAP;
+    bool onMinimap =
+        hit.target == SIDEBAR_MINIMAP && view->snapshot->minimapAvailable[interface->localPlayer];
     if (onMinimap && input->leftPressed) {
         interface->minimapDragging = true;
     }

@@ -64,9 +64,25 @@ dimmed ground of an explored one. `sidebarTest` presses, drags and
 releases the mouse on the minimap in both views and checks the camera's
 centre, and checks that a right press queues a move to the place.
 
+## The building that provides the minimap
+
+Added later, as the owner decided (decision 55 of the project's rules):
+the toolkit gives a generic capability, and the game's data decides which
+building carries it. A building type whose definition holds
+`minimapProvider = {}` provides the minimap. Once a game has such a type,
+a player has the minimap only while owning a providing building that
+stands and operates; a provider that needs power stops with the rest of
+the player's powered buildings when power runs short. A game without
+such a type keeps the minimap always on, as before. The word radar, the
+building, its cost and its place in the tech tree belong to the game.
+
+The simulation does not change: `worldPublish` writes into the snapshot
+whether each player has the minimap, the sidebar draws a dark box in its
+place without it, and presses on it are ignored. The capability joins the
+definitions hash only in games that use it. `economyTest`,
+`gameComponentTest` and `sidebarTest` cover the rule.
+
 ## Postponed
 
-- A radar building that the minimap needs, and losing the minimap when
-  power runs short.
 - Signals on the minimap where the player is attacked.
 - Drawing the minimap's ground with the heights' shading.

@@ -257,6 +257,16 @@ static bool readComponents(Loader* loader, const GameDefinitions* definitions, c
         type->components |= COMPONENT_BUILDING;
         valid = readBuilding(loader, place, &type->building);
     }
+    if (valid && scriptHasField(script, "minimapProvider")) {
+        type->building.providesMinimap = true;
+        valid = loaderOpenTable(loader, place, "minimapProvider");
+        if (valid) {
+            scriptClose(script);
+        }
+        if (valid && !(type->components & COMPONENT_BUILDING)) {
+            return loaderFail(loader, "%s: only a building can provide the minimap", place);
+        }
+    }
     if (valid && (type->components & COMPONENT_MOVEMENT) &&
         (type->components & COMPONENT_BUILDING)) {
         return loaderFail(loader, "%s: a building cannot have a movement component", place);
@@ -651,6 +661,10 @@ bool definitionsLoadWithCode(const char* gameFolder, const SimulationCode* code,
                  sizeof(MovementClass), readMovementElement) &&
         economyReadResources(&loader, definitions) && economyReadRules(&loader, definitions) &&
         readEntityTypes(&loader, definitions);
+    for (uint32_t index = 0; loaded && index < definitions->entityTypeCount; index++) {
+        definitions->minimapNeedsProvider |=
+            definitions->entityTypes[index].building.providesMinimap;
+    }
     loaderEnd(&loader);
     return loaded;
 }
@@ -763,6 +777,16 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
         hashEntityType(&hash, &definitions->entityTypes[index]);
     }
     hashGameComponents(&hash, definitions);
+    /*
+     * The minimap changes nothing in the simulation, but games that differ
+     * in it are different games; it joins only when a game uses it, so the
+     * hashes of the others stay as they were.
+     */
+    if (definitions->minimapNeedsProvider) {
+        for (uint32_t index = 0; index < definitions->entityTypeCount; index++) {
+            stateHashUint32(&hash, definitions->entityTypes[index].building.providesMinimap);
+        }
+    }
     return hash.value;
 }
 

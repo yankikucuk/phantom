@@ -184,7 +184,48 @@ static void testNoRefinery(void) {
     worldDestroy(&world);
 }
 
+/*
+ * Once a game has a building that provides the minimap, a player has the
+ * minimap only while owning one that stands and has power; without such a
+ * building in the game, every player always has it.
+ */
+static void testMinimapProvider(void) {
+    static WorldSnapshot snapshot;
+    World world;
+    createField(&world, 2);
+    worldPublish(&world, &snapshot);
+    CHECK(snapshot.minimapAvailable[0] && snapshot.minimapAvailable[1]);
+    worldDestroy(&world);
+
+    static uint8_t terrain[FIELD_EDGE * FIELD_EDGE];
+    GameDefinitions definitions = testEconomyDefinitions();
+    definitions.entityTypes[TEST_REFINERY].building.providesMinimap = true;
+    definitions.entityTypes[TEST_REFINERY].building.needsPower = true;
+    definitions.minimapNeedsProvider = true;
+    CHECK(worldCreate(&world, &definitions, FIELD_EDGE, FIELD_EDGE, terrain, 2, 5));
+    worldPublish(&world, &snapshot);
+    CHECK(!snapshot.minimapAvailable[0] && !snapshot.minimapAvailable[1]);
+
+    worldSpawn(&world, TEST_PLANT, 0, testCellCentre(4, 4), 0);
+    Handle provider = worldSpawn(&world, TEST_REFINERY, 0, testCellCentre(10, 4), 0);
+    tickUntil(&world, 1);
+    worldPublish(&world, &snapshot);
+    CHECK(snapshot.minimapAvailable[0] && !snapshot.minimapAvailable[1]);
+
+    /* Without enough power the provider stops, and so does the minimap. */
+    for (int32_t number = 0; number < 3; number++) {
+        worldSpawn(&world, TEST_BARRACKS, 0, testCellCentre(4 + 4 * number, 12), 0);
+    }
+    tickUntil(&world, 2);
+    worldPublish(&world, &snapshot);
+    CHECK(world.players[0].powerUsed > world.players[0].powerMade);
+    CHECK(!snapshot.minimapAvailable[0]);
+    CHECK(worldEntity(&world, provider) != NULL);
+    worldDestroy(&world);
+}
+
 int main(void) {
+    testMinimapProvider();
     testHarvestCycle();
     testFieldChoiceAndOrders();
     testOwnRefineryOnly();
