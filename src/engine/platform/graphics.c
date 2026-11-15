@@ -9,12 +9,14 @@
 #include <string.h>
 
 /*
- * The graphics layer owns four pipelines. The terrain pipeline draws the
+ * The graphics layer owns five pipelines. The terrain pipeline draws the
  * map's mesh of cell corners and blends its materials, and the sprite,
- * text and video pipelines draw the frame's quads from one buffer,
+ * text, video and shadow pipelines draw the frame's quads from one buffer,
  * switching pipelines and textures between runs of quads. Every frame is
- * recorded into one command buffer: a copy pass uploads the quads, and a
- * render pass clears the target, draws the terrain and then the quads.
+ * recorded into one command buffer: a copy pass uploads the quads, a
+ * render pass gathers the frame's shadows in the shadow mask when it has
+ * any, and a last render pass clears the target, draws the terrain and
+ * then the quads, the mask among them.
  */
 
 /*
@@ -550,7 +552,6 @@ void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture) {
     }
 }
 
-/* Creates a buffer of the given usage and fills it. */
 /*
  * How the video shader turns a sampled texel into a code value and the
  * code values into brightness, colour differences and opacity from 0 to 1,
@@ -726,6 +727,7 @@ void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video) {
     free(video);
 }
 
+/* Creates a buffer of the given usage and fills it. */
 static SDL_GPUBuffer* createFilledBuffer(Platform* platform, SDL_GPUBufferUsageFlags usage,
                                          const void* data, Uint32 size) {
     SDL_GPUBufferCreateInfo info = {.usage = usage, .size = size};
@@ -1374,7 +1376,7 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
         }
         bindRunTextures(pass, platform, draw);
         if (draw->video != NULL) {
-            /* The video shader scales the samples of 8-bit and 10-bit pictures to full range. */
+            /* The video shader scales the samples of 8-, 10- and 12-bit pictures to full range. */
             SDL_PushGPUFragmentUniformData(commands, 0, &draw->video->levels,
                                            sizeof draw->video->levels);
         }

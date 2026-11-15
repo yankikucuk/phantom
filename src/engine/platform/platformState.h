@@ -7,9 +7,10 @@
 
 /*
  * The state of the platform layer, shared by platform.c, which owns the
- * window, input and the clock, and graphics.c, which owns the pipelines
- * and draws the frames. This header is internal to src/platform, so SDL
- * stays invisible to the rest of the engine.
+ * window, input and the clock, graphics.c, which owns the pipelines and
+ * draws the frames, and the other files of the layer, which report SDL's
+ * errors through it. This header is internal to src/engine/platform, so
+ * SDL stays invisible to the rest of the engine.
  */
 /*
  * The open file dialog of fileDialog.c. Its answer is one of
