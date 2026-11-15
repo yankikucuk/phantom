@@ -80,6 +80,26 @@ void spriteBatchClear(SpriteBatch* batch) {
     batch->shadows = false;
 }
 
+/* Makes room for one more draw; it returns false when the batch cannot grow. */
+static bool roomForDraw(SpriteBatch* batch) {
+    while (batch->drawCount >= batch->drawCapacity) {
+        if (!growDraws(batch)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Makes room for one more quad; it returns false when the batch cannot grow. */
+static bool roomForQuad(SpriteBatch* batch) {
+    while (batch->quadCount >= batch->capacity) {
+        if (!growQuads(batch)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Makes the quads added from now on use the textures or the video of the draw. */
 static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
     wanted.lit = batch->lit;
@@ -100,7 +120,7 @@ static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
         *last = wanted;
         return;
     }
-    if (batch->draws != NULL && (batch->drawCount < batch->drawCapacity || growDraws(batch))) {
+    if (batch->draws != NULL && roomForDraw(batch)) {
         batch->draws[batch->drawCount++] = wanted;
     }
 }
@@ -169,7 +189,7 @@ static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tin
 
 void spriteBatchAddShadedQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
                               const Color tints[4], Color owner) {
-    if (batch->drawCount == 0 || (batch->quadCount == batch->capacity && !growQuads(batch))) {
+    if (batch->drawCount == 0 || !roomForQuad(batch)) {
         return;
     }
     GraphicsVertex* vertex = batch->vertices + (size_t)batch->quadCount * CORNERS_PER_QUAD;
