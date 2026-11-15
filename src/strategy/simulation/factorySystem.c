@@ -72,14 +72,15 @@ void creditPlayer(World* world, uint8_t player, const uint32_t* amounts) {
     }
 }
 
-bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius) {
+bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius, bool flying) {
     WorldPosition centre = cellCentre(&world->grid, cell, 0);
     Fixed reach = radius + FIXED_ONE;
     NeighbourWalk walk = beginNeighbourWalk(world, centre, reach);
     uint32_t other = 0;
     while (nextNeighbour(world, &walk, &other)) {
         const EntityRecord* record = entityAtIndex(world, other);
-        if (record == NULL || !(record->components & COMPONENT_MOVEMENT)) {
+        if (record == NULL || !(record->components & COMPONENT_MOVEMENT) ||
+            entityFlies(world, other) != flying) {
             continue;
         }
         Fixed apart = radius + typeOf(world, other)->radius;
@@ -89,6 +90,12 @@ bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius) {
         }
     }
     return true;
+}
+
+/* Tells whether units of the type fly. */
+static bool typeFlies(const World* world, const EntityDefinition* unit) {
+    return (unit->components & COMPONENT_MOVEMENT) &&
+           world->definitions.movementClasses[unit->movement.movementClass].flying;
 }
 
 static int64_t squaredDistance(WorldPosition from, WorldPosition to) {
@@ -113,8 +120,8 @@ static uint32_t exitCell(const World* world, Footprint footprint, const EntityDe
              x++) {
             uint32_t cell = gridCell(&world->grid, x, y);
             if (cell == GRID_OUTSIDE ||
-                gridCost(&world->grid, unit->movement.movementClass, cell) == 0 ||
-                !cellIsFreeOfUnits(world, cell, unit->radius)) {
+                gridMoveCost(&world->grid, unit->movement.movementClass, cell) == 0 ||
+                !cellIsFreeOfUnits(world, cell, unit->radius, typeFlies(world, unit))) {
                 continue;
             }
             int64_t distance = squaredDistance(target, cellCentre(&world->grid, cell, 0));
@@ -144,8 +151,8 @@ int32_t spawnBeside(World* world, uint32_t building, uint16_t unitType, WorldPos
 static bool canSpawnAt(const World* world, const EntityDefinition* unit, int32_t x, int32_t y) {
     uint32_t cell = gridCell(&world->grid, x, y);
     return cell != GRID_OUTSIDE &&
-           gridCost(&world->grid, unit->movement.movementClass, cell) != 0 &&
-           cellIsFreeOfUnits(world, cell, unit->radius);
+           gridMoveCost(&world->grid, unit->movement.movementClass, cell) != 0 &&
+           cellIsFreeOfUnits(world, cell, unit->radius, typeFlies(world, unit));
 }
 
 /* Finds the first cell of the ring around (x, y) where the unit could appear, or GRID_OUTSIDE. */

@@ -20,6 +20,7 @@ bool gridCreate(Grid* grid, Arena* arena, const GameDefinitions* definitions, ui
     for (uint32_t index = 0; index < definitions->movementClassCount; index++) {
         memcpy(grid->costs[index], definitions->movementClasses[index].costs,
                sizeof grid->costs[index]);
+        grid->flying[index] = definitions->movementClasses[index].flying;
     }
     return true;
 }
@@ -49,6 +50,14 @@ Fixed gridCost(const Grid* grid, uint8_t movementClass, uint32_t cell) {
         return 0;
     }
     return grid->costs[movementClass][grid->terrain[cell]];
+}
+
+Fixed gridMoveCost(const Grid* grid, uint8_t movementClass, uint32_t cell) {
+    if (cell != GRID_OUTSIDE && movementClass < grid->movementClassCount &&
+        grid->flying[movementClass]) {
+        return FIXED_ONE;
+    }
+    return gridCost(grid, movementClass, cell);
 }
 
 void gridCoverCells(Grid* grid, int32_t x, int32_t y, uint32_t width, uint32_t height,

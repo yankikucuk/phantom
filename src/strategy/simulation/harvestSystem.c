@@ -26,7 +26,7 @@ static WorldPosition fieldCentre(const World* world, int32_t field) {
 }
 
 static bool canEnter(const World* world, uint32_t index, uint32_t cell) {
-    return gridCost(&world->grid, movementClassOf(world, index), cell) > 0;
+    return gridMoveCost(&world->grid, movementClassOf(world, index), cell) > 0;
 }
 
 static int64_t squaredDistance(WorldPosition from, WorldPosition to) {

@@ -27,6 +27,7 @@ typedef struct Grid {
     Fixed* cornerHeights;
     uint32_t movementClassCount;
     Fixed costs[DEFINITIONS_MAX_MOVEMENT_CLASSES][DEFINITIONS_MAX_TERRAIN_CLASSES];
+    bool flying[DEFINITIONS_MAX_MOVEMENT_CLASSES];
 } Grid;
 
 /* This cell number stands for a place outside the grid. */
@@ -58,6 +59,14 @@ Fixed gridHeightAt(const Grid* grid, Fixed x, Fixed y);
  * either because of its terrain or because a building covers it.
  */
 Fixed gridCost(const Grid* grid, uint8_t movementClass, uint32_t cell);
+
+/*
+ * Returns what moving into the cell costs the movement class: one for a
+ * flying class anywhere on the map, and gridCost for the others. Route
+ * finding reads gridCost, so it never works for flying classes, which
+ * never search a route; movement and the choice of free cells read this.
+ */
+Fixed gridMoveCost(const Grid* grid, uint8_t movementClass, uint32_t cell);
 
 /*
  * Adds a building over the rectangle of cells that starts at (x, y), or

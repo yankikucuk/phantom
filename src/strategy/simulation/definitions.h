@@ -85,10 +85,17 @@ typedef struct ResourceType {
  * A movement class such as foot or wheeled. The cost of a terrain class
  * multiplies the time needed to cross one of its cells, and a cost of zero
  * means that the class cannot enter it at all.
+ *
+ * A flying class has no costs: its units fly straight to their goal at its
+ * altitude above the ground, over every terrain and every building, as
+ * routeFinding.md decides, and keep apart only from other flying units.
  */
 typedef struct MovementClass {
     char name[DEFINITIONS_NAME_CAPACITY];
     Fixed costs[DEFINITIONS_MAX_TERRAIN_CLASSES];
+    bool flying;
+    /* How high a flying class flies over the ground, in world units. */
+    Fixed altitude;
 } MovementClass;
 
 /* The movement component says how an entity moves. Its rates are already per tick. */
@@ -100,7 +107,6 @@ typedef struct MovementDefinition {
     Angle turnRate;
 } MovementDefinition;
 
-/* A weapon definition describes a weapon that hits its target at once. */
 /* How a projectile flies: straight at its aim, or along an arc over everything between. */
 typedef enum ProjectileArc {
     PROJECTILE_STRAIGHT,
@@ -137,7 +143,14 @@ typedef struct ProjectileDefinition {
     char crater[DEFINITIONS_NAME_CAPACITY];
 } ProjectileDefinition;
 
+/*
+ * A weapon hits units on the ground, which buildings count as, units in
+ * the air, or both. Weapons hit the ground alone unless their definition
+ * says otherwise, so a weapon left at zero does.
+ */
 typedef struct WeaponDefinition {
+    bool hitsAir;
+    bool ignoresGround;
     Fixed range;
     Fixed damage;
     uint32_t cooldownTicks;

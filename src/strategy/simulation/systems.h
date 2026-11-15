@@ -79,8 +79,12 @@ void recordEvent(World* world, WorldEventKind kind, uint32_t index);
  */
 bool checkAndApplyCommand(World* world, const Command* command);
 
-/* Tells whether a unit of the radius could stand in the cell without touching any other unit. */
-bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius);
+/*
+ * Tells whether a unit of the radius could stand in the cell without
+ * touching any other unit of its layer: flying units only meet flying
+ * ones, and units on the ground only those on the ground.
+ */
+bool cellIsFreeOfUnits(const World* world, uint32_t cell, Fixed radius, bool flying);
 
 /*
  * A footprint is a rectangle of cells given by its first cell and its size.
@@ -149,7 +153,8 @@ int32_t livingIndex(const World* world, Handle entity);
 
 /*
  * Sets a new goal for a moving entity and queues a route request for it.
- * An entity that followed a flow field leaves it.
+ * An entity that followed a flow field leaves it. A flying entity needs
+ * no route: it sets off straight for the goal at once.
  */
 void requestRoute(World* world, uint32_t index, WorldPosition goal);
 
@@ -161,6 +166,16 @@ void leaveFlowField(World* world, uint32_t index);
 
 /* Returns the movement class of a moving entity. */
 uint8_t movementClassOf(const World* world, uint32_t index);
+
+/*
+ * Tells whether the entity flies: it moves and its movement class is a
+ * flying one. Everything else, buildings too, stands on the ground.
+ */
+bool entityFlies(const World* world, uint32_t index);
+
+/* Tells whether the weapon of the shooter's type can hit the target, in the air or on the ground.
+ */
+bool weaponReaches(const World* world, uint32_t shooter, uint32_t target);
 
 /* Returns the parts of the world that route searches work on. */
 RouteContext routeContextOf(World* world);

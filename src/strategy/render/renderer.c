@@ -92,6 +92,8 @@ typedef struct DrawnEntity {
     uint32_t order;
     /* An enemy building drawn where it was last seen, which the local player does not see now. */
     bool ghost;
+    /* A unit of a flying class, which is drawn over everything on the ground. */
+    bool airborne;
     /* The entity's sprite in the sheets, or -1 when it is drawn as a placeholder. */
     int32_t sprite;
     float x;
@@ -580,12 +582,16 @@ static DrawnEntity placeEntity(const Renderer* renderer, const Camera* camera,
         float blend = scene->blend;
         x = fixedToFloat(before->position.x) + (x - fixedToFloat(before->position.x)) * blend;
         y = fixedToFloat(before->position.y) + (y - fixedToFloat(before->position.y)) * blend;
+        z = fixedToFloat(before->position.z) + (z - fixedToFloat(before->position.z)) * blend;
         facing = blendAngle(before->facing, after->facing, blend);
         turret = blendAngle(before->turretFacing, after->turretFacing, blend);
     }
+    const EntityDefinition* type = &scene->definitions->entityTypes[after->entityType];
     DrawnEntity entity = {
         .view = after,
-        .type = &scene->definitions->entityTypes[after->entityType],
+        .type = type,
+        .airborne = (type->components & COMPONENT_MOVEMENT) &&
+                    scene->definitions->movementClasses[type->movement.movementClass].flying,
         .scale = 1.0F,
         .order = handleIndex(after->entity),
         .sprite = renderer->spriteOfType[after->entityType],
@@ -601,10 +607,17 @@ static DrawnEntity placeEntity(const Renderer* renderer, const Camera* camera,
     return entity;
 }
 
-/* Orders entities from the back of the view to the front, and by index where depths are equal. */
+/*
+ * Orders entities from the back of the view to the front, and by index
+ * where depths are equal. Everything in the air comes after everything on
+ * the ground, so a flying unit is never hidden by what it flies over.
+ */
 static int compareDepth(const void* first, const void* second) {
     const DrawnEntity* a = first;
     const DrawnEntity* b = second;
+    if (a->airborne != b->airborne) {
+        return a->airborne ? 1 : -1;
+    }
     if (a->depth != b->depth) {
         return a->depth < b->depth ? -1 : 1;
     }

@@ -62,9 +62,17 @@ static Fixed flightHeight(const Projectile* projectile, uint8_t arc, Fixed remai
     return ground + fixedMultiply(fixedMultiply(whole, ARC_HEIGHT_SHARE), rise);
 }
 
+/*
+ * A splash spares its owner's entities unless its weapon allows friendly
+ * fire, and the layer that its weapon does not reach: a shell bursting on
+ * the ground does not hurt what flies over it, nor a burst in the air what
+ * stands below.
+ */
 static bool spares(const World* world, const Projectile* projectile, uint32_t index) {
-    return world->owners[index] == projectile->owner &&
-           !weaponOf(world, projectile)->projectile.friendlyFire;
+    const WeaponDefinition* weapon = weaponOf(world, projectile);
+    bool reached = entityFlies(world, index) ? weapon->hitsAir : !weapon->ignoresGround;
+    return !reached ||
+           (world->owners[index] == projectile->owner && !weapon->projectile.friendlyFire);
 }
 
 /* Damages everything whose outline lies within the splash, less toward its edge. */

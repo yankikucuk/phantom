@@ -19,6 +19,12 @@ uint8_t movementClassOf(const World* world, uint32_t index) {
     return world->definitions.entityTypes[world->entityTypes[index]].movement.movementClass;
 }
 
+bool entityFlies(const World* world, uint32_t index) {
+    const EntityRecord* record = entityAtIndex(world, index);
+    return record != NULL && (record->components & COMPONENT_MOVEMENT) &&
+           world->grid.flying[movementClassOf(world, index)];
+}
+
 RouteContext routeContextOf(World* world) {
     return (RouteContext){&world->grid, &world->clusters, &world->routeFinder};
 }
@@ -62,6 +68,16 @@ static void queueRouteRequest(World* world, uint32_t index) {
     movement->routeRequested = true;
 }
 
+/* Sends a flying entity straight to its goal: its route is one waypoint, the goal itself. */
+static void flyStraight(World* world, uint32_t index) {
+    Movement* movement = &world->movements[index];
+    movement->routeEnd = movement->goal;
+    movement->waypoints[0] = gridCellAt(&world->grid, movement->goal.x, movement->goal.y);
+    movement->waypointCount = 1;
+    movement->routeComplete = true;
+    movement->state = MOVEMENT_FOLLOWING;
+}
+
 void requestRoute(World* world, uint32_t index, WorldPosition goal) {
     leaveFlowField(world, index);
     Movement* movement = &world->movements[index];
@@ -71,6 +87,10 @@ void requestRoute(World* world, uint32_t index, WorldPosition goal) {
     movement->nextWaypoint = 0;
     movement->stalledTicks = 0;
     movement->closestDistance = FIXED_MAX;
+    if (entityFlies(world, index)) {
+        flyStraight(world, index);
+        return;
+    }
     queueRouteRequest(world, index);
 }
 

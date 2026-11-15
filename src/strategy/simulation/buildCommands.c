@@ -112,8 +112,8 @@ static bool insideFootprint(Footprint footprint, WorldPosition position) {
 }
 
 /*
- * Tells whether no unit stands in the footprint, and whether a building of
- * the player lies within the placement distance of it.
+ * Tells whether no unit stands on the ground in the footprint, and whether
+ * a building of the player lies within the placement distance of it.
  */
 static bool isFreeAndNearOwnBuilding(const World* world, uint8_t player, Footprint footprint) {
     bool near = false;
@@ -122,7 +122,8 @@ static bool isFreeAndNearOwnBuilding(const World* world, uint8_t player, Footpri
         if (record == NULL) {
             continue;
         }
-        if ((record->components & COMPONENT_MOVEMENT) &&
+        /* Units in the air fly over a building, so they never keep one from being placed. */
+        if ((record->components & COMPONENT_MOVEMENT) && !entityFlies(world, index) &&
             insideFootprint(footprint, world->positions[index])) {
             return false;
         }

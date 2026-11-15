@@ -101,3 +101,38 @@ the headless runs end with the same state hashes as on the Mac, which
 confirms that the simulation is the same on both. Running the GPU tests
 on Linux needs a machine with a graphics card and stays open.
 
+
+## B. The simulation of the toolkit
+
+Every item of this group works on the toolkit's systems, movement,
+combat, harvesting and projectiles, and names things of the genre, so all
+of it lives in `src/strategy/simulation` and is written in the
+definitions in Lua. Each addition hashes only when a game uses it, so the
+definitions of games that do not keep their hashes and their replays.
+
+### B1. Flying units
+
+Flying is a property of a movement class, as `routeFinding.md` foresaw:
+
+    movementClasses = {
+        { name = "foot", costs = { ground = 1, rock = 2 } },
+        { name = "air", flying = true, altitude = 3 },
+    }
+
+A flying class has no costs and an altitude in cells. Its units never
+search a route: a move order gives them a route of one waypoint, the goal,
+and they fly straight to it over every terrain and every building, at
+their altitude above the ground under them (`gridMoveCost` costs them one
+everywhere on the map, while route finding keeps reading `gridCost`, which
+closes every cell to them, so the cluster map does no work for them).
+They join no flow field. They keep apart only from other flying units, a
+cell is free for a new unit when no unit of its own layer stands there,
+and they never keep a building from being placed under them. Their eye
+stands at their altitude, so they see over hills.
+
+A weapon says what it reaches with `targets = { "ground", "air" }`; a
+weapon without the list reaches the ground alone, which buildings count
+as. A weapon that does not reach a target's layer never picks it, an
+attack order on it is ignored by that unit, and a splash spares the layer
+its weapon does not reach. The renderer draws flying units after
+everything on the ground, at their height.

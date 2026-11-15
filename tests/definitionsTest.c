@@ -219,6 +219,43 @@ static void testInheritance(void) {
     }
 }
 
+/*
+ * A flying class reads its altitude in cells and has no costs, and weapons
+ * read what they hit: the ground alone unless they list their targets.
+ */
+static void testFlight(void) {
+    static GameDefinitions definitions;
+    char error[256];
+    bool loaded =
+        definitionsLoad(PHANTOM_FIXTURE_FOLDER "/flight", &definitions, error, sizeof error);
+    if (!loaded) {
+        fprintf(stderr, "%s\n", error);
+    }
+    CHECK(loaded);
+    CHECK(!definitions.movementClasses[0].flying && definitions.movementClasses[1].flying);
+    CHECK(definitions.movementClasses[1].altitude == 3 * FIXED_ONE);
+    const EntityDefinition* gunship = findType(&definitions, "gunship");
+    const EntityDefinition* flak = findType(&definitions, "flak");
+    const EntityDefinition* rifleman = findType(&definitions, "rifleman");
+    CHECK(gunship->movement.movementClass == 1);
+    CHECK(!gunship->weapon.hitsAir && !gunship->weapon.ignoresGround);
+    CHECK(flak->weapon.hitsAir && flak->weapon.ignoresGround);
+    CHECK(rifleman->weapon.hitsAir && !rifleman->weapon.ignoresGround);
+
+    /* The altitude and the targets join the hash. */
+    static GameDefinitions changed;
+    changed = definitions;
+    changed.movementClasses[1].altitude += FIXED_ONE;
+    CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
+    changed = definitions;
+    changed.entityTypes[1].weapon.hitsAir = false;
+    CHECK(definitionsHash(&changed) != definitionsHash(&definitions));
+
+    CHECK(!definitionsLoad(PHANTOM_FIXTURE_FOLDER "/flightWithCosts", &definitions, error,
+                           sizeof error));
+    CHECK(strstr(error, "has no costs") != NULL);
+}
+
 static void testBrokenGameIsRejected(void) {
     GameDefinitions definitions;
     char error[256];
@@ -241,6 +278,7 @@ int main(void) {
     testEconomy();
     testHashIsStable();
     testInheritance();
+    testFlight();
     testBrokenGameIsRejected();
     return EXIT_SUCCESS;
 }

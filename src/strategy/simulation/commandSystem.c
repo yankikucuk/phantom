@@ -124,8 +124,10 @@ static void requestGroupFields(World* world, const Command* command, int32_t* fi
     uint32_t members[DEFINITIONS_MAX_MOVEMENT_CLASSES] = {0};
     for (uint16_t number = 0; number < command->entityCount; number++) {
         int32_t index = livingIndex(world, command->entities[number]);
+        /* Flying members fly straight and never share a field. */
         if (index >= 0 &&
-            (entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT)) {
+            (entityAtIndex(world, (uint32_t)index)->components & COMPONENT_MOVEMENT) &&
+            !entityFlies(world, (uint32_t)index)) {
             leaveFlowField(world, (uint32_t)index);
             members[movementClassOf(world, (uint32_t)index)]++;
         }
@@ -182,8 +184,10 @@ static void applyAttack(World* world, const Command* command) {
         if (index < 0) {
             continue;
         }
+        /* An entity whose weapon cannot reach the target's layer ignores the order. */
         uint32_t components = entityAtIndex(world, (uint32_t)index)->components;
-        if (!(components & COMPONENT_WEAPON)) {
+        if (!(components & COMPONENT_WEAPON) ||
+            !weaponReaches(world, (uint32_t)index, (uint32_t)target)) {
             continue;
         }
         world->weapons[index].target = command->targetEntity;

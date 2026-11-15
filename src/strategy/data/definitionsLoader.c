@@ -81,13 +81,29 @@ static bool readCosts(Loader* loader, const GameDefinitions* definitions, const 
     return valid;
 }
 
+/*
+ * Reads a movement class: its name and either its costs, or flying = true
+ * with the altitude it flies at, in cells, and no costs.
+ */
 static bool readMovementElement(Loader* loader, const GameDefinitions* definitions,
                                 uint32_t position, void* target) {
     MovementClass* movementClass = target;
     char place[PLACE_CAPACITY];
     snprintf(place, sizeof place, "movement class %u", position);
-    return loaderText(loader, place, "name", movementClass->name, sizeof movementClass->name) &&
-           readCosts(loader, definitions, place, movementClass);
+    bool valid =
+        loaderText(loader, place, "name", movementClass->name, sizeof movementClass->name) &&
+        loaderOptionalBoolean(loader, place, "flying", false, &movementClass->flying);
+    if (!valid) {
+        return false;
+    }
+    if (!movementClass->flying) {
+        return readCosts(loader, definitions, place, movementClass);
+    }
+    if (scriptHasField(loader->script, "costs")) {
+        return loaderFail(loader, "%s: a flying class flies over everything and has no costs",
+                          place);
+    }
+    return loaderPositive(loader, place, "altitude", &movementClass->altitude);
 }
 
 static int32_t findMovementClass(const GameDefinitions* definitions, const char* name) {
@@ -182,6 +198,40 @@ static bool readProjectile(Loader* loader, uint32_t ticksPerSecond, const char* 
     return true;
 }
 
+/*
+ * Reads what a weapon hits, the optional list targets of "ground" and
+ * "air"; without it, a weapon hits the ground alone.
+ */
+static bool readTargets(Loader* loader, const char* place, WeaponDefinition* weapon) {
+    weapon->hitsAir = false;
+    weapon->ignoresGround = false;
+    if (!scriptHasField(loader->script, "targets")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, place, "targets")) {
+        return false;
+    }
+    bool hitsGround = false;
+    uint32_t count = scriptLength(loader->script);
+    bool valid = count > 0 || loaderFail(loader, "%s: targets lists ground, air or both", place);
+    for (uint32_t position = 1; position <= count && valid; position++) {
+        char name[DEFINITIONS_NAME_CAPACITY];
+        valid = scriptReadElementText(loader->script, position, name, sizeof name) ==
+                    SCRIPT_READ_FOUND ||
+                loaderFail(loader, "%s: targets[%u] must be a name", place, position);
+        if (valid && strcmp(name, "ground") == 0) {
+            hitsGround = true;
+        } else if (valid && strcmp(name, "air") == 0) {
+            weapon->hitsAir = true;
+        } else if (valid) {
+            valid = loaderFail(loader, "%s: a weapon targets ground or air, not %s", place, name);
+        }
+    }
+    scriptClose(loader->script);
+    weapon->ignoresGround = !hitsGround;
+    return valid;
+}
+
 static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* place,
                        WeaponDefinition* weapon) {
     Fixed cooldown = 0;
@@ -191,6 +241,7 @@ static bool readWeapon(Loader* loader, uint32_t ticksPerSecond, const char* plac
     bool valid = loaderPositive(loader, place, "range", &weapon->range) &&
                  loaderPositive(loader, place, "damage", &weapon->damage) &&
                  loaderPositive(loader, place, "cooldown", &cooldown) &&
+                 readTargets(loader, place, weapon) &&
                  readProjectile(loader, ticksPerSecond, place, &weapon->projectile);
     scriptClose(loader->script);
     weapon->cooldownTicks = loaderSecondsToTicks(cooldown, ticksPerSecond);
@@ -720,6 +771,11 @@ static void hashEntityType(StateHash* hash, const EntityDefinition* type) {
     stateHashUint32(hash, (uint32_t)type->weapon.range);
     stateHashUint32(hash, (uint32_t)type->weapon.damage);
     stateHashUint32(hash, type->weapon.cooldownTicks);
+    /* A weapon that hits the ground alone hashes as before air units existed. */
+    if (type->weapon.hitsAir || type->weapon.ignoresGround) {
+        stateHashUint32(hash, type->weapon.hitsAir);
+        stateHashUint32(hash, type->weapon.ignoresGround);
+    }
     /* A weapon without a projectile hashes as before projectiles existed, keeping old hashes. */
     if (type->weapon.projectile.used) {
         const ProjectileDefinition* projectile = &type->weapon.projectile;
@@ -788,6 +844,10 @@ uint64_t definitionsHash(const GameDefinitions* definitions) {
         hashName(&hash, movementClass->name);
         for (uint32_t terrain = 0; terrain < definitions->terrainClassCount; terrain++) {
             stateHashUint32(&hash, (uint32_t)movementClass->costs[terrain]);
+        }
+        /* Only flying classes add to the hash, so the hashes of ground classes stay. */
+        if (movementClass->flying) {
+            stateHashUint32(&hash, (uint32_t)movementClass->altitude);
         }
     }
     economyHashGame(&hash, definitions);

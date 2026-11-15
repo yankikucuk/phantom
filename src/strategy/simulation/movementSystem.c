@@ -6,7 +6,9 @@
  * toward its next waypoint, or toward the neighbouring cell that its
  * group's flow field points to, and moves it at its speed divided by the
  * cost of the cell it stands on. Finally the separation system pushes
- * overlapping entities apart, which is the simple local avoidance.
+ * overlapping entities apart, which is the simple local avoidance. A
+ * flying entity has a route of one waypoint, its goal, and every cell
+ * costs it one, so it flies straight over everything.
  */
 
 /* An entity that faces further away from its way than this turns before it moves. */
@@ -103,7 +105,7 @@ static void reachWaypoint(World* world, uint32_t index) {
 /* Returns the cost of the cell under the entity, or one on a cell it was pushed onto. */
 static Fixed costHere(const World* world, uint8_t movementClass, WorldPosition position) {
     Fixed cost =
-        gridCost(&world->grid, movementClass, gridCellAt(&world->grid, position.x, position.y));
+        gridMoveCost(&world->grid, movementClass, gridCellAt(&world->grid, position.x, position.y));
     return cost > 0 ? cost : FIXED_ONE;
 }
 
@@ -111,7 +113,7 @@ static bool canEnter(const World* world, uint8_t movementClass, WorldPosition fr
                      WorldPosition to) {
     uint32_t target = gridCellAt(&world->grid, to.x, to.y);
     return target == gridCellAt(&world->grid, from.x, from.y) ||
-           gridCost(&world->grid, movementClass, target) > 0;
+           gridMoveCost(&world->grid, movementClass, target) > 0;
 }
 
 /*
@@ -222,16 +224,20 @@ static Fixed largestRadius(const World* world) {
  * Sums how far the entity must move to leave the entities it overlaps.
  * Each of two overlapping entities takes half of the overlap, and two
  * entities at exactly the same point part along the x axis in the order
- * of their index, so the result never depends on chance.
+ * of their index, so the result never depends on chance. Flying entities
+ * only keep apart from flying ones, and those on the ground from those on
+ * the ground.
  */
 static WorldPosition overlapPush(const World* world, uint32_t index, Fixed reach) {
     WorldPosition push = {0};
     WorldPosition position = world->positions[index];
     Fixed radius = world->definitions.entityTypes[world->entityTypes[index]].radius;
+    bool flies = entityFlies(world, index);
     NeighbourWalk walk = beginNeighbourWalk(world, position, reach);
     uint32_t other = 0;
     while (nextNeighbour(world, &walk, &other)) {
-        if (other == index || !(entityAtIndex(world, other)->components & COMPONENT_MOVEMENT)) {
+        if (other == index || !(entityAtIndex(world, other)->components & COMPONENT_MOVEMENT) ||
+            entityFlies(world, other) != flies) {
             continue;
         }
         Fixed deltaX = position.x - world->positions[other].x;
@@ -304,12 +310,20 @@ void separateEntities(World* world) {
             applyPush(world, index, push);
         }
     }
-    /* Every moving entity then stands on the ground where it has arrived. */
+    /*
+     * Every moving entity then stands on the ground where it has arrived,
+     * or flies at its class's altitude above it.
+     */
     for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
         const EntityRecord* record = entityAtIndex(world, index);
         if (record != NULL && (record->components & COMPONENT_MOVEMENT)) {
             WorldPosition* position = &world->positions[index];
             position->z = gridHeightAt(&world->grid, position->x, position->y);
+            if (entityFlies(world, index)) {
+                position->z +=
+                    world->definitions.movementClasses[movementOf(world, index)->movementClass]
+                        .altitude;
+            }
         }
     }
 }
