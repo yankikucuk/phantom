@@ -7,7 +7,9 @@
  * drawn from sprites or as placeholders. The minimap of the sidebar must
  * show the ground, the entities in their owner's colour and the camera's
  * frame, and under the fog of war it must hide what was never seen and dim
- * what is out of sight.
+ * what is out of sight. The fog over the map must fade over about a cell
+ * from the middle of the last cell in sight to the middle of the first
+ * cell never seen.
  *
  * The test needs a graphics card. Without one it reports itself as
  * skipped, which CTest reads from the exit status 77.
@@ -21,6 +23,7 @@
 #include "render/renderer.h"
 #include "simulation/world.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -31,7 +34,11 @@ enum {
     MINIMAP_LEFT = 4,
     MINIMAP_TOP = 4,
     MINIMAP_PIXELS_PER_CELL = 2,
+    /* The soft fog test sees the cells west of this column, on a row of open ground. */
+    SOFT_FOG_BORDER = 24,
 };
+
+static const float SOFT_FOG_ROW = 10.5F;
 
 typedef struct Pixel {
     int red;
@@ -220,6 +227,49 @@ static bool checkMinimap(const Match* match) {
     return true;
 }
 
+/*
+ * Sees the western half of the map and nothing of the eastern half, and
+ * compares a row of open ground with the same row without the fog: the
+ * ground keeps its brightness up to the middle of the last cell in sight,
+ * darkens evenly to the middle of the next cell and is black beyond.
+ */
+static void checkSoftFog(const Match* match) {
+    const GameMap* map = &match->map;
+    Camera camera;
+    GraphicsImage clear;
+    CHECK(drawFrame(match, VIEW_FRONT, NULL, NULL, &camera, &clear));
+    size_t cellCount = (size_t)map->width * map->height;
+    uint8_t* cells = calloc(cellCount, 1);
+    CHECK(cells != NULL);
+    for (uint32_t y = 0; y < map->height; y++) {
+        for (uint32_t x = 0; x < SOFT_FOG_BORDER; x++) {
+            cells[(size_t)y * map->width + x] = VISIBILITY_SEEN | VISIBILITY_EXPLORED;
+        }
+    }
+    VisibilityView fog = {cells, map->width, map->height};
+    GraphicsImage fogged;
+    CHECK(drawFrame(match, VIEW_FRONT, NULL, &fog, &camera, &fogged));
+    /* Across the border, the share of the ground's brightness that remains. */
+    const float offsets[] = {-0.5F, -0.25F, 0.0F, 0.25F, 0.5F, 1.5F};
+    const float shares[] = {1.0F, 0.75F, 0.5F, 0.25F, 0.0F, 0.0F};
+    for (size_t index = 0; index < sizeof offsets / sizeof offsets[0]; index++) {
+        ScreenPoint point =
+            cameraToScreen(&camera, (float)SOFT_FOG_BORDER + offsets[index], SOFT_FOG_ROW, 0.0F);
+        int ground = brightness(pixelAt(&clear, point));
+        int shown = brightness(pixelAt(&fogged, point));
+        CHECK(ground > 150);
+        float share = (float)shown / (float)ground;
+        if (fabsf(share - shares[index]) > 0.08F) {
+            fprintf(stderr, "renderTest: the fog leaves %.2f of the ground at %.2f, not %.2f\n",
+                    (double)share, (double)offsets[index], (double)shares[index]);
+        }
+        CHECK(fabsf(share - shares[index]) <= 0.08F);
+    }
+    graphicsFreeImage(&clear);
+    graphicsFreeImage(&fogged);
+    free(cells);
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -239,6 +289,7 @@ int main(void) {
         graphicsFreeImage(&image);
     }
     CHECK(checkMinimap(match));
+    checkSoftFog(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

@@ -31,6 +31,7 @@ static const Color SHOT = {255, 236, 150, 255};
 static const Color PROJECTILE = {255, 214, 120, 255};
 static const Color PROJECTILE_TRAIL = {255, 190, 110, 150};
 static const Color IMPACT = {255, 170, 70, 220};
+static const Color FOG_NONE = {0, 0, 0, 0};
 static const Color FOG_EXPLORED = {0, 0, 0, 140};
 static const Color FOG_UNEXPLORED = {0, 0, 0, 255};
 static const Color MINIMAP_FRAME = {255, 255, 255, 230};
@@ -1030,10 +1031,30 @@ static void drawShot(Renderer* renderer, const Camera* camera, const RenderScene
 static void cellsInView(const Camera* camera, const GameMap* map, uint32_t* left, uint32_t* bottom,
                         uint32_t* right, uint32_t* top);
 
+/* Returns the fog over a cell: none in sight, dim where seen before and black elsewhere. */
+static Color fogOfCell(const VisibilityView* view, int32_t x, int32_t y) {
+    x = x < 0 ? 0 : (x >= (int32_t)view->width ? (int32_t)view->width - 1 : x);
+    y = y < 0 ? 0 : (y >= (int32_t)view->height ? (int32_t)view->height - 1 : y);
+    uint8_t bits = view->cells[(size_t)y * view->width + (size_t)x];
+    if (bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED)) {
+        return FOG_NONE;
+    }
+    return (bits & VISIBILITY_EXPLORED) ? FOG_EXPLORED : FOG_UNEXPLORED;
+}
+
+/* Returns where the middle of a cell lies along one axis, held to the map's edges. */
+static float cellMiddle(int32_t cell, uint32_t length) {
+    return fminf(fmaxf((float)cell + 0.5F, 0.0F), (float)length);
+}
+
 /*
  * Covers the cells in view that the local player does not see: black where
  * the player has never looked, and dimmed where the player saw before, so
- * the ground and the remembered buildings show through.
+ * the ground and the remembered buildings show through. The quads join the
+ * middles of four neighbouring cells, each corner with the fog of its cell,
+ * so the graphics card blends the fog over about a cell instead of
+ * stepping at the cells' edges. The quads along the map's edges reach out
+ * to the edge with the fog of the cells there.
  */
 static void drawFog(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     const VisibilityView* view = scene->visibility;
@@ -1045,20 +1066,31 @@ static void drawFog(Renderer* renderer, const Camera* camera, const RenderScene*
     uint32_t right = 0;
     uint32_t top = 0;
     cellsInView(camera, scene->map, &left, &bottom, &right, &top);
-    for (uint32_t y = bottom; y <= top; y++) {
-        for (uint32_t x = left; x <= right; x++) {
-            uint8_t bits = view->cells[(size_t)y * view->width + x];
-            if (bits & (VISIBILITY_SEEN | VISIBILITY_REVEALED)) {
+    for (int32_t y = (int32_t)bottom - 1; y <= (int32_t)top; y++) {
+        for (int32_t x = (int32_t)left - 1; x <= (int32_t)right; x++) {
+            /* North-west, north-east, south-east and south-west, as a quad's corners go. */
+            Color tints[4] = {
+                fogOfCell(view, x, y + 1),
+                fogOfCell(view, x + 1, y + 1),
+                fogOfCell(view, x + 1, y),
+                fogOfCell(view, x, y),
+            };
+            if (tints[0].alpha == 0 && tints[1].alpha == 0 && tints[2].alpha == 0 &&
+                tints[3].alpha == 0) {
                 continue;
             }
+            float west = cellMiddle(x, view->width);
+            float east = cellMiddle(x + 1, view->width);
+            float south = cellMiddle(y, view->height);
+            float north = cellMiddle(y + 1, view->height);
             ScreenPoint corners[4] = {
-                groundPoint(renderer, camera, (float)x, (float)y + 1.0F),
-                groundPoint(renderer, camera, (float)x + 1.0F, (float)y + 1.0F),
-                groundPoint(renderer, camera, (float)x + 1.0F, (float)y),
-                groundPoint(renderer, camera, (float)x, (float)y),
+                groundPoint(renderer, camera, west, north),
+                groundPoint(renderer, camera, east, north),
+                groundPoint(renderer, camera, east, south),
+                groundPoint(renderer, camera, west, south),
             };
-            Color shade = (bits & VISIBILITY_EXPLORED) ? FOG_EXPLORED : FOG_UNEXPLORED;
-            spriteBatchAddQuad(&renderer->batch, corners, renderer->atlas.plain, shade, WHITE);
+            spriteBatchAddShadedQuad(&renderer->batch, corners, renderer->atlas.plain, tints,
+                                     WHITE);
         }
     }
 }

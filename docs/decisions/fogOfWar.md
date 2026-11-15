@@ -63,9 +63,30 @@ is in sight again; the interface cannot pick or attack what is out of
 sight; and sounds out of sight are not heard, except the player's own. A
 replay shows everything.
 
+### Soft edges
+
+The owner then asked for soft edges. The fog is still drawn last, over
+the ground, the fields, the decals and the entities, so nothing on the
+ground can show through the black. Its quads, though, no longer cover
+whole cells: each joins the middles of four neighbouring cells, and each
+corner takes the fog of its cell, none, dim or black. The graphics card
+blends the corners across the quad, so the fog fades over one cell, from
+the middle of the last cell in sight to the middle of the first one out
+of it. Along the map's edges the quads reach out to the edge with the fog
+of the cells there.
+
+A texture of the fog sampled in the terrain shader was the first plan,
+but the fields, decals and remembered buildings are drawn after the
+terrain and would have shown in the black, so it was dropped. Which
+entities are hidden still follows the cells; only the picture is softer.
+The outline still follows the cells that are in sight, so it keeps its
+steps, only blurred. `renderTest` checks the fade along a row of open
+ground against the same row without the fog.
+
 ## Postponed
 
 - Soft edges of the fog, drawn from a texture rather than by cells.
+  (Done by blending between the cells' middles; see Soft edges above.)
 - Sight that heights and cliffs block.
 - A minimap, which would show the explored map. (Done; see
   `docs/decisions/minimap.md`.)

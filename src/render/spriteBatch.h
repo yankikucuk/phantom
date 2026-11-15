@@ -82,6 +82,13 @@ void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video);
 void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
                         Color tint, Color owner);
 
+/*
+ * Adds a quad as spriteBatchAddQuad does, with a tint for each corner in
+ * the same order; the graphics card blends the tints across the quad.
+ */
+void spriteBatchAddShadedQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
+                              const Color tints[4], Color owner);
+
 /* Adds a quad that is an upright rectangle on the screen. */
 void spriteBatchAddRectangle(SpriteBatch* batch, float left, float top, float width, float height,
                              AtlasRegion region, Color tint, Color owner);

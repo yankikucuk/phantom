@@ -142,7 +142,8 @@ the interface in its own process to place it, saves `sidebarFront.png` and
 `sidebarIsometric.png` there as well, and checks the green and red
 footprints, the ore fields and the sidebar; it then presses, drags and
 right-clicks on the minimap and checks the camera and the order. The
-render test also draws the minimap, with and without the fog. None of the
+render test also draws the minimap, with and without the fog, and checks
+that the fog over the map fades over a cell at its edge. None of the
 tests needs
 Blender.
 
@@ -445,7 +446,8 @@ again. The choices are described in
 
 Each player sees only what its units and buildings see. Cells never seen
 are black, cells seen before are dimmed with the enemy buildings where
-they were last seen, and enemies out of sight can be neither picked nor
+they were last seen, the fog fades in over a cell at its edges, and
+enemies out of sight can be neither picked nor
 attacked; computer opponents see no more than a human would. `--no-fog`
 plays a match without it, and a game can turn it off in `game.lua` with
 `fogOfWar = false`. Missions can reveal a named area with

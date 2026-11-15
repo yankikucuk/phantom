@@ -73,18 +73,24 @@ static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tin
     };
 }
 
-void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
-                        Color tint, Color owner) {
+void spriteBatchAddShadedQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
+                              const Color tints[4], Color owner) {
     if (batch->quadCount == batch->capacity || batch->drawCount == 0) {
         return;
     }
     GraphicsVertex* vertex = batch->vertices + (size_t)batch->quadCount * CORNERS_PER_QUAD;
-    vertex[0] = makeVertex(corners[0], region.left, region.top, tint, owner);
-    vertex[1] = makeVertex(corners[1], region.right, region.top, tint, owner);
-    vertex[2] = makeVertex(corners[2], region.right, region.bottom, tint, owner);
-    vertex[3] = makeVertex(corners[3], region.left, region.bottom, tint, owner);
+    vertex[0] = makeVertex(corners[0], region.left, region.top, tints[0], owner);
+    vertex[1] = makeVertex(corners[1], region.right, region.top, tints[1], owner);
+    vertex[2] = makeVertex(corners[2], region.right, region.bottom, tints[2], owner);
+    vertex[3] = makeVertex(corners[3], region.left, region.bottom, tints[3], owner);
     batch->quadCount++;
     batch->draws[batch->drawCount - 1].quadCount++;
+}
+
+void spriteBatchAddQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
+                        Color tint, Color owner) {
+    Color tints[CORNERS_PER_QUAD] = {tint, tint, tint, tint};
+    spriteBatchAddShadedQuad(batch, corners, region, tints, owner);
 }
 
 void spriteBatchAddRectangle(SpriteBatch* batch, float left, float top, float width, float height,
