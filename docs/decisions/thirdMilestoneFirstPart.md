@@ -247,24 +247,39 @@ parts were left for later:
 
 - A unit that waits for its route stands still. routeFinding.md asks it
   to move along the coarse route while the detailed route is planned,
-  which matters when many routes are ordered at once.
+  which matters when many routes are ordered at once. (Still open.)
 - Terrain heights stay zero. Real heights need a depth buffer, picking
   against the height field instead of the ground plane, and heights and
-  slopes in the simulation's grid.
+  slopes in the simulation's grid. (Done in the sixth milestone: entities
+  stand on the heights, picking follows them, and slopes slow climbing
+  units since the ninth milestone, B5.)
 - The binary `terrain.bin` and the `.phx` packages are still to come; the
-  generated weights already have their layout.
+  generated weights already have their layout. (Done in the sixth
+  milestone.)
 - Decals, props, normal maps for the materials and lighting are not drawn.
+  (Decals and props came in the sixth milestone; lit sprites and the
+  shadows of hills in the ninth, D1 and D2. Normal maps for the materials
+  are still open.)
 - The terrain mesh is drawn whole every frame. Large maps will need it cut
-  into pieces that are drawn only when visible.
+  into pieces that are drawn only when visible. (Done in the ninth
+  milestone, D3.)
 - Sprites rendered from Blender, with direction frames, BC7 atlases and
-  mip levels, belong to the second part of this milestone.
+  mip levels, belong to the second part of this milestone. (Done there;
+  BC7 followed in the ninth milestone, D4.)
 - The footprint shown while placing a building waits for building
-  placement, and the map editor waits for its milestone.
+  placement, and the map editor waits for its milestone. (Done in the
+  fourth and sixth milestones.)
 - Members of a flow field keep their own goals but no formation on the way.
-- Flying units still have no movement of their own.
+  (A move in formation came in the ninth milestone, B2: every member keeps
+  its offset from the group's middle at the slowest member's pace.)
+- Flying units still have no movement of their own. (Done in the ninth
+  milestone, B1.)
 - The memory of the cluster tables and the per-cell arrays should be
   tuned for maps of 1024 by 1024 cells, where it would grow to about
-  four times the figure above, more with more movement classes.
+  four times the figure above, more with more movement classes. (Still
+  open.)
 - The GPU tests skip themselves without a graphics card, so they do not
   yet run in the Linux container, and the DXIL shaders have so far only
-  been built, not run on Windows.
+  been built, not run on Windows. (The Linux container now runs every
+  test but those that draw, which still skip there; see the ninth
+  milestone, A4.)

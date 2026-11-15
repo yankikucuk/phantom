@@ -110,10 +110,14 @@ These parts were postponed and are not yet scheduled in a milestone:
 - Units that wait for their route stand still instead of moving along
   the coarse route.
 - Terrain heights other than zero, with a depth buffer and picking
-  against the height field.
+  against the height field. (Done in the sixth milestone.)
 - Decals, props, normal maps for the terrain materials and lighting.
+  (Decals and props came in the sixth milestone, lighting in the ninth;
+  normal maps for the materials are still open.)
 - Drawing only the visible pieces of the terrain mesh on large maps.
-- Formations for groups that follow a flow field.
+  (Done in the ninth milestone.)
+- Formations for groups that follow a flow field. (Moves in formation
+  came in the ninth milestone.)
 - Tuning the memory of the route finding for the largest maps.
 - Running the GPU tests on Linux, which the container cannot (it has no
   graphics card), and the shaders on Windows.
@@ -137,9 +141,10 @@ These parts of the second part were postponed and are not yet scheduled
 in a milestone:
 
 - BC7 compression of the atlases, which needs the owner's decision on an
-  encoder; the atlases are uncompressed PNG files until then.
+  encoder; the atlases are uncompressed PNG files until then. (Done in the
+  ninth milestone.)
 - Drawing the normal and emissive layers, for dynamic lighting, lamps and
-  muzzle flashes.
+  muzzle flashes. (Done in the ninth milestone.)
 - Turrets that turn about a pivot away from the model's origin, and
   shadows that turn with the turret.
 - Shadows that follow the terrain's height.
@@ -176,9 +181,12 @@ primary factory and the real fonts, so they are no longer listed.
 - Power plants that make less when damaged.
 - Harvesters that spread over the cells of a field, a spatial index for
   very many fields, fields that grow back, and maps with more than 16384
-  cells of resources.
-- Keyboard shortcuts, tooltips and scrolling for the sidebar.
-- Animations for placing and selling buildings.
+  cells of resources. (Spreading and regrowth came in the ninth
+  milestone; the index and the limit are still open.)
+- Keyboard shortcuts, tooltips and scrolling for the sidebar. (Done in the
+  ninth milestone.)
+- Animations for placing and selling buildings. (Done in the ninth
+  milestone.)
 
 The second part of the fourth milestone is complete as well. Mission
 scripts run in a sandboxed Lua state in the deterministic mode inside the
@@ -202,19 +210,20 @@ These parts of the second part were postponed and are not yet scheduled
 in a milestone:
 
 - Revealing parts of the map from a mission, which waits for the sight
-  system and the fog of war.
+  system and the fog of war. (Done with the fog of war.)
 - Voices and videos in missions, which wait for the audio and video of the
-  fifth milestone.
-- A radar building that enables a minimap panel. (The minimap itself was
-  done after the second part of the seventh milestone, always shown; see
-  `docs/decisions/minimap.md`. The radar building is still open.)
+  fifth milestone. (Done in the fifth milestone.)
+- A radar building that enables a minimap panel. (Done: a game's building
+  can provide the minimap; see `docs/decisions/minimap.md`.)
 - The `.phx` packages of maps and missions, campaigns, and the generated
-  documentation and version number of the mission interface.
+  documentation and version number of the mission interface. (Packages
+  came in the sixth milestone, the rest in the ninth.)
 - Missions that create buildings.
 - A single-channel glyph atlas. (Characters beyond Latin Extended-A, text
   from right to left and complex scripts were done in the ninth
   milestone; see `docs/decisions/ninthMilestone.md`, F4.)
-- An end screen for missions beyond the banner.
+- An end screen for missions beyond the banner. (Done in the ninth
+  milestone.)
 
 ## The fifth milestone
 
@@ -327,6 +336,39 @@ of its own, and a small test game here proves that the public interface
 is enough. The choices and the order of the work are in
 `docs/decisions/engineSdk.md`, and the milestone is complete; makers of
 games start from `docs/makingGames.md`.
+
+## The ninth milestone: from a kit to finished games
+
+The ninth milestone closes the open items of the review that followed the
+eighth, in six groups, and places each where it belongs: the engine's
+core, the network or the strategy toolkit. It is complete; every item,
+its layer and its choices are in `docs/decisions/ninthMilestone.md`.
+
+- Finished games: a front end with menus, skirmish setup, saved games and
+  multiplayer screens, a game menu and an end screen; campaigns; a
+  reference generated from the code with versioned Lua interfaces; and
+  every test on Linux.
+- The simulation: flying units, attack moves and formations, harvesters
+  that spread over fields that regrow, projectiles that cliffs and
+  buildings stop, and slopes that slow climbing units.
+- The interface: scrolling lists and tooltips, key bindings, a sidebar
+  that scrolls and takes keys, buildings that rise and sink, attack
+  signals on the minimap, and panels of a game's own.
+- Drawing: sprites lit with their normal and glow layers, hills that cast
+  shadows, terrain drawn in culled chunks, and BC7 compressed atlases.
+- Multiplayer: an input delay that follows the connection, chat, games on
+  the local network, a dump of the last turns when machines disagree, and
+  the viewpoint of a replay.
+- Saving, sound and text: compressed saved games with thumbnails, replays
+  of loaded games, music crossfades, and text beyond Latin letters, shaped
+  and read from right to left.
+
+The items still open are those that the postponed lists, here and in the
+notes of each milestone, leave without a note of being done: among them
+units that move along the coarse route while they wait,
+damaged power plants, missions that create buildings, turrets that turn
+about their own pivot, picking by the pixels of sprites, matchmaking and
+ways through routers.
 
 ## Platforms
 

@@ -119,8 +119,10 @@ plays two processes of the engine against each other.
 - Saving multiplayer games and joining a running game, with the pause
   for a player who left.
 - Keeping the states of recent turns, so a disagreement can be dumped at
-  the turn where it began.
+  the turn where it began. (Done in the ninth milestone, E4.)
 - Matchmaking, finding games on the local network, and ways through
-  routers.
-- Chat between the players.
-- Adjusting the input delay to the measured latency.
+  routers. (Games on the local network came in the ninth milestone, E1;
+  matchmaking and ways through routers are still open.)
+- Chat between the players. (Done in the ninth milestone, E2.)
+- Adjusting the input delay to the measured latency. (Done in the ninth
+  milestone, E3.)

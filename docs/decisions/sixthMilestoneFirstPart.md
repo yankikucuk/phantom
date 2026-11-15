@@ -192,6 +192,7 @@ ground and props are decorative objects without effect on the game.
 - Smooth shading of hills through normals in the mesh.
 
 - Effects of slopes on movement and sight. (Sight followed; see
-  `docs/decisions/fogOfWar.md`.)
+  `docs/decisions/fogOfWar.md`. Movement followed in the ninth milestone,
+  B5.)
 - Craters that the simulation's events lay during play. (Done in the
   renderer; see `docs/decisions/projectiles.md`.)

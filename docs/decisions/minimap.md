@@ -84,5 +84,6 @@ definitions hash only in games that use it. `economyTest`,
 
 ## Postponed
 
-- Signals on the minimap where the player is attacked.
+- Signals on the minimap where the player is attacked. (Done in the ninth
+  milestone, C5.)
 - Drawing the minimap's ground with the heights' shading.

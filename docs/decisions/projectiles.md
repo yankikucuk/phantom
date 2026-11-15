@@ -95,4 +95,5 @@ saw darkens the ground and one it did not see does not.
 
 ## Postponed
 
-- Projectiles that obstacles or cliffs stop.
+- Projectiles that obstacles or cliffs stop. (Done in the ninth milestone,
+  B4.)

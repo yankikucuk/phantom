@@ -273,9 +273,12 @@ spare, the portable build is kept, and the assembly of dav1d waits for a
 measurement with real videos. These parts were left for later:
 
 - More than two speakers, which wait for the three-dimensional camera.
-- A menu for the volumes and a way to choose the music.
+- A menu for the volumes and a way to choose the music. (The volumes are
+  on the settings screen since the ninth milestone, A1; choosing the music
+  is still open.)
 - Fading and crossfading between pieces of music, and music that changes
-  with the battle.
+  with the battle. (Crossfades came in the ninth milestone, F3; music that
+  follows the battle is still open.)
 - Voices that are decoded only when needed; every sound of the test game is
   small enough to decode while loading.
 - Resampling better than linear interpolation for masters that are not at

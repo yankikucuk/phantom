@@ -95,7 +95,8 @@ when the check fails. No include is excused.
 ## Postponed
 
 - Systems and components written in Lua, which mods would use
-  (`engineSdk.md`).
+  (`engineSdk.md`). (Done as the Lua behaviours of mods; see
+  `engineSdk.md`.)
 - A dedicated server program built from the network layer alone. It came
   instead as a mode of every game's program (`--server`), since the
   definitions every player must share include the game's own code.

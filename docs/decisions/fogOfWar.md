@@ -119,4 +119,4 @@ ground against the same row without the fog.
   above. Cliffs block only by their height.)
 - A minimap, which would show the explored map. (Done; see
   `docs/decisions/minimap.md`.)
-- Choosing whose view a replay shows.
+- Choosing whose view a replay shows. (Done in the ninth milestone, E5.)

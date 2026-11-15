@@ -289,9 +289,11 @@ a walk cycle, and the tests check them without Blender. These parts were
 left for later:
 
 - BC7 compression waits for the owner's decision on the encoder described
-  above; the pages are uncompressed PNG files until then.
+  above; the pages are uncompressed PNG files until then. (Done in the
+  ninth milestone, D4.)
 - The normal and emissive layers are packed but not drawn. Dynamic
-  lighting, glowing lamps and muzzle flashes need them later.
+  lighting, glowing lamps and muzzle flashes need them later. (Done in the
+  ninth milestone, D1: sprites are lit, glow, and shots flash.)
 - A turning part must turn about the vertical axis through the model's
   origin. Turrets whose pivot lies elsewhere need the pivot's offset in the
   index.

@@ -577,3 +577,18 @@ a Hebrew word sits between Latin words in a Latin paragraph, and that an
 Arabic sentence with a number reads in the right order inside a Latin
 paragraph. Removing either the reordering or the level of numbers makes
 the test fail.
+
+### F5. Leftover lists brought up to date
+
+Documentation only. The lists of postponed parts in the notes of earlier
+milestones and in `docs/roadmap.md` still named items that later work had
+done, such as flying units, formations, BC7, the radar building or the
+end screen of a mission. Each item was checked against the code, and
+every finished one now carries a note of where it was done, in the style
+the lists already used ("Done in the sixth milestone."); the notes
+themselves keep what was decided at their time. Items that the code
+shows still open say so, among them units that move along the coarse
+route while they wait, damaged power plants, missions that create
+buildings, the limit of 16384 cells of resources, turrets about their
+own pivot, picking by pixels, matchmaking and ways through routers. The
+roadmap gained a section for this milestone.

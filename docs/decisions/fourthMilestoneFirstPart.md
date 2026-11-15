@@ -248,17 +248,24 @@ game of the determinism and replay tests does all of that. These parts were
 left for later:
 
 - Power only slows production. Defences that stop without power and power
-  plants that make less when damaged are not modelled.
+  plants that make less when damaged are not modelled. (Defences that stop
+  without power came in the second part; damaged power plants are still
+  open.)
 - Harvesters do not spread over the cells of a field, and a field is found
   by walking the whole list of fields, which is fast for 16384 fields but
-  would need a spatial index for larger ones.
+  would need a spatial index for larger ones. (Harvesters spread since the
+  ninth milestone, B3; the spatial index is still open.)
 - Fields do not grow back, and a map holds at most 16384 cells with
-  resources.
+  resources. (Fields regrow since the ninth milestone, B3; the limit of
+  16384 cells is still open.)
 - The interface queues in the factory with the shortest queue rather than
   a primary factory that the player chooses, and it has no keyboard
-  shortcuts for the sidebar.
+  shortcuts for the sidebar. (The primary factory came in the second part,
+  the sidebar's keys in the ninth milestone, C3.)
 - The sidebar does not scroll, so a game with more buttons than fit in the
-  window shows only the first ones, and it has no tooltips.
+  window shows only the first ones, and it has no tooltips. (Done in the
+  ninth milestone, C3.)
 - Selling and placing have no animation; a building appears and vanishes
-  at once.
+  at once. (Done in the ninth milestone, C4.)
 - Lua missions, the second half of the milestone, are still to come.
+  (Done in the second part.)

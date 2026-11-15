@@ -254,20 +254,29 @@ XPC connections, as before, so they belong to the operating system.
 Games now have real fonts and missions. These parts were left for later:
 
 - Revealing parts of the map, because the sight system and the fog of war
-  do not exist yet; the action will join the interface with them.
+  do not exist yet; the action will join the interface with them. (Done
+  with the fog of war: `mission.revealArea`.)
 - Voices and videos in missions, which wait for the audio and video of the
-  fifth milestone.
-- A radar building and the minimap panel.
+  fifth milestone. (Done there: `mission.playSound`, `mission.playVideo`
+  and `mission.showVideoPanel`.)
+- A radar building and the minimap panel. (Done; see `minimap.md`.)
 - Saved games themselves. Only the mission's section exists, written and
-  restored by the tests.
+  restored by the tests. (Done in the fifth milestone.)
 - The `.phx` packages of maps and missions, campaigns, and the generated
-  documentation and version number of the Lua interface.
+  documentation and version number of the Lua interface. (Packages came in
+  the sixth milestone, campaigns and the generated reference with the
+  interface's version in the ninth, A2 and A3.)
 - Missions that create buildings; `world.createUnits` creates units only.
+  (Still open.)
 - Characters beyond Latin Extended-A, text from right to left and complex
   scripts, and a single-channel atlas, which would take a quarter of the
-  eight megabytes that the atlas uses at density 2.
+  eight megabytes that the atlas uses at density 2. (Shaped text, fallback
+  fonts and right-to-left reading came in the ninth milestone, F4; the
+  single-channel atlas is still open.)
 - Keyboard shortcuts, tooltips and scrolling for the sidebar, and power
   plants that make less when damaged, which the first part had already
-  postponed.
+  postponed. (The sidebar's part was done in the ninth milestone, C3;
+  damaged power plants are still open.)
 - A screen for the end of a mission beyond the banner; the game stops and
-  the window stays open until it is closed.
+  the window stays open until it is closed. (Done in the ninth milestone,
+  A1.)
