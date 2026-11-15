@@ -296,17 +296,22 @@ left for later:
   ninth milestone, D1: sprites are lit, glow, and shots flash.)
 - A turning part must turn about the vertical axis through the model's
   origin. Turrets whose pivot lies elsewhere need the pivot's offset in the
-  index.
+  index. (Done in the tenth milestone, `tenthMilestoneArt.md`.)
 - The shadow of a turning part is rendered at its rest angle, so a turret's
   shadow does not turn with the turret, and the holdout that hides the
   turret behind the hull is exact only while the two face the same way.
+  (Done in the tenth milestone: the shadow turns with the turret, and a
+  turning part rests on top of the hull instead of being cut by it.)
 - Shadows are drawn on flat ground. Projecting them by the terrain's
   height waits for real heights.
 - Picking a unit with the mouse still uses a circle around its position on
   the ground rather than the pixels of its sprite.
 - The art tool renders one model at a time and always renders both views,
   although a game uses only one; frames left over from a recipe with more
-  facings or frames are not removed.
-- The version of Blender is not part of the render key.
+  facings or frames are not removed. (Done in the tenth milestone.)
+- The version of Blender is not part of the render key. (Done in the
+  tenth milestone.)
 - The frames show a little sampling grain at 32 samples; more samples or a
   denoiser would cost render time and need their determinism checked.
+  (Measured in the tenth milestone; the denoiser stays off, see
+  `tenthMilestoneArt.md`.)

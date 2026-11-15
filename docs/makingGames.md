@@ -107,7 +107,10 @@ hold no logic, so balancing a game needs no new build.
   textures of the roads that `phantomEdit` lays along smooth curves; a
   road's texture should repeat seamlessly along its length.
 - `models/`: Blender model scripts and render recipes, which
-  `phantomArt render` and `phantomArt pack` turn into sprites.
+  `phantomArt render` and `phantomArt pack` turn into sprites of the
+  view that `game.lua` names (`--both-views` makes both). A turning part,
+  such as a turret, turns about the `pivot` that its recipe gives and
+  sits on top of the parts below it.
 
 ## 5. Write the game's code
 

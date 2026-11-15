@@ -685,20 +685,26 @@ in the `PHANTOM_BLENDER` environment variable, or with `--blender`. Run it
 from the repository root, naming the game's data folder:
 
 ```sh
-build/default/src/programs/phantomArt render --game tests/game/data   # renders every changed model into build/art/frames
-build/default/src/programs/phantomArt pack --game tests/game/data     # packs the frames of both views into tests/game/data/sprites
+build/default/src/programs/phantomArt render --game tests/game/data --both-views   # renders every changed model into build/art/frames
+build/default/src/programs/phantomArt pack --game tests/game/data --both-views     # packs the frames into tests/game/data/sprites
 ```
 
-`render` runs Blender without a window on `tools/blender/renderSprites.py`
-for every sprite that the definitions name, and skips the models whose
-script, recipe and render scripts have not changed since their last
-render; `--force` renders them all again. Its log and the built `.blend`
-file of each model are kept in `build/art/frames/<model>`. `pack` trims the
+A game draws only the view that its `game.lua` names, so without
+`--both-views` the tool renders and packs only that one; the test game
+keeps both, because its tests draw both views. `render` runs Blender
+without a window on `tools/blender/renderSprites.py` for every sprite
+that the definitions name, several models at once (`--jobs` sets how
+many), and skips each view of a model whose script, recipe, render
+scripts, Blender version and view settings have not changed since its
+last render; `--force` renders them all again. A view's frames are
+cleared before it is rendered, so frames of a larger earlier recipe do
+not remain. Its log and the built `.blend` file of each model are kept in
+`build/art/frames/<model>`. `pack` trims the
 frames, packs them into pages with three levels for the pixel scales four,
 two and one, and writes the frame index. The colour, mask, normal and
 emissive pages and the index are committed; the engine lights the sprites
-with the normal and emissive pages. Rendering all three test models takes
-about a minute.
+with the normal and emissive pages. Rendering the six test models takes
+about two minutes in both views and a minute and a half in one.
 
 For a release, `phantomPack sprites --game <folder>` compresses every page
 into BC7 blocks, a `.bc7z` file beside the PNG page, which the game loads
@@ -709,9 +715,13 @@ changed, and the same command serves a mod's folder.
 To add a sprite, write a model script with the helpers of
 `tools/blender/modelKit.py` and a recipe in the models folder, name the
 recipe with `sprite = "name"` in an entity type, a weapon's projectile or a
-prop, then render and pack.
+prop, then render and pack. A part that turns on its own, such as a
+turret, turns about its `pivot = { x = .., y = .. }` in the recipe, in
+cells from the model's origin, and its shadow turns with it.
 `docs/decisions/thirdMilestoneSecondPart.md` describes the camera, the
-light, the layers, the packer and the index.
+light, the layers, the packer and the index, and
+`docs/decisions/tenthMilestoneArt.md` the pivots, the turning shadows and
+the art tool's jobs and views.
 
 ## Formatting and static analysis
 
