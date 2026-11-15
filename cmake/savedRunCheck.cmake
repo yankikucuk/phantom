@@ -1,8 +1,8 @@
 # Fails unless a game that is saved halfway and loaded again ends with the
 # same state hash as the same game played in one run. It is run by CTest as
 # "cmake -D phantom=<program> -D saveFile=<path> -D arguments=<list>
-#  -D half=<tick> -D whole=<tick> -P savedRunCheck.cmake" from the root of
-# the repository, where the program finds the test game.
+#  -D half=<tick> -D whole=<tick> -P savedRunCheck.cmake" from the folder
+# tests/game, where the program finds the test game's data.
 
 # A script run with -P sets its own policies, as the project does.
 cmake_minimum_required(VERSION 3.25)

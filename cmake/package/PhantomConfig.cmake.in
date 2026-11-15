@@ -1,11 +1,13 @@
 # The CMake package of the Phantom engine, as docs/decisions/engineSdk.md
 # describes. A game's project finds it with
 #
-#     find_package(Phantom @PROJECT_VERSION_MAJOR@ CONFIG REQUIRED)
+#     find_package(Phantom @PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@ CONFIG REQUIRED)
 #     phantomAddGame(myGame main.c)
 #
 # which gives the target Phantom::phantom, the tools Phantom::phantomEdit,
 # Phantom::phantomArt and Phantom::phantomPack, and the functions below.
+# Before version 1 a game names the minor version as well, because the
+# package accepts only its own minor version then (cmake/install.cmake).
 
 @PACKAGE_INIT@
 
