@@ -146,6 +146,32 @@ static void testVolumesAndCues(GameAudio* audio, const GameDefinitions* definiti
     CHECK(!gameAudioPlayFile(audio, "assets/sounds/missing.flac", false, 0.0F, 0.0F));
 }
 
+/*
+ * A cut-scene's stream hushes the music, and the settings may change while
+ * it plays, as the game menu opens over a cut-scene: the music must stay
+ * hushed and take the new volume when the stream stops.
+ */
+static void testHushedVolumes(GameAudio* audio) {
+    GameSettings settings = settingsDefaults();
+    settings.volumes[SETTINGS_VOLUME_MUSIC] = 80;
+    gameAudioSetVolumes(audio, &settings);
+    const Mixer* mixer = gameAudioMixer(audio);
+    gameAudioPlayStream(audio, (MixerStream){0}, true);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.0F);
+    settings.volumes[SETTINGS_VOLUME_MUSIC] = 40;
+    gameAudioSetVolumes(audio, &settings);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.0F);
+    gameAudioStopStream(audio);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.4F);
+    /* A stream that does not hush leaves the music as the settings have it. */
+    gameAudioPlayStream(audio, (MixerStream){0}, false);
+    settings.volumes[SETTINGS_VOLUME_MUSIC] = 20;
+    gameAudioSetVolumes(audio, &settings);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.2F);
+    gameAudioStopStream(audio);
+    CHECK(mixer->volumes[SOUND_MUSIC] == 0.2F);
+}
+
 static void writeText(const char* path, const char* text) {
     FILE* file = fopen(path, "wb");
     CHECK(file != NULL);
@@ -260,6 +286,7 @@ int main(void) {
     testBattle(match, audio, missionAudio, snapshot);
     gameAudioDestroy(missionAudio);
     testVolumesAndCues(audio, &match->definitions);
+    testHushedVolumes(audio);
     testRefusals(&match->definitions);
     gameAudioDestroy(audio);
     matchEnd(match);

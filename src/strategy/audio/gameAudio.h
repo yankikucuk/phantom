@@ -60,7 +60,11 @@ GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions
 /* Stops the sound, closes the device and frees every sound. */
 void gameAudioDestroy(GameAudio* audio);
 
-/* Takes the volumes of the settings, each a percent of full volume. */
+/*
+ * Takes the volumes of the settings, each a percent of full volume. While
+ * a stream hushes the music, the music keeps silent and takes its new
+ * volume when the stream stops.
+ */
 void gameAudioSetVolumes(GameAudio* audio, const GameSettings* settings);
 
 /*

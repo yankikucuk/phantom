@@ -224,6 +224,11 @@ void gameAudioSetVolumes(GameAudio* audio, const GameSettings* settings) {
             (float)settings->volumes[CATEGORY_VOLUMES[category]] / 100.0F;
     }
     audio->mixer.master = (float)settings->volumes[SETTINGS_VOLUME_MASTER] / 100.0F;
+    /* While a stream hushes the music, the new volume waits until the stream stops. */
+    if (audio->hushedMusicVolume >= 0.0F) {
+        audio->hushedMusicVolume = audio->mixer.volumes[SOUND_MUSIC];
+        audio->mixer.volumes[SOUND_MUSIC] = 0.0F;
+    }
 }
 
 /* Plays the next file of a choice, if it has any. */
