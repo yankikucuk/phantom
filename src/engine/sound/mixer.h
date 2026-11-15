@@ -177,7 +177,8 @@ void mixerSetMusic(Mixer* mixer, MusicStream* music);
 /*
  * Crossfades from the music that plays to the new one over the frames: the
  * old fades out while the new fades in, along curves that keep the loudness
- * even, and the old closes when the crossfade ends. Without music playing,
+ * even, and the old closes when the crossfade ends. A new music of NULL
+ * fades the old one out into silence. Without music playing,
  * or with no frames, the new music starts at once. A crossfade that was
  * still under way ends at once, its old music closed.
  */

@@ -395,9 +395,12 @@ static void addMusicStream(MusicStream* music, float* frames, uint32_t frameCoun
     }
 }
 
+/* Adds the music, and the music that fades out while a crossfade, which may lead into silence. */
 static void addMusic(Mixer* mixer, float* frames, uint32_t frameCount) {
     float volume = mixer->volumes[SOUND_MUSIC];
-    addMusicStream(mixer->music, frames, frameCount, volume, mixer, true);
+    if (mixer->music != NULL) {
+        addMusicStream(mixer->music, frames, frameCount, volume, mixer, true);
+    }
     if (mixer->fadingMusic == NULL) {
         return;
     }
@@ -450,7 +453,7 @@ void mixerRender(Mixer* mixer, float* frames, uint32_t frameCount) {
     for (uint32_t number = 0; number < audible; number++) {
         addVoice(mixer, &mixer->voices[chosen[number]], frames, frameCount);
     }
-    if (mixer->music != NULL) {
+    if (mixer->music != NULL || mixer->fadingMusic != NULL) {
         addMusic(mixer, frames, frameCount);
     }
     if (mixer->stream.read != NULL) {

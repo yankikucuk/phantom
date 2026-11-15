@@ -177,6 +177,14 @@ static void testCrossfade(void) {
     renderedPeak(mixer, SOUND_RATE / 5);
     CHECK(mixer->fadingMusic == NULL);
     CHECK(near(renderedPeak(mixer, TENTH_OF_A_SECOND), 0.3F, 0.05F));
+
+    /* A crossfade into no music fades the piece out and then closes it. */
+    mixerFadeToMusic(mixer, NULL, SOUND_RATE / 5);
+    CHECK(mixer->music == NULL && mixer->fadingMusic != NULL);
+    CHECK(near(renderedPeak(mixer, SOUND_RATE / 100), 0.3F, 0.05F));
+    renderedPeak(mixer, SOUND_RATE / 5);
+    CHECK(mixer->fadingMusic == NULL);
+    CHECK(renderedPeak(mixer, TENTH_OF_A_SECOND) == 0.0F);
     mixerDestroy(mixer);
     free(mixer);
 }
