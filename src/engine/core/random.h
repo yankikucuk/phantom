@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*
@@ -28,3 +29,11 @@ uint32_t randomNext(Random* random);
  * value equally likely. The bound must not be zero.
  */
 uint32_t randomBelow(Random* random, uint32_t bound);
+
+/*
+ * Writes a number from low to high, both included, with every value equally
+ * likely, and returns true. A range that is empty or holds more than
+ * 4294967295 numbers draws nothing and returns false. The span is taken
+ * unsigned, because high - low overflows for the widest ranges.
+ */
+bool randomBetween(Random* random, int64_t low, int64_t high, int64_t* result);

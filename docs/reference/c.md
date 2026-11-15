@@ -1348,7 +1348,9 @@ PHANTOM_API uint32_t phantomWorldTicksPerSecond(const PhantomWorld* world);
 
 ### `phantomWorldRandom`
 
-Returns a whole number from low to high, both included, from the world's own stream.
+Returns a whole number from low to high, both included, from the world's
+own stream. A range that is empty or holds more than 4294967295 numbers
+returns low and draws nothing.
 
 ```c
 PHANTOM_API int64_t phantomWorldRandom(PhantomWorld* world, int64_t low, int64_t high);

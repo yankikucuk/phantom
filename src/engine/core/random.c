@@ -34,3 +34,13 @@ uint32_t randomBelow(Random* random, uint32_t bound) {
         }
     }
 }
+
+bool randomBetween(Random* random, int64_t low, int64_t high, int64_t* result) {
+    uint64_t span = (uint64_t)high - (uint64_t)low;
+    if (low > high || span >= UINT32_MAX) {
+        return false;
+    }
+    /* low + span is high, so the sum stays in range. */
+    *result = low + (int64_t)randomBelow(random, (uint32_t)span + 1);
+    return true;
+}

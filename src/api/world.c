@@ -31,10 +31,9 @@ uint32_t phantomWorldTicksPerSecond(const PhantomWorld* world) {
 }
 
 int64_t phantomWorldRandom(PhantomWorld* world, int64_t low, int64_t high) {
-    if (low > high || high - low >= (int64_t)UINT32_MAX) {
-        return low;
-    }
-    return low + (int64_t)randomBelow(&runtimeOf(world)->random, (uint32_t)(high - low + 1));
+    int64_t result = low;
+    randomBetween(&runtimeOf(world)->random, low, high, &result);
+    return result;
 }
 
 bool phantomEntityAlive(const PhantomWorld* world, uint32_t entity) {

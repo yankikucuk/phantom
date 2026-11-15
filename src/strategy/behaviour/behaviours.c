@@ -166,11 +166,10 @@ static int worldRandom(lua_State* state) {
     Behaviours* behaviours = behavioursOf(state);
     lua_Integer low = luaL_checkinteger(state, 1);
     lua_Integer high = luaL_checkinteger(state, 2);
-    /* The span is taken unsigned, because high - low overflows for the widest ranges. */
-    uint64_t span = (uint64_t)high - (uint64_t)low;
-    luaL_argcheck(state, low <= high && span < UINT32_MAX, 2,
+    int64_t result = 0;
+    luaL_argcheck(state, randomBetween(&behaviours->random, low, high, &result), 2,
                   "the range must hold from 1 to 4294967295 numbers");
-    lua_pushinteger(state, low + (lua_Integer)randomBelow(&behaviours->random, (uint32_t)span + 1));
+    lua_pushinteger(state, result);
     return 1;
 }
 

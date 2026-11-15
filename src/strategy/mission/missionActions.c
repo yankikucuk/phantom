@@ -111,12 +111,9 @@ MissionUnit missionDescribeEvent(const Mission* mission, const WorldEvent* event
 }
 
 const char* missionRandomBetween(Mission* mission, int64_t low, int64_t high, int64_t* result) {
-    /* The span is taken unsigned, because high - low overflows for the widest ranges. */
-    uint64_t span = (uint64_t)high - (uint64_t)low;
-    if (low > high || span >= UINT32_MAX) {
+    if (!randomBetween(&mission->random, low, high, result)) {
         return "the range must hold from 1 to 4294967295 numbers";
     }
-    *result = low + (int64_t)randomBelow(&mission->random, (uint32_t)span + 1);
     return NULL;
 }
 

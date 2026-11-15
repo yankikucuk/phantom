@@ -48,8 +48,32 @@ static void testBelowStaysInRangeAndCoversIt(void) {
     CHECK(randomBelow(&random, 1) == 0);
 }
 
+/*
+ * A range keeps its numbers between its ends, a single number is drawn
+ * exactly, and the widest ranges, whose span overflows in signed numbers,
+ * are refused without drawing.
+ */
+static void testBetween(void) {
+    Random random;
+    randomSeed(&random, 7, 1);
+    int64_t result = 0;
+    for (int draw = 0; draw < 1000; draw++) {
+        CHECK(randomBetween(&random, -3, 4, &result) && result >= -3 && result <= 4);
+    }
+    CHECK(randomBetween(&random, INT64_MAX, INT64_MAX, &result) && result == INT64_MAX);
+    CHECK(randomBetween(&random, INT64_MIN, INT64_MIN + 4294967294LL, &result) &&
+          result >= INT64_MIN && result <= INT64_MIN + 4294967294LL);
+    Random before = random;
+    result = 42;
+    CHECK(!randomBetween(&random, INT64_MIN, INT64_MAX, &result) && result == 42);
+    CHECK(!randomBetween(&random, 0, 4294967295LL, &result));
+    CHECK(!randomBetween(&random, 5, 4, &result));
+    CHECK(randomNext(&random) == randomNext(&before));
+}
+
 int main(void) {
     testReferenceSequence();
+    testBetween();
     testSameSeedGivesSameSequence();
     testBelowStaysInRangeAndCoversIt();
     return EXIT_SUCCESS;
