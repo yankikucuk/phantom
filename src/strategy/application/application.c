@@ -533,6 +533,8 @@ typedef struct Screen {
     /* The cut-scene that holds the game, and the video in a panel over the map, or NULL. */
     VideoPlayer* cutscene;
     VideoPlayer* panelVideo;
+    /* The video whose sound the audio plays, one of the two above, or NULL. */
+    const VideoPlayer* soundingVideo;
     /* The network of a multiplayer game, or NULL for a game alone. */
     MultiplayerSession* session;
     /*
@@ -608,13 +610,17 @@ static void chooseSubtitles(const char* stem, const char* language, char path[PA
     }
 }
 
-/* Stops a video, its sound first, because the mixer pulls from it. */
+/*
+ * Stops a video, its sound first, because the mixer pulls from it. The
+ * audio plays one stream, so another video's sound plays on.
+ */
 static void stopVideo(Screen* screen, VideoPlayer** player) {
     if (*player == NULL) {
         return;
     }
-    if (screen->audio != NULL) {
+    if (screen->audio != NULL && screen->soundingVideo == *player) {
         gameAudioStopStream(screen->audio);
+        screen->soundingVideo = NULL;
     }
     videoPlayerClose(*player);
     *player = NULL;
@@ -624,7 +630,9 @@ static void stopVideo(Screen* screen, VideoPlayer** player) {
  * Starts the video whose path is the stem followed by .webm, as a
  * cut-scene or in a panel, with the subtitles of the stem followed by the
  * player's language and .srt, or by en.srt when there are none in it. A
- * cut-scene stops a panel video, and its sound hushes the game's music.
+ * cut-scene stops a panel video, and its sound hushes the game's music; a
+ * panel video that starts while a cut-scene plays stays silent, as the
+ * audio plays one video's sound.
  */
 static void startVideo(Screen* screen, const char* stem, bool cutscene) {
     char videoPath[PATH_CAPACITY];
@@ -642,8 +650,9 @@ static void startVideo(Screen* screen, const char* stem, bool cutscene) {
         fprintf(stderr, "phantom: %s\n", error);
         return;
     }
-    if (screen->audio != NULL) {
+    if (screen->audio != NULL && (cutscene || screen->cutscene == NULL)) {
         gameAudioPlayStream(screen->audio, videoPlayerSoundStream(*slot), cutscene);
+        screen->soundingVideo = *slot;
     }
 }
 
