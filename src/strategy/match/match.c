@@ -308,6 +308,7 @@ enum {
     QUEUE_SECTION_VERSION = 1,
     MISSION_SECTION_VERSION = 1,
     OPPONENTS_SECTION_VERSION = 1,
+    BEHAVIOURS_SECTION_VERSION = 1,
     /* The header and the match's own six sections leave this many for the caller's. */
     EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 7,
 };
@@ -436,8 +437,10 @@ static bool restoreSavedGame(Match* match, const char* gameFolder) {
     if (simulation == NULL || queue == NULL || (match->mission != NULL) != (mission != NULL)) {
         return fail(match, "the saved game is incomplete");
     }
+    const SaveSection* behaviours = saveFileSection(file, BEHAVIOURS_TAG);
     if (simulation->version > WORLD_STATE_VERSION || queue->version > QUEUE_SECTION_VERSION ||
-        (mission != NULL && mission->version > MISSION_SECTION_VERSION)) {
+        (mission != NULL && mission->version > MISSION_SECTION_VERSION) ||
+        (behaviours != NULL && behaviours->version > BEHAVIOURS_SECTION_VERSION)) {
         return fail(match, "the saved game comes from a newer version of the engine");
     }
     ByteReader reader = byteReaderOf(simulation->bytes, simulation->size);
@@ -449,7 +452,6 @@ static bool restoreSavedGame(Match* match, const char* gameFolder) {
                                            match->error, sizeof match->error)) {
         return false;
     }
-    const SaveSection* behaviours = saveFileSection(file, BEHAVIOURS_TAG);
     if ((behaviours != NULL) != (match->behaviours != NULL)) {
         return fail(match, "the saved game was played with other behaviours");
     }
@@ -537,7 +539,8 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         }
         sections[count++] = sectionOf(CRATERS_TAG, CRATER_LOG_VERSION, craters.bytes, craters.size);
         if (match->behaviours != NULL) {
-            sections[count++] = sectionOf(BEHAVIOURS_TAG, 1, behaviours.bytes, behaviours.size);
+            sections[count++] = sectionOf(BEHAVIOURS_TAG, BEHAVIOURS_SECTION_VERSION,
+                                          behaviours.bytes, behaviours.size);
         }
         for (uint32_t number = 0; number < extraCount; number++) {
             sections[count++] = extras->sections[number];
