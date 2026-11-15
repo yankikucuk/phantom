@@ -247,7 +247,9 @@ parts were left for later:
 
 - A unit that waits for its route stands still. routeFinding.md asks it
   to move along the coarse route while the detailed route is planned,
-  which matters when many routes are ordered at once. (Still open.)
+  which matters when many routes are ordered at once. (Since the tenth
+  milestone a waiting unit walks legs toward its goal;
+  tenthMilestoneSimulation.md.)
 - Terrain heights stay zero. Real heights need a depth buffer, picking
   against the height field instead of the ground plane, and heights and
   slopes in the simulation's grid. (Done in the sixth milestone: entities

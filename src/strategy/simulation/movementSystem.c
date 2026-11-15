@@ -5,8 +5,9 @@
  * fields within its budget. The movement system then turns each entity
  * toward its next waypoint, or toward the neighbouring cell that its
  * group's flow field points to, and moves it at its speed divided by the
- * cost of the cell it stands on. Finally the separation system pushes
- * overlapping entities apart, which is the simple local avoidance. A
+ * cost of the cell it stands on; an entity that waits for its route walks
+ * the leg that the route system gave it. Finally the separation system
+ * pushes overlapping entities apart, which is the simple local avoidance. A
  * flying entity has a route of one waypoint, its goal, and every cell
  * costs it one, so it flies straight over everything.
  */
@@ -200,6 +201,35 @@ static void followRoute(World* world, uint32_t index) {
 }
 
 /*
+ * Walks the leg of an entity that waits for its route. At the leg's end
+ * the entity drops it, so the route system may give it the next one, and
+ * an entity that makes no progress on its leg drops it and waits in place
+ * rather than asking for a route again, because its request is queued.
+ */
+static void walkLeg(World* world, uint32_t index) {
+    Movement* movement = &world->movements[index];
+    WorldPosition target = cellCentre(&world->grid, movement->waypoints[movement->nextWaypoint],
+                                      world->positions[index].z);
+    if (approach(world, index, target)) {
+        movement->nextWaypoint++;
+        if (movement->nextWaypoint == movement->waypointCount) {
+            movement->waypointCount = 0;
+            movement->nextWaypoint = 0;
+        }
+        return;
+    }
+    Fixed distance = distanceBetween(world->positions[index], movement->routeEnd);
+    if (distance + PROGRESS_STEP < movement->closestDistance) {
+        movement->closestDistance = distance;
+        movement->stalledTicks = 0;
+    } else if (++movement->stalledTicks >= STALL_SECONDS * world->definitions.ticksPerSecond) {
+        movement->waypointCount = 0;
+        movement->nextWaypoint = 0;
+        movement->waitsInPlace = true;
+    }
+}
+
+/*
  * A member leaves its group's flow field for a route of its own once it is
  * near its own goal, or once it is about as near to the group's goal as its
  * own goal is, because the last stretch is different for every member.
@@ -242,10 +272,13 @@ void moveEntities(World* world) {
         if (record == NULL || !(record->components & COMPONENT_MOVEMENT)) {
             continue;
         }
-        if (world->movements[index].state == MOVEMENT_FOLLOWING) {
+        const Movement* movement = &world->movements[index];
+        if (movement->state == MOVEMENT_FOLLOWING) {
             followRoute(world, index);
-        } else if (world->movements[index].state == MOVEMENT_FLOWING) {
+        } else if (movement->state == MOVEMENT_FLOWING) {
             followFlowField(world, index);
+        } else if (movement->state == MOVEMENT_WAITING && movement->waypointCount > 0) {
+            walkLeg(world, index);
         }
     }
 }

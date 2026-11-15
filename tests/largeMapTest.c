@@ -139,12 +139,18 @@ static void timedTick(World* world, const Command* commands, uint32_t count, Tim
     timing->ticks++;
 }
 
-/* Counts the single orders whose units have received their first route. */
-static uint32_t plannedSingles(const World* world, const Handle* units, bool* planned) {
+/*
+ * Counts the single orders whose units have received their first route,
+ * among the units ordered so far. A unit that walked to its goal while it
+ * waited may arrive in the tick its route comes, so a route shows as the
+ * end of the wait rather than as a unit following one.
+ */
+static uint32_t plannedSingles(const World* world, const Handle* units, uint32_t ordered,
+                               bool* planned) {
     uint32_t count = 0;
     for (uint32_t number = 0; number < SINGLE_ORDERS; number++) {
         uint32_t index = handleIndex(units[number]);
-        planned[number] |= world->movements[index].state == MOVEMENT_FOLLOWING;
+        planned[number] |= number < ordered && world->movements[index].state != MOVEMENT_WAITING;
         count += planned[number];
     }
     return count;
@@ -291,7 +297,8 @@ int main(void) {
             ordered += count;
         }
         timedTick(&world, commands, count, &timing);
-        if (singlesPlanned == 0 && plannedSingles(&world, units, planned) == SINGLE_ORDERS) {
+        if (singlesPlanned == 0 &&
+            plannedSingles(&world, units, ordered, planned) == SINGLE_ORDERS) {
             singlesPlanned = world.tick;
         }
         if (fieldsReady == 0 && fieldsEverReady(&world, ready) == GROUP_COUNT) {

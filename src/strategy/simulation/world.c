@@ -240,6 +240,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     }
     world->playerCount = playerCount;
     world->heightsBlockSight = true;
+    world->waitingUnitsWalk = true;
     startEconomies(world);
     randomSeed(&world->random, seed, WORLD_RANDOM_STREAM);
     return true;
@@ -664,10 +665,14 @@ uint64_t worldHash(const World* world) {
     return hash.value;
 }
 
-/* Tells whether an entity is on its way: along its own route, or along its group's ready field. */
+/*
+ * Tells whether an entity is on its way: along its own route, along a leg
+ * while it waits for one, or along its group's ready field.
+ */
 static bool isMoving(const World* world, uint32_t index) {
     const Movement* movement = &world->movements[index];
-    if (movement->state == MOVEMENT_FOLLOWING) {
+    if (movement->state == MOVEMENT_FOLLOWING ||
+        (movement->state == MOVEMENT_WAITING && movement->waypointCount > 0)) {
         return true;
     }
     return movement->state == MOVEMENT_FLOWING && movement->flowField > 0 &&

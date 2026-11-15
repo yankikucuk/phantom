@@ -53,13 +53,16 @@ enum {
     /* The sight system brings every player's view up to date once in this many ticks. */
     WORLD_SIGHT_INTERVAL = 5,
     /* The version of the simulation section that worldSave writes. */
-    WORLD_STATE_VERSION = 6,
+    WORLD_STATE_VERSION = 7,
 };
 
 /* These are the states of a moving entity. */
 typedef enum MovementState {
     MOVEMENT_IDLE,
-    /* The entity has a goal and waits for its route. */
+    /*
+     * The entity has a goal and waits for its route. Meanwhile it may walk
+     * a leg toward the goal, whose waypoints it then holds (see Movement).
+     */
     MOVEMENT_WAITING,
     MOVEMENT_FOLLOWING,
     /* The entity follows its group's flow field, or waits until the field is ready. */
@@ -84,6 +87,13 @@ typedef struct Movement {
     /* This counts the ticks without progress toward the goal, which reveals a blocked path. */
     uint16_t stalledTicks;
     Fixed closestDistance;
+    /*
+     * A waiting entity walks legs toward its goal until its route is
+     * planned: its waypoints then hold the leg, and the route end is where
+     * the leg ends. It takes no further leg once a leg would bring it no
+     * nearer, or once it stalled on one, until it asks for a route again.
+     */
+    bool waitsInPlace;
 } Movement;
 
 /*
@@ -451,6 +461,12 @@ typedef struct World {
      * played; every new game has it.
      */
     bool heightsBlockSight;
+    /*
+     * Whether entities that wait for their route walk legs toward their
+     * goal meanwhile. Games saved or recorded before they did go on with
+     * them standing, as they were played; every new game has it.
+     */
+    bool waitingUnitsWalk;
 } World;
 
 /*

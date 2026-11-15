@@ -237,3 +237,101 @@ on 18 cores, so times varied between runs; the ranges are the runs made.
 
 Most of a search's remaining cost is the two walks over the 4096 entity
 slots that set and clear the claims, not the fields.
+
+## 4. Units walk while they wait for their route
+
+| Part | Layer | Where |
+|---|---|---|
+| The legs of waiting units and their budget | Toolkit | `strategy/simulation/routeSystem.c` (`findLegs`) |
+| Walking a leg | Toolkit | `strategy/simulation/movementSystem.c` (`walkLeg`) |
+| The rule in the world, the saved game and the replay | Toolkit | `strategy/simulation/world.h`, `worldState.c`, `strategy/replay/replay.c`, `strategy/match/match.c` |
+
+The route planner works on one request at a time, so a unit ordered while
+it is busy waited in the queue and stood still, sometimes for hundreds of
+ticks; `routeFinding.md` asked that it move meanwhile. Now a unit whose
+request waits walks a leg toward its goal: a search inside the square of
+16 cells around it, to the cell of the square nearest the goal, or to the
+reachable cell nearest that one when it cannot be reached. At the leg's
+end it takes the next leg from there. When its own plan begins, the unit
+stops its leg and the plan starts in the cell where it stands, so the
+route it gets fits where it is and it still arrives. A leg that would
+bring it no nearer, at a wall or in a pocket, or one on which it stalls
+for two seconds, leaves it waiting in place until its plan comes; it does
+not ask for a route again, because its request is already queued.
+
+The legs come from the route system after the planner and the flow fields
+have spent their budget, in the order of the slots, with a budget of their
+own of 4096 nodes a tick; a leg once begun is finished, which its square
+bounds to 1089 cells. So the legs never slow the planning of routes, and
+the order of the slots makes them the same on every machine. They use the
+search that serves the searches inside one cluster, which always finishes
+at once. A unit on a leg counts as moving in the snapshot, so it is drawn
+walking.
+
+The literal coarse route was weighed and set aside. A waiting unit has no
+coarse route: the planner finds one only when the unit's turn comes, and
+giving every waiting unit its own would mean a search of the cluster graph
+for each, a large share of what a whole plan costs and, with a thousand
+orders, a queue of its own, so the units would wait for that queue
+instead. Walking along the coarse route of the plan in progress would not
+help either, because a plan keeps the start cell it began with, and a unit
+that walked away from it would have to come back. Straight lines toward
+the goal were set aside too: they walk into rock. The legs are greedy, so
+a unit may walk into a pocket that its route then leads it out of; it
+always arrives, and in the open, which is where most units wait, it walks
+the way its route will take.
+
+The leg is kept in the fields that a route already uses (its waypoints,
+the next waypoint and the route end, which the saved game already holds),
+and a unit that waits in place has a new flag, `waitsInPlace`. Whether
+waiting units walk at all is a rule of the world, `waitingUnitsWalk`:
+every new game has it; a saved game of the sixth version of the simulation
+section, and a replay of a version before the seventh, go on without it,
+as they were played. The simulation section rose to version 7 (the rule
+and the flag of every living entity, at the end of the section), and the
+replay format to version 7 with the same layout. Replays recorded by the
+engine before this change, a 300-tick game on the crossing and a
+6000-tick game of two opponents on the skirmish map, still verified
+every hash; in games that small the planner never keeps a unit waiting
+past its tick, so no leg is ever needed there.
+
+`waitingWalkTest` splits a field of 192 by 64 cells with a wall of rock
+whose only gap lies in the north and orders 1152 units one by one into a
+closed box of rock beyond it, which keeps the planner busy for about two
+hundred ticks. A unit ordered then is on its way within the same tick,
+stands at the wall where its legs end, gets its route 193 ticks later and
+arrives; a second unit, whose goal lies on its own side, walks there
+before its route is planned. A world of the old rule leaves the unit
+standing. A world saved while units walk their legs restores into another
+that saves the same bytes and follows its hash for 600 ticks, and the
+same section without its last block reads as the sixth version, without
+the rule. The test fails when the legs are switched off. `largeMapTest`
+now counts a single order as planned once its unit no longer waits,
+because a unit that walked to its goal may arrive in the tick its route
+comes.
+
+| Measurement, `largeMapTest`, 1000 single orders and 8 groups on 512 by 512 cells | Standing | Walking |
+|---|---|---|
+| Average tick over 900 ticks, three runs each, alternating, load about 39 on 18 cores | 1.92 to 2.10 ms | 2.01 to 2.30 ms |
+| Tick by which the thousand single routes were planned | 330 | 319 |
+
+The difference in tick time lies within what the load let vary between
+runs.
+
+## Limits
+
+- Legs are greedy and blind to the cluster graph: in a maze a waiting unit
+  may walk the wrong way first. Its route then leads it back.
+- A unit whose plan is under way stands until the plan ends, usually one
+  tick and at most as long as one plan takes within the budget.
+- The search for the nearest field still walks the 4096 entity slots twice
+  for the claims; that is now most of its cost.
+- Power that follows health scales makers only; consumers always use
+  their whole power, as decided.
+- Missions do not hear `onBuildingFinished` for buildings they create.
+- The world of the largest map takes 56.6 MB with two movement classes
+  and about 82 MB with eight; the cell searchers were not shrunk.
+- Multiplayer games between a build with this milestone and one without
+  it would part ways once a unit walks a leg, as with any change to the
+  simulation; a host refuses a machine whose engine version differs, so
+  that version should rise when the milestone ships.

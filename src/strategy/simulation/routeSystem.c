@@ -8,11 +8,22 @@
  * half of the budget first, so that neither kind of work starves the
  * other. Before any search, the clusters that buildings have changed are
  * rebuilt, and the plans and fields that relied on them start over.
+ *
+ * An entity whose request waits in the queue does not stand still: it
+ * walks a leg toward its goal, found by a search in the square of cells
+ * around it, and another from where that leg ends, until its own plan
+ * begins, which then starts where the entity stands. The legs have a
+ * budget of their own, so they never slow the planner down, and
+ * tenthMilestoneSimulation.md explains why they are not the coarse route.
  */
 
 enum {
     /* The searches of one tick may take this many nodes from their open lists. */
     ROUTE_BUDGET_PER_TICK = 16384,
+    /* The legs of one tick may take this many nodes; a leg begun is always finished. */
+    LEG_BUDGET_PER_TICK = 4096,
+    /* A leg ends at most this many cells from where it starts, along either axis. */
+    LEG_REACH = 16,
 };
 
 uint8_t movementClassOf(const World* world, uint32_t index) {
@@ -87,6 +98,7 @@ void requestRoute(World* world, uint32_t index, WorldPosition goal) {
     movement->nextWaypoint = 0;
     movement->stalledTicks = 0;
     movement->closestDistance = FIXED_MAX;
+    movement->waitsInPlace = false;
     if (entityFlies(world, index)) {
         flyStraight(world, index);
         return;
@@ -114,6 +126,9 @@ static bool beginNextPlan(World* world, const RouteContext* context, uint32_t* b
             movement->routeRequested = false;
             continue;
         }
+        /* The entity stops its leg, so the plan starts in the cell where it stands. */
+        movement->waypointCount = 0;
+        movement->nextWaypoint = 0;
         WorldPosition position = world->positions[index];
         uint32_t start = gridCellAt(&world->grid, position.x, position.y);
         uint32_t goal = gridCellAt(&world->grid, movement->goal.x, movement->goal.y);
@@ -164,6 +179,9 @@ static void finishPlan(World* world) {
     movement->nextWaypoint = 0;
     movement->routeComplete = planner->complete;
     movement->state = MOVEMENT_FOLLOWING;
+    /* A leg walked meanwhile measured its progress toward its own end. */
+    movement->stalledTicks = 0;
+    movement->closestDistance = FIXED_MAX;
 }
 
 static void planRoutes(World* world, const RouteContext* context, uint32_t* budget) {
@@ -175,6 +193,87 @@ static void planRoutes(World* world, const RouteContext* context, uint32_t* budg
             return;
         }
         finishPlan(world);
+    }
+}
+
+static int32_t clampTo(int32_t value, int32_t low, int32_t high) {
+    if (value < low) {
+        return low;
+    }
+    return value > high ? high : value;
+}
+
+/*
+ * Searches a leg for the waiting entity: the way to the cell of the square
+ * of LEG_REACH cells around it that lies nearest its goal, or to the
+ * reachable cell nearest that one. It returns the nodes that the search
+ * took. An entity that the leg would bring no nearer waits in place.
+ */
+static uint32_t findLeg(World* world, uint32_t index) {
+    Movement* movement = &world->movements[index];
+    const Grid* grid = &world->grid;
+    WorldPosition position = world->positions[index];
+    uint32_t start = gridCellAt(grid, position.x, position.y);
+    int32_t x = (int32_t)(start % grid->width);
+    int32_t y = (int32_t)(start / grid->width);
+    RouteArea area = {
+        clampTo(x - LEG_REACH, 0, (int32_t)grid->width - 1),
+        clampTo(y - LEG_REACH, 0, (int32_t)grid->height - 1),
+        clampTo(x + LEG_REACH, 0, (int32_t)grid->width - 1),
+        clampTo(y + LEG_REACH, 0, (int32_t)grid->height - 1),
+        NULL,
+        0,
+        0,
+    };
+    int32_t goalX = clampTo(fixedFloor(movement->goal.x), area.left, area.right);
+    int32_t goalY = clampTo(fixedFloor(movement->goal.y), area.bottom, area.top);
+    RouteQuery query = {movementClassOf(world, index), start, gridCell(grid, goalX, goalY), false,
+                        area};
+    uint32_t spent = routeSearchComplete(&world->routeFinder, grid, &query);
+    uint32_t end = routeSearchEnd(&world->routeFinder);
+    bool complete = false;
+    uint32_t count = end == start ? 0
+                                  : routeSearchWaypoints(&world->routeFinder, movement->waypoints,
+                                                         WORLD_MAX_WAYPOINTS, &complete);
+    if (count == 0) {
+        movement->waitsInPlace = true;
+        return spent;
+    }
+    movement->waypointCount = (uint8_t)count;
+    movement->nextWaypoint = 0;
+    movement->routeComplete = false;
+    movement->routeEnd = cellCentre(grid, movement->waypoints[count - 1], movement->goal.z);
+    movement->stalledTicks = 0;
+    movement->closestDistance = FIXED_MAX;
+    return spent;
+}
+
+/* Tells whether the entity waits for its route in the queue and may take a leg. */
+static bool wantsLeg(const World* world, uint32_t index) {
+    const EntityRecord* record = entityAtIndex(world, index);
+    if (record == NULL || record->dying || !(record->components & COMPONENT_MOVEMENT)) {
+        return false;
+    }
+    const Movement* movement = &world->movements[index];
+    return movement->state == MOVEMENT_WAITING && movement->routeRequested &&
+           movement->waypointCount == 0 && !movement->waitsInPlace &&
+           !handleEquals(poolHandleAt(&world->entities, index), world->routeSearchEntity);
+}
+
+/*
+ * Gives legs to the entities that wait in the queue without one, in the
+ * order of their slots, until the legs' budget of the tick is spent.
+ */
+static void findLegs(World* world) {
+    if (!world->waitingUnitsWalk) {
+        return;
+    }
+    uint32_t budget = LEG_BUDGET_PER_TICK;
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES && budget > 0; index++) {
+        if (wantsLeg(world, index)) {
+            uint32_t spent = findLeg(world, index);
+            budget = spent >= budget ? 0 : budget - spent;
+        }
     }
 }
 
@@ -205,4 +304,5 @@ void findRoutes(World* world) {
     budget += fieldBudget;
     planRoutes(world, &context, &budget);
     flowFieldsWork(&world->flowFields, &context, &budget);
+    findLegs(world);
 }

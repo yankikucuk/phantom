@@ -40,6 +40,7 @@ target_sources(editorRenderTest PRIVATE ${PROJECT_SOURCE_DIR}/src/programs/phant
 phantomTest(routeFindingTest phantomSimulation)
 phantomTest(routePlannerTest phantomSimulation)
 phantomTest(groupMoveTest phantomSimulation)
+phantomTest(waitingWalkTest phantomSimulation)
 phantomTest(terrainHeightTest phantomSimulation)
 phantomTest(terrainShadowTest phantomTerrain)
 phantomTest(roadCurveTest phantomTerrain)

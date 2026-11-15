@@ -153,6 +153,7 @@ bool replayReaderOpen(ReplayReader* reader, const char* path, char* error, size_
     header->missionHash = readNumber(bytes + 45, 8);
     header->fogOfWar = extra == 1 && bytes[53] != 0;
     header->heightsBlockSight = version >= 5;
+    header->waitingUnitsWalk = version >= 7;
     size_t nameLength = (size_t)readNumber(bytes + 53 + extra, 2);
     size_t headerSize = FIXED_HEADER_SIZE + extra;
     if (nameLength >= REPLAY_MAP_NAME_CAPACITY || reader->size < headerSize + nameLength) {

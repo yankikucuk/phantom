@@ -35,10 +35,11 @@ enum {
      * The second version gave every command its parameter, the third
      * records whether the map's mission script runs, and which script, the
      * fourth whether the fog of war was on, the fifth, with the same
-     * layout, is played with hills hiding what lies behind them, and the
-     * sixth may start from a saved game.
+     * layout, is played with hills hiding what lies behind them, the
+     * sixth may start from a saved game, and the seventh, with the same
+     * layout, is played with waiting units walking toward their goals.
      */
-    REPLAY_FORMAT_VERSION = 6,
+    REPLAY_FORMAT_VERSION = 7,
     REPLAY_MAP_NAME_CAPACITY = 64,
 };
 
@@ -60,6 +61,9 @@ typedef struct ReplayHeader {
     bool fogOfWar;
     /* Whether hills hid what lay behind them, which the versions before the fifth did not. */
     bool heightsBlockSight;
+    /* Whether waiting units walked toward their goals, which the versions before the seventh did
+     * not. */
+    bool waitingUnitsWalk;
     char mapName[REPLAY_MAP_NAME_CAPACITY];
     /*
      * The saved game, a whole .phs file, that a replay of a loaded game

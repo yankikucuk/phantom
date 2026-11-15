@@ -627,6 +627,39 @@ static bool readOrders(World* world, uint32_t version, ByteReader* reader) {
     return true;
 }
 
+/*
+ * Whether waiting entities walk legs, and which of them wait in place,
+ * written since the seventh version of the section.
+ */
+static void writeWaitingWalks(const World* world, ByteWriter* writer) {
+    byteWriteNumber(writer, world->waitingUnitsWalk, 1);
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) != NULL) {
+            byteWriteNumber(writer, world->movements[index].waitsInPlace, 1);
+        }
+    }
+}
+
+/* Reads what writeWaitingWalks wrote; an older section was played with waiting entities standing.
+ */
+static bool readWaitingWalks(World* world, uint32_t version, ByteReader* reader) {
+    world->waitingUnitsWalk = false;
+    if (version < 7) {
+        return true;
+    }
+    uint64_t walk = byteReadNumber(reader, 1);
+    world->waitingUnitsWalk = walk == 1;
+    bool valid = !reader->broken && walk <= 1;
+    for (uint32_t index = 0; valid && index < WORLD_MAX_ENTITIES; index++) {
+        if (entityAtIndex(world, index) != NULL) {
+            uint64_t waits = byteReadNumber(reader, 1);
+            world->movements[index].waitsInPlace = waits == 1;
+            valid = !reader->broken && waits <= 1;
+        }
+    }
+    return valid;
+}
+
 void worldSave(const World* world, ByteWriter* writer) {
     writeShape(world, writer);
     byteWriteNumber(writer, world->tick, 4);
@@ -642,6 +675,7 @@ void worldSave(const World* world, ByteWriter* writer) {
     writeSightRules(world, writer);
     writeGameStates(world, writer);
     writeOrders(world, writer);
+    writeWaitingWalks(world, writer);
 }
 
 bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
@@ -677,5 +711,5 @@ bool worldRestore(World* world, uint32_t version, ByteReader* reader) {
            (version < 3 || readVisibility(world, reader)) &&
            (version < 4 || readSightRules(world, reader)) &&
            readGameStates(world, version, reader) && readOrders(world, version, reader) &&
-           byteReaderRemaining(reader) == 0;
+           readWaitingWalks(world, version, reader) && byteReaderRemaining(reader) == 0;
 }
