@@ -239,6 +239,16 @@ add_test(NAME headlessMods
 set_tests_properties(headlessMods PROPERTIES
     PASS_REGULAR_EXPRESSION "mod heavyTanks 1.0.0.*mod siege 0.2.0.*mission: player 1 won")
 
+# The regeneration mod's riflemen heal themselves in Lua during a headless
+# run, without a failing update.
+add_test(NAME headlessBehaviours
+    COMMAND testGame --headless --mod "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/mods/regeneration"
+            --opponent 1=standard --opponent 2=standard --ticks 1800
+    WORKING_DIRECTORY "${testGameFolder}")
+set_tests_properties(headlessBehaviours PROPERTIES
+    PASS_REGULAR_EXPRESSION "mod regeneration 1.0.0.*tick 1800 hash"
+    FAIL_REGULAR_EXPRESSION "behaviours: [0-9]+ errors|failed at tick")
+
 # A headless run plays the mission that the test game wrote in C, which the
 # map outpost names, until the blue player has held out and won.
 add_test(NAME headlessNativeMission COMMAND testGame --headless --mission outpost --ticks 700

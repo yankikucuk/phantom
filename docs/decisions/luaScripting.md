@@ -3,7 +3,8 @@
 > **Changed later.** Games are written in C and Lua is only for mods, where a
 > game allows them (`engineSdk.md`). Missions and computer opponents are
 > the game's C code; the Lua runtimes described here remain as the way
-> mods add them.
+> mods add them, and mods may also add behaviours, components and
+> systems in Lua.
 
 ## The roles of Lua
 

@@ -26,3 +26,23 @@ void runGameSystems(World* world, PhantomSlot slot);
 
 /* Adds the states of the entity in the slot to the hash, when the game has any. */
 void hashGameStates(StateHash* hash, const World* world, uint32_t index);
+
+/*
+ * The actions that a game's systems take on entities, in C or in Lua.
+ * Each returns false and does nothing for an entity that no longer lives
+ * or an amount that is not positive.
+ */
+
+/* Adds damage that the damage system subtracts with the rest of the tick's. */
+bool gameEntityDamage(World* world, Handle entity, Fixed amount);
+
+/* Heals at once, at most up to the maximum of the entity's type. */
+bool gameEntityHeal(World* world, Handle entity, Fixed amount);
+
+/*
+ * Fills the array with the ids of the living entities whose middle lies
+ * within the radius of the point, in slot order, and returns how many
+ * there are, which may be more than fit.
+ */
+size_t gameEntitiesNear(const World* world, Fixed x, Fixed y, Fixed radius, uint32_t* ids,
+                        size_t capacity);

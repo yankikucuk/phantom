@@ -301,13 +301,15 @@ static const char MISSION_TAG[4] = {'M', 'I', 'S', 'S'};
 static const char OPPONENTS_TAG[4] = {'O', 'P', 'P', 'O'};
 /* The craters of play, which belong to the picture and stay outside the simulation. */
 static const char CRATERS_TAG[4] = {'C', 'R', 'A', 'T'};
+/* The states of the mods' Lua behaviours, which a game with behaviours always holds. */
+static const char BEHAVIOURS_TAG[4] = {'B', 'E', 'H', 'V'};
 
 enum {
     QUEUE_SECTION_VERSION = 1,
     MISSION_SECTION_VERSION = 1,
     OPPONENTS_SECTION_VERSION = 1,
-    /* The header and the match's own five sections leave this many for the caller's. */
-    EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 6,
+    /* The header and the match's own six sections leave this many for the caller's. */
+    EXTRA_SECTIONS = SAVE_MAX_SECTIONS - 7,
 };
 
 static SaveSection sectionOf(const char tag[4], uint32_t version, const uint8_t* bytes,
@@ -447,6 +449,15 @@ static bool restoreSavedGame(Match* match, const char* gameFolder) {
                                            match->error, sizeof match->error)) {
         return false;
     }
+    const SaveSection* behaviours = saveFileSection(file, BEHAVIOURS_TAG);
+    if ((behaviours != NULL) != (match->behaviours != NULL)) {
+        return fail(match, "the saved game was played with other behaviours");
+    }
+    if (behaviours != NULL &&
+        !behavioursRestore(match->behaviours, behaviours->bytes, behaviours->size, match->error,
+                           sizeof match->error)) {
+        return false;
+    }
     /* Games saved before craters were kept have none. */
     const SaveSection* craters = saveFileSection(file, CRATERS_TAG);
     if (craters != NULL) {
@@ -502,7 +513,11 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
     saved = saved && writeOpponents(match, &opponents, error, errorCapacity);
     ByteWriter craters = {0};
     craterLogSave(&match->craters, &craters);
-    if (saved && (world.failed || queue.failed || opponents.failed || craters.failed)) {
+    ByteWriter behaviours = {0};
+    saved = saved && (match->behaviours == NULL ||
+                      behavioursSave(match->behaviours, &behaviours, error, errorCapacity));
+    if (saved &&
+        (world.failed || queue.failed || opponents.failed || craters.failed || behaviours.failed)) {
         snprintf(error, errorCapacity, "there is not enough memory to save the game");
         saved = false;
     }
@@ -520,6 +535,9 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
                                           opponents.size);
         }
         sections[count++] = sectionOf(CRATERS_TAG, CRATER_LOG_VERSION, craters.bytes, craters.size);
+        if (match->behaviours != NULL) {
+            sections[count++] = sectionOf(BEHAVIOURS_TAG, 1, behaviours.bytes, behaviours.size);
+        }
         for (uint32_t number = 0; number < extraCount; number++) {
             sections[count++] = extras->sections[number];
         }
@@ -528,6 +546,7 @@ bool matchSave(Match* match, const char* path, const MatchSaveExtras* extras, ch
         saved = saveFileWrite(path, &header, sections, count, error, errorCapacity);
     }
     missionFreeBytes(&mission);
+    byteWriterRelease(&behaviours);
     byteWriterRelease(&craters);
     byteWriterRelease(&opponents);
     byteWriterRelease(&queue);
@@ -540,8 +559,8 @@ const SaveSection* matchLoadedSection(const Match* match, const char tag[4]) {
 }
 
 static bool loadGame(Match* match, const char* gameFolder, const char* mapName) {
-    if (!definitionsLoadForGame(gameFolder, gameCodeSimulation(match->code), match->mods,
-                                &match->definitions, match->error, sizeof match->error)) {
+    if (!definitionsLoadForGame(gameFolder, match->simulation, match->mods, &match->definitions,
+                                match->error, sizeof match->error)) {
         return false;
     }
     return mapLoad(gameFolder, mapName, &match->definitions, &match->map, match->error,
@@ -575,6 +594,8 @@ static bool abandon(Match* match) {
     destroyOpponents(match);
     missionDestroy(match->mission);
     match->mission = NULL;
+    behavioursDestroy(match->behaviours);
+    match->behaviours = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
     saveFileRelease(&match->loadedFile);
@@ -628,11 +649,34 @@ static bool createWorld(Match* match, uint64_t seed, bool fogOfWar) {
     if (!worldSetResources(&match->world, match->map.resourceTypes, match->map.resourceAmounts)) {
         return fail(match, "the map holds resources in too many cells");
     }
+    if (match->behaviours != NULL) {
+        behavioursAttach(match->behaviours, &match->world);
+    }
     if (!match->loaded) {
         spawnStartingUnits(match);
         worldSetFogOfWar(&match->world, fogOfWar);
     }
     return true;
+}
+
+/*
+ * Runs the behaviour files of the mods, if any brings them, and makes the
+ * code that the world runs: the game's components and systems, followed
+ * by the behaviours'. A replay or a saved game brings its own seed, which
+ * only the behaviours' random numbers need, and restores them with it.
+ */
+static bool prepareBehaviours(Match* match, uint64_t seed) {
+    match->simulation = gameCodeSimulation(match->code);
+    if (!behavioursWanted(match->mods)) {
+        return true;
+    }
+    match->behaviours = behavioursCreate(match->mods, seed, match->error, sizeof match->error);
+    if (match->behaviours == NULL) {
+        return false;
+    }
+    match->simulation =
+        behavioursCode(match->behaviours, match->simulation, match->error, sizeof match->error);
+    return match->simulation != NULL;
 }
 
 bool matchStart(Match* match, const MatchSettings* settings) {
@@ -652,7 +696,8 @@ bool matchStart(Match* match, const MatchSettings* settings) {
         (settings->loadPath != NULL && !openSavedGame(match, settings, &plan))) {
         return abandon(match);
     }
-    if (!loadGame(match, settings->gameFolder, plan.mapName)) {
+    if (!prepareBehaviours(match, plan.seed) ||
+        !loadGame(match, settings->gameFolder, plan.mapName)) {
         return abandon(match);
     }
     match->seed = plan.seed;
@@ -749,6 +794,8 @@ bool matchEnd(Match* match) {
     destroyOpponents(match);
     missionDestroy(match->mission);
     match->mission = NULL;
+    behavioursDestroy(match->behaviours);
+    match->behaviours = NULL;
     worldDestroy(&match->world);
     mapRelease(&match->map);
     saveFileRelease(&match->loadedFile);

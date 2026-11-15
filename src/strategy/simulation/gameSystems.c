@@ -72,3 +72,44 @@ void hashGameStates(StateHash* hash, const World* world, uint32_t index) {
         stateHashBytes(hash, world->gameStates + (size_t)index * stride, stride);
     }
 }
+
+bool gameEntityDamage(World* world, Handle entity, Fixed amount) {
+    int32_t index = livingIndex(world, entity);
+    if (index < 0 || amount <= 0) {
+        return false;
+    }
+    Fixed* pending = &world->pendingDamage[index];
+    *pending = *pending > FIXED_MAX - amount ? FIXED_MAX : *pending + amount;
+    return true;
+}
+
+bool gameEntityHeal(World* world, Handle entity, Fixed amount) {
+    int32_t index = livingIndex(world, entity);
+    if (index < 0 || amount <= 0) {
+        return false;
+    }
+    Fixed maximum = world->definitions.entityTypes[world->entityTypes[index]].health.maximum;
+    Fixed* health = &world->healths[index];
+    *health = *health > maximum - amount ? maximum : *health + amount;
+    return true;
+}
+
+size_t gameEntitiesNear(const World* world, Fixed x, Fixed y, Fixed radius, uint32_t* ids,
+                        size_t capacity) {
+    size_t count = 0;
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        const EntityRecord* record = entityAtIndex(world, index);
+        if (record == NULL || record->dying) {
+            continue;
+        }
+        WorldPosition position = world->positions[index];
+        if (fixedLength(position.x - x, position.y - y) > radius) {
+            continue;
+        }
+        if (ids != NULL && count < capacity) {
+            ids[count] = poolHandleAt(&world->entities, index).value;
+        }
+        count++;
+    }
+    return count;
+}

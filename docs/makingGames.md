@@ -129,7 +129,22 @@ mod = {
 
 Scripts run in the engine's deterministic sandbox: a `mission.lua`
 beside a map adds a scripted mission, a Lua opponent plays like the C
-ones, and behaviours give entities Lua components. The game's own code
+ones, and behaviours give entities Lua components:
+
+```lua
+behaviour.component("regeneration", {
+    slot = "afterCombat",   -- or afterCommands, afterMovement, beforeRemoval
+    interval = 30,          -- ticks
+    update = function(entity, parameters, state)
+        world.heal(entity, parameters.amount)
+    end,
+})
+```
+
+A definition gives a type the component with a table of its name, such
+as `regeneration = { amount = 5 }`. The behaviours' table `world` offers
+`tick`, `random`, `unit`, `near`, `heal` and `damage`, in whole cells and
+health points (`strategy/behaviour/behaviours.h`). The game's own code
 always wins over a script of the same name. A mod that changes a part
 the game keeps closed is refused with the reason. Active mods enter the
 definitions hash, so saved games, replays and multiplayer games need the

@@ -82,45 +82,16 @@ PhantomFixed phantomEntityMaxHealth(const PhantomWorld* world, uint32_t entity) 
 }
 
 bool phantomEntityDamage(PhantomWorld* world, uint32_t entity, PhantomFixed amount) {
-    int32_t index = slotOf(world, entity);
-    if (index < 0 || amount <= 0) {
-        return false;
-    }
-    Fixed* pending = &runtimeOf(world)->pendingDamage[index];
-    *pending = *pending > FIXED_MAX - amount ? FIXED_MAX : *pending + amount;
-    return true;
+    return gameEntityDamage(runtimeOf(world), (Handle){entity}, amount);
 }
 
 bool phantomEntityHeal(PhantomWorld* world, uint32_t entity, PhantomFixed amount) {
-    int32_t index = slotOf(world, entity);
-    if (index < 0 || amount <= 0) {
-        return false;
-    }
-    Fixed maximum = phantomEntityMaxHealth(world, entity);
-    Fixed* health = &runtimeOf(world)->healths[index];
-    *health = *health > maximum - amount ? maximum : *health + amount;
-    return true;
+    return gameEntityHeal(runtimeOf(world), (Handle){entity}, amount);
 }
 
 size_t phantomWorldEntitiesNear(const PhantomWorld* world, PhantomFixed x, PhantomFixed y,
                                 PhantomFixed radius, uint32_t* entities, size_t capacity) {
-    const World* runtime = readRuntimeOf(world);
-    size_t count = 0;
-    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
-        const EntityRecord* record = entityAtIndex(runtime, index);
-        if (record == NULL || record->dying) {
-            continue;
-        }
-        WorldPosition position = runtime->positions[index];
-        if (fixedLength(position.x - x, position.y - y) > radius) {
-            continue;
-        }
-        if (entities != NULL && count < capacity) {
-            entities[count] = poolHandleAt(&runtime->entities, index).value;
-        }
-        count++;
-    }
-    return count;
+    return gameEntitiesNear(readRuntimeOf(world), x, y, radius, entities, capacity);
 }
 
 /* Finds the component of the name that the entity has, and gives its slot, or returns -1. */

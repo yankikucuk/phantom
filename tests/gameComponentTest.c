@@ -107,7 +107,7 @@ static const PhantomSystemDefinition SYSTEMS[] = {
      .update = updateTally},
 };
 
-static const SimulationCode CODE = {COMPONENTS, 2, SYSTEMS, 2};
+static const SimulationCode CODE = {COMPONENTS, 2, SYSTEMS, 2, NULL};
 
 static GameDefinitions* loadDefinitions(const SimulationCode* code) {
     GameDefinitions* definitions = calloc(1, sizeof *definitions);
@@ -282,21 +282,21 @@ static void expectRefused(const SimulationCode* code, const char* expected) {
 static void testRefusals(void) {
     PhantomComponentDefinition strict[] = {COMPONENTS[0], COMPONENTS[1]};
     strict[0].readParameters = refuseHeal;
-    SimulationCode code = {strict, 2, SYSTEMS, 2};
+    SimulationCode code = {strict, 2, SYSTEMS, 2, NULL};
     expectRefused(&code, "medic.heal: a medic heals at most one point");
 
     PhantomComponentDefinition twice[] = {COMPONENTS[0], COMPONENTS[0]};
-    code = (SimulationCode){twice, 2, NULL, 0};
+    code = (SimulationCode){twice, 2, NULL, 0, NULL};
     expectRefused(&code, "two components are named heal");
 
     PhantomSystemDefinition lost = SYSTEMS[0];
     lost.component = "nothing";
-    code = (SimulationCode){COMPONENTS, 2, &lost, 1};
+    code = (SimulationCode){COMPONENTS, 2, &lost, 1, NULL};
     expectRefused(&code, "system 1 needs an update");
 
     PhantomComponentDefinition huge = COMPONENTS[1];
     huge.stateSize = PHANTOM_MAX_STATE_BYTES + 1;
-    code = (SimulationCode){&huge, 1, NULL, 0};
+    code = (SimulationCode){&huge, 1, NULL, 0, NULL};
     expectRefused(&code, "exceed");
 }
 

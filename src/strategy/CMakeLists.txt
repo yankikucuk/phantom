@@ -68,13 +68,20 @@ add_library(phantomReplay STATIC
     replay/replay.c)
 target_link_libraries(phantomReplay PUBLIC phantomSimulation PRIVATE phantomWarnings)
 
+# The Lua behaviours of mods: components and systems that mods write in
+# Lua, which run in the match's worlds beside the game's own in C.
+add_library(phantomBehaviour STATIC
+    behaviour/behaviours.c)
+target_link_libraries(phantomBehaviour PUBLIC phantomScript phantomData phantomSimulation
+    PRIVATE lua phantomWarnings)
+
 # A match ties the definitions, the map, the world, the mission and the
 # replays together.
 add_library(phantomMatch STATIC
     match/gameCode.c
     match/match.c)
 target_link_libraries(phantomMatch PUBLIC phantomData phantomReplay phantomMission phantomOpponent
-    phantomSave
+    phantomBehaviour phantomSave
     PRIVATE phantomWarnings)
 
 # Multiplayer games: a match run in lockstep through the network's client.

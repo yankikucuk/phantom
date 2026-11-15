@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/save/saveFile.h"
+#include "strategy/behaviour/behaviours.h"
 #include "strategy/data/mapLoader.h"
 #include "strategy/data/mods.h"
 #include "strategy/match/gameCode.h"
@@ -124,6 +125,12 @@ typedef struct Match {
     char error[MATCH_ERROR_CAPACITY];
     /* The craters of play, which a renderer draws and saved games keep. */
     CraterLog craters;
+    /*
+     * The Lua behaviours of the mods, or NULL without any, and the code that
+     * the world runs: the game's, followed by the behaviours'.
+     */
+    Behaviours* behaviours;
+    const SimulationCode* simulation;
 } Match;
 
 /*

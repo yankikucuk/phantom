@@ -21,6 +21,12 @@ typedef struct SimulationCode {
     uint32_t componentCount;
     const PhantomSystemDefinition* systems;
     uint32_t systemCount;
+    /*
+     * What the toolkit's own systems among them need, such as the runtime
+     * of the Lua behaviours of mods, which their updates find here; games
+     * leave it NULL.
+     */
+    void* context;
 } SimulationCode;
 
 /*

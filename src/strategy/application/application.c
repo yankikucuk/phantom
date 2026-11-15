@@ -325,6 +325,14 @@ static void reportMission(const Match* match) {
     }
 }
 
+/* Reports the failures of the mods' Lua behaviours, if any failed. */
+static void reportBehaviours(const Match* match) {
+    if (match->behaviours != NULL && behavioursErrorCount(match->behaviours) > 0) {
+        printf("behaviours: %u errors, the last: %s\n", behavioursErrorCount(match->behaviours),
+               behavioursLastError(match->behaviours));
+    }
+}
+
 /* Returns the game's view, with the projection that the command line chose, if any. */
 static ViewDefinition chosenView(const Match* match, const Settings* settings) {
     ViewDefinition view = match->definitions.view;
@@ -477,6 +485,7 @@ static int runHeadless(const Settings* settings) {
     }
     printf("tick %" PRIu32 " hash 0x%016" PRIx64 "\n", match->world.tick, worldHash(&match->world));
     reportMission(match);
+    reportBehaviours(match);
     bool reproduced = !match->replaying || reportReplay(match);
     bool dumped = settings->dumpPath == NULL || dumpFrame(match, settings);
     bool saved = settings->savePath == NULL || saveHeadless(match, settings->savePath);

@@ -195,6 +195,19 @@ games, replays and multiplayer need the same mods. A mod cannot yet bring
 assets such as textures, sounds or sprites; a mod's map uses a terrain
 set of the game.
 
+The Lua behaviours of mods came with it (`strategy/behaviour/behaviours.c`).
+A mod's behaviour files run once in one deterministic, sandboxed Lua
+state of the match and declare components with
+`behaviour.component(name, { slot, interval, update })`. The match adds
+them to the game's own components and systems, so they share the four
+slots, after the game's systems of each slot, and the definitions read a
+type's table of the name into the type's parameters, as whole numbers,
+strings, booleans and tables, written as `stateValue.c` writes them. Each
+entity keeps a Lua table as its state, which saved games hold in the
+section `BEHV`; the states of entities that are gone are dropped once a
+second. The Lua state stays out of the world's hash, but everything the
+behaviours do to the world goes through it.
+
 ## Where it stands
 
 All nine steps are done. The proving ground lives in a repository of
@@ -207,8 +220,6 @@ of games.
 ## Postponed
 
 - Assets in mods: textures, sounds, sprites and terrain sets.
-- Lua behaviours for mods, which mirror the C components and systems,
-  come after the modding permissions, when a mod first needs them.
 
 ## Consequences
 

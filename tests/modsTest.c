@@ -3,8 +3,9 @@
  * change the game's tables and the definitions hash, a mod's map with its
  * Lua mission and a mod's Lua opponent play in matches, mods load only in
  * the order of their requirements and only where the game opens their
- * parts, a manifest that lists a missing file is refused, and a packed
- * .phm unpacks into the same mod.
+ * parts, a manifest that lists a missing file is refused, a packed .phm
+ * unpacks into the same mod, and a mod's Lua behaviours act on the world
+ * and go through saved games.
  */
 
 #include "strategy/data/mods.h"
@@ -153,7 +154,80 @@ static void testPacking(void) {
     CHECK(!modsPack(missing[0], PHANTOM_TEST_OUTPUT "/broken.phm", error, sizeof error));
 }
 
+/* Returns the first rifleman of the first player, wounded down to the health. */
+static Handle woundRifleman(Match* match, int32_t health) {
+    int32_t rifleman = definitionsFindEntityType(&match->definitions, "rifleman");
+    for (uint32_t index = 0; index < WORLD_MAX_ENTITIES; index++) {
+        if (worldEntity(&match->world, poolHandleAt(&match->world.entities, index)) != NULL &&
+            match->world.entityTypes[index] == rifleman && match->world.owners[index] == 0) {
+            match->world.healths[index] = fixedFromInt(health);
+            return poolHandleAt(&match->world.entities, index);
+        }
+    }
+    CHECK(false);
+    return HANDLE_NONE;
+}
+
+static Fixed healthOf(const Match* match, Handle entity) {
+    return match->world.healths[handleIndex(entity)];
+}
+
+/*
+ * The regeneration mod's riflemen heal themselves in Lua, at most twice,
+ * and a game saved between the heals goes on exactly like the original.
+ */
+static void testBehaviours(void) {
+    const char* const regeneration[] = {MODS "/regeneration"};
+    loadAll(regeneration, 1);
+    CHECK(mods.mods[0].parts == (PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_BEHAVIOURS));
+    MatchSettings settings = {
+        .gameFolder = PHANTOM_GAME_FOLDER, .mods = &mods, .mapName = "crossing", .seed = 6};
+    Match* match = startMatch(settings);
+    Handle rifleman = woundRifleman(match, 10);
+    for (uint32_t tick = 0; tick < 35; tick++) {
+        matchStep(match);
+    }
+    CHECK(healthOf(match, rifleman) == fixedFromInt(15));
+    const char* path = PHANTOM_TEST_OUTPUT "/behaviours.phs";
+    char error[512];
+    CHECK(matchSave(match, path, NULL, error, sizeof error));
+    for (uint32_t tick = 0; tick < 90; tick++) {
+        matchStep(match);
+    }
+    CHECK(healthOf(match, rifleman) == fixedFromInt(20));
+    CHECK(behavioursErrorCount(match->behaviours) == 0);
+    uint64_t hash = worldHash(&match->world);
+    uint32_t endTick = match->world.tick;
+
+    MatchSettings loading = {.gameFolder = PHANTOM_GAME_FOLDER, .mods = &mods, .loadPath = path};
+    Match* loaded = startMatch(loading);
+    while (loaded->world.tick < endTick) {
+        matchStep(loaded);
+    }
+    CHECK(healthOf(loaded, rifleman) == fixedFromInt(20));
+    CHECK(worldHash(&loaded->world) == hash);
+    endMatch(loaded);
+    endMatch(match);
+
+    /* Without the mod the saved game is another game. */
+    MatchSettings plain = {.gameFolder = PHANTOM_GAME_FOLDER, .loadPath = path};
+    Match* refusedMatch = calloc(1, sizeof *refusedMatch);
+    CHECK(refusedMatch != NULL && !matchStart(refusedMatch, &plain));
+    free(refusedMatch);
+
+    /* A behaviour that names a slot that does not exist stops the match with the reason. */
+    const char* const bad[] = {MODS "/badBehaviour"};
+    loadAll(bad, 1);
+    settings.mods = &mods;
+    Match* broken = calloc(1, sizeof *broken);
+    CHECK(broken != NULL && !matchStart(broken, &settings));
+    CHECK(strstr(broken->error, "slot must be") != NULL);
+    free(broken);
+    CHECK(refused(regeneration, 1, PHANTOM_MOD_DEFINITIONS, "changes behaviours"));
+}
+
 int main(void) {
+    testBehaviours();
     testDefinitionsChange();
     testPermissions();
     testModMapAndMission();
