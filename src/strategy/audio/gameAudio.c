@@ -285,6 +285,10 @@ void gameAudioCue(GameAudio* audio, AudioCue cue, uint16_t entityType) {
     case AUDIO_CUE_ATTACK:
         playChoice(audio, &answers[ENTITY_SOUND_ATTACK], SOUND_VOICE, PRIORITY_VOICE, NULL);
         break;
+    case AUDIO_CUE_UNDER_ATTACK:
+        playChoice(audio, &audio->game[GAME_SOUND_UNDER_ATTACK], SOUND_INTERFACE, PRIORITY_VOICE,
+                   NULL);
+        break;
     }
 }
 

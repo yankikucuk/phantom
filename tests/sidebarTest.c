@@ -480,6 +480,43 @@ static void checkRisingAndSinking(Match* match, WorldSnapshot* snapshot) {
     closeStage(&stage);
 }
 
+/*
+ * A unit of the local player that loses health from one tick to the next
+ * raises a signal where it stands, with the alarm's cue and a notice;
+ * another hit nearby soon after raises none, and the minimap draws the
+ * ring.
+ */
+static void checkAttackSignals(Match* match, const WorldSnapshot* snapshot) {
+    WorldSnapshot* hit = malloc(sizeof *hit);
+    CHECK(hit != NULL);
+    *hit = *snapshot;
+    Stage stage;
+    CHECK(openStage(&stage, match, VIEW_FRONT, hit));
+    Interface interface;
+    interfaceCreate(&interface, 0);
+    timedInput(&interface, &stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(interface.signalCount == 0);
+    uint32_t victim = 0;
+    while (hit->entities[victim].owner != 0) {
+        victim++;
+    }
+    hit->tick++;
+    hit->entities[victim].health -= FIXED_ONE;
+    timedInput(&interface, &stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(interface.signalCount == 1);
+    CHECK(interface.cueCount > 0 && interface.cues[0].kind == INTERFACE_CUE_UNDER_ATTACK);
+    CHECK(strcmp(interface.notice, "Under attack") == 0);
+    hit->tick++;
+    hit->entities[victim].health -= FIXED_ONE;
+    timedInput(&interface, &stage, (ScreenPoint){40.0F, 40.0F}, (PlatformInput){0}, 0.1F);
+    CHECK(interface.signalCount == 1 && interface.signals[0].fade > 0.0F);
+    GraphicsImage image;
+    saveFrame(&stage, match, &interface, "minimapSignal", &image);
+    graphicsFreeImage(&image);
+    closeStage(&stage);
+    free(hit);
+}
+
 static void checkView(Match* match, ViewProjection projection, const char* name,
                       const WorldSnapshot* snapshot) {
     Stage stage;
@@ -542,6 +579,7 @@ int main(void) {
     platformDestroy(probe);
     checkView(match, VIEW_FRONT, "Front", snapshot);
     checkView(match, VIEW_ISOMETRIC, "Isometric", snapshot);
+    checkAttackSignals(match, snapshot);
     checkRisingAndSinking(match, snapshot);
     free(snapshot);
     matchEnd(match);

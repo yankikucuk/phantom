@@ -34,6 +34,8 @@ typedef enum AudioCue {
     AUDIO_CUE_SELECT,
     AUDIO_CUE_MOVE,
     AUDIO_CUE_ATTACK,
+    /* The local player came under attack, which the interface signals on the minimap. */
+    AUDIO_CUE_UNDER_ATTACK,
 } AudioCue;
 
 /*

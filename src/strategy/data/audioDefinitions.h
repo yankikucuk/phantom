@@ -43,6 +43,8 @@ typedef enum GameSound {
     GAME_SOUND_UNIT_READY,
     GAME_SOUND_CLICK,
     GAME_SOUND_CANNOT,
+    /* The local player's units or buildings came under attack somewhere. */
+    GAME_SOUND_UNDER_ATTACK,
     GAME_SOUND_COUNT,
 } GameSound;
 

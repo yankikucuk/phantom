@@ -14,7 +14,7 @@ static const char* const ENTITY_SOUND_NAMES[ENTITY_SOUND_COUNT] = {
 };
 
 static const char* const GAME_SOUND_NAMES[GAME_SOUND_COUNT] = {
-    "buildingPlaced", "buildingReady", "unitReady", "click", "cannot",
+    "buildingPlaced", "buildingReady", "unitReady", "click", "cannot", "underAttack",
 };
 
 const char* audioEntitySoundName(EntitySound sound) {

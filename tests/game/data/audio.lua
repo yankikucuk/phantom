@@ -60,6 +60,9 @@ audio = {
         unitReady = "assets/sounds/unitReady.flac",
         click = "assets/sounds/click.flac",
         cannot = "assets/sounds/cannot.flac",
+        -- The alarm of an attack borrows the refusal until the test sounds
+        -- have one of their own.
+        underAttack = "assets/sounds/cannot.flac",
     },
 
     -- The pieces of music by name. A game starts with the first piece and

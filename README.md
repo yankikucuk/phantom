@@ -326,6 +326,9 @@ Units answer with a short sound when they are selected or given an order,
 the sidebar clicks, and a refusal buzzes, for example when a building does
 not fit where it is placed.
 
+When the player's units or buildings are hit, a red ring widens on the
+minimap where it happened, an alarm sounds and "Under attack" shows.
+
 Selected units show a white frame and a health bar, and damaged units
 always show their health bar. Harvesters show their load in an orange bar,
 and a selected factory shows a line to its rally point. A yellow line marks

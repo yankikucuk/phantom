@@ -834,9 +834,12 @@ static bool advanceTick(Match* match, Screen* screen, const Settings* settings) 
 
 /* The interface's cues in their order, as the audio names them. */
 static const AudioCue AUDIO_CUES[] = {
-    [INTERFACE_CUE_CLICK] = AUDIO_CUE_CLICK,   [INTERFACE_CUE_CANNOT] = AUDIO_CUE_CANNOT,
-    [INTERFACE_CUE_SELECT] = AUDIO_CUE_SELECT, [INTERFACE_CUE_MOVE] = AUDIO_CUE_MOVE,
+    [INTERFACE_CUE_CLICK] = AUDIO_CUE_CLICK,
+    [INTERFACE_CUE_CANNOT] = AUDIO_CUE_CANNOT,
+    [INTERFACE_CUE_SELECT] = AUDIO_CUE_SELECT,
+    [INTERFACE_CUE_MOVE] = AUDIO_CUE_MOVE,
     [INTERFACE_CUE_ATTACK] = AUDIO_CUE_ATTACK,
+    [INTERFACE_CUE_UNDER_ATTACK] = AUDIO_CUE_UNDER_ATTACK,
 };
 
 /*

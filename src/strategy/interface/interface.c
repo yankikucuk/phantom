@@ -196,6 +196,65 @@ static void addCue(Interface* interface, InterfaceCueKind kind, uint16_t entityT
     }
 }
 
+/* A signal shows for this long, and keeps new ones near it away for this long. */
+static const float SIGNAL_SHOW_SECONDS = 3.0F;
+static const float SIGNAL_MEMORY_SECONDS = 10.0F;
+/* An attack this close to a remembered signal raises none of its own. */
+static const float SIGNAL_REACH = 12.0F;
+
+/* Raises a signal at the place, unless a recent one lies near it. */
+static void raiseSignal(Interface* interface, float x, float y) {
+    for (uint32_t number = 0; number < interface->signalCount; number++) {
+        float apartX = interface->signals[number].x - x;
+        float apartY = interface->signals[number].y - y;
+        if (apartX * apartX + apartY * apartY < SIGNAL_REACH * SIGNAL_REACH) {
+            return;
+        }
+    }
+    if (interface->signalCount == INTERFACE_MAX_SIGNALS) {
+        return;
+    }
+    uint32_t number = interface->signalCount++;
+    interface->signals[number] = (RenderSignal){x, y, 0.0F};
+    interface->signalAges[number] = 0.0F;
+    addCue(interface, INTERFACE_CUE_UNDER_ATTACK, 0);
+    interfaceShowNotice(interface, "Under attack");
+}
+
+/*
+ * Ages the signals and forgets the old ones, then, once per tick, raises a
+ * signal where one of the local player's entities lost health since the
+ * tick before.
+ */
+static void watchAttacks(Interface* interface, const WorldSnapshot* snapshot, float seconds) {
+    uint32_t kept = 0;
+    for (uint32_t number = 0; number < interface->signalCount; number++) {
+        float age = interface->signalAges[number] + seconds;
+        if (age < SIGNAL_MEMORY_SECONDS) {
+            interface->signals[kept] = interface->signals[number];
+            interface->signals[kept].fade = fminf(age / SIGNAL_SHOW_SECONDS, 1.0F);
+            interface->signalAges[kept++] = age;
+        }
+    }
+    interface->signalCount = kept;
+    if (snapshot->tick == interface->healthTick) {
+        return;
+    }
+    bool following = snapshot->tick == interface->healthTick + 1;
+    interface->healthTick = snapshot->tick;
+    for (uint32_t number = 0; number < snapshot->entityCount; number++) {
+        const EntityView* view = &snapshot->entities[number];
+        uint32_t slot = handleIndex(view->entity);
+        bool known = handleEquals(interface->healthEntities[slot], view->entity);
+        if (following && known && view->owner == interface->localPlayer &&
+            view->health < interface->healths[slot]) {
+            raiseSignal(interface, fixedToFloat(view->position.x), fixedToFloat(view->position.y));
+        }
+        interface->healthEntities[slot] = view->entity;
+        interface->healths[slot] = view->health;
+    }
+}
+
 /*
  * Lets the first selected unit answer with the cue, so a group answers
  * with one voice. A selection of buildings alone gives no answer.
@@ -707,6 +766,7 @@ void interfaceUpdate(Interface* interface, const PlatformInput* input, Camera* c
     }
     scroll(input, camera, view, seconds);
     forgetTheDead(interface, view->snapshot);
+    watchAttacks(interface, view->snapshot, seconds);
     armAttackMove(interface, input, view);
     tooltipBegin(&interface->tooltip, seconds);
     interface->mouseX = input->mouseX;
@@ -751,6 +811,8 @@ void interfaceOverlay(const Interface* interface, RenderOverlay* overlay) {
         .markerY = interface->markerY,
         .markerFade = interface->markerAge / MARKER_SECONDS,
         .placement = interface->preview,
+        .signals = interface->signals,
+        .signalCount = interface->signalCount,
     };
     overlay->placement.visible = interface->placing && interface->preview.visible;
 }

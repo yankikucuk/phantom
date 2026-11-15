@@ -48,6 +48,8 @@ enum {
     INTERFACE_MAX_SELECTION = 256,
     /* One update gives at most this many cues for the audio. */
     INTERFACE_MAX_CUES = 8,
+    /* At most this many places of attacks are remembered at once. */
+    INTERFACE_MAX_SIGNALS = 8,
     INTERFACE_NOTICE_CAPACITY = 96,
     /* The version of the interface section that interfaceSave writes. */
     INTERFACE_STATE_VERSION = 1,
@@ -65,6 +67,8 @@ typedef enum InterfaceCueKind {
     INTERFACE_CUE_SELECT,
     INTERFACE_CUE_MOVE,
     INTERFACE_CUE_ATTACK,
+    /* The local player came under attack: the minimap shows where. */
+    INTERFACE_CUE_UNDER_ATTACK,
 } InterfaceCueKind;
 
 /* A cue, with the type of the unit that answers, which only the answers use. */
@@ -116,6 +120,17 @@ typedef struct Interface {
     Tooltip tooltip;
     float mouseX;
     float mouseY;
+    /*
+     * The places where the local player came under attack lately, with
+     * how long ago, which the minimap marks; and the health of every slot
+     * at the snapshot's tick, by handle, which tells a hit from the next.
+     */
+    uint32_t signalCount;
+    RenderSignal signals[INTERFACE_MAX_SIGNALS];
+    float signalAges[INTERFACE_MAX_SIGNALS];
+    uint32_t healthTick;
+    Handle healthEntities[WORLD_MAX_ENTITIES];
+    Fixed healths[WORLD_MAX_ENTITIES];
     /* The cues of the last update, for the audio. */
     uint32_t cueCount;
     InterfaceCue cues[INTERFACE_MAX_CUES];

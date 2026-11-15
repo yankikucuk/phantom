@@ -275,3 +275,15 @@ its middle. The time is counted in ticks and the blend between them, so
 the animation follows the game's speed and stops with a paused game, and
 loading a game, whose snapshots go back in time, forgets what was under
 way.
+
+### C5. The minimap signals attacks
+
+The toolkit's interface watches the snapshots: when one of the local
+player's entities has less health than on the tick before, it raises a
+signal where the entity stands, plays the game's `underAttack` sound (a
+new optional sound of `audio.lua`'s game sounds), and shows "Under
+attack". A signal keeps further attacks within twelve cells quiet for ten
+seconds, so a battle gives one alarm and not one per shot. The renderer
+draws each signal as a red ring on the minimap that widens and fades over
+three seconds. It reads only what the snapshot shows the player, so it is
+the same in multiplayer and changes nothing in the simulation.

@@ -55,6 +55,17 @@ typedef struct RenderGroundFrame {
  * preview of a building being placed. The local player's primary
  * factories carry a mark.
  */
+/*
+ * A place where the local player came under attack, which the minimap
+ * marks with a ring that widens and fades, from 0 when it appears to 1
+ * when it is gone.
+ */
+typedef struct RenderSignal {
+    float x;
+    float y;
+    float fade;
+} RenderSignal;
+
 typedef struct RenderOverlay {
     uint8_t localPlayer;
     const Handle* selection;
@@ -78,6 +89,9 @@ typedef struct RenderOverlay {
      * fixed palette, which repeats after eight classes.
      */
     bool showClasses;
+    /* The places of attacks that the minimap marks. */
+    const RenderSignal* signals;
+    uint32_t signalCount;
 } RenderOverlay;
 
 /* The kinds of panel items that the strategy scene draws, beside the engine's own. */

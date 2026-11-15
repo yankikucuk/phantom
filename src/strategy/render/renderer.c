@@ -1892,6 +1892,42 @@ static void drawCameraFrame(Renderer* renderer, const Camera* camera, const Game
     }
 }
 
+/* A signal's ring widens from this radius to the next on the minimap, in pixels, as it fades. */
+static const float SIGNAL_START_RADIUS = 3.0F;
+static const float SIGNAL_END_RADIUS = 14.0F;
+static const Color SIGNAL_COLOR = {255, 70, 50, 255};
+/* A whole turn in radians, which C17's math.h does not name. */
+static const float FULL_TURN = 6.28318531F;
+
+/* Draws the rings of the places where the local player came under attack. */
+static void drawSignals(Renderer* renderer, const RenderScene* scene, const PanelItem* item) {
+    const RenderOverlay* overlay = scene->overlay;
+    if (overlay == NULL) {
+        return;
+    }
+    enum { SEGMENTS = 16 };
+    for (uint32_t number = 0; number < overlay->signalCount; number++) {
+        const RenderSignal* signal = &overlay->signals[number];
+        if (signal->fade >= 1.0F) {
+            continue;
+        }
+        ScreenPoint centre = minimapPoint(item, scene->map, signal->x, signal->y);
+        float radius =
+            SIGNAL_START_RADIUS + (SIGNAL_END_RADIUS - SIGNAL_START_RADIUS) * signal->fade;
+        Color color = SIGNAL_COLOR;
+        color.alpha = (uint8_t)(255.0F * (1.0F - signal->fade));
+        for (int segment = 0; segment < SEGMENTS; segment++) {
+            float from = (float)segment * FULL_TURN / SEGMENTS;
+            float to = (float)(segment + 1) * FULL_TURN / SEGMENTS;
+            spriteBatchAddLine(
+                &renderer->batch,
+                (ScreenPoint){centre.x + radius * cosf(from), centre.y + radius * sinf(from)},
+                (ScreenPoint){centre.x + radius * cosf(to), centre.y + radius * sinf(to)}, 2.0F,
+                renderer->atlas.plain, color);
+        }
+    }
+}
+
 /* Draws the minimap: the picture, the entities in sight and the camera's frame. */
 static void drawMinimap(Renderer* renderer, const Camera* camera, const RenderScene* scene,
                         const PanelItem* item) {
@@ -1923,6 +1959,7 @@ static void drawMinimap(Renderer* renderer, const Camera* camera, const RenderSc
                                 WHITE);
     }
     drawCameraFrame(renderer, camera, map, item);
+    drawSignals(renderer, scene, item);
 }
 
 /* Draws the items of the panel in their order, over everything else. */
