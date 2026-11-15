@@ -85,6 +85,9 @@ typedef struct RouteFinder {
     uint32_t* chain;
     uint32_t currentStamp;
     RouteQuery query;
+    /* The column and row of the query's goal, which follow from it and are not saved. */
+    uint32_t goalX;
+    uint32_t goalY;
     uint32_t lowestWeight;
     uint32_t endCell;
     uint32_t endEstimate;

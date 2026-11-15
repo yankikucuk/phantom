@@ -15,11 +15,11 @@ bool routeHeapCreate(RouteHeap* heap, Arena* arena, uint32_t capacity) {
 
 /* Orders nodes by total cost, then by estimate, then by id. */
 static bool comesBefore(RouteNode first, RouteNode second) {
-    if (first.total != second.total) {
-        return first.total < second.total;
-    }
-    if (first.estimate != second.estimate) {
-        return first.estimate < second.estimate;
+    /* The total and the estimate side by side order as the two compared in turn. */
+    uint64_t firstKey = (uint64_t)first.total << 32 | first.estimate;
+    uint64_t secondKey = (uint64_t)second.total << 32 | second.estimate;
+    if (firstKey != secondKey) {
+        return firstKey < secondKey;
     }
     return first.id < second.id;
 }

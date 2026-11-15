@@ -44,8 +44,17 @@ bool gridCreate(Grid* grid, Arena* arena, const GameDefinitions* definitions, ui
 /* Returns the number of the cell that contains the position, or GRID_OUTSIDE. */
 uint32_t gridCellAt(const Grid* grid, Fixed x, Fixed y);
 
-/* Returns the number of the cell (x, y), or GRID_OUTSIDE when it lies outside. */
-uint32_t gridCell(const Grid* grid, int32_t x, int32_t y);
+/*
+ * Returns the number of the cell (x, y), or GRID_OUTSIDE when it lies
+ * outside. It is defined here so that the searches, which ask it for every
+ * neighbour of every cell, need no call for it.
+ */
+static inline uint32_t gridCell(const Grid* grid, int32_t x, int32_t y) {
+    if (x < 0 || y < 0 || (uint32_t)x >= grid->width || (uint32_t)y >= grid->height) {
+        return GRID_OUTSIDE;
+    }
+    return (uint32_t)y * grid->width + (uint32_t)x;
+}
 
 /* Returns the bytes of the corner heights of a grid of the size, which the arena must hold. */
 size_t gridCornerBytes(uint32_t width, uint32_t height);
@@ -56,9 +65,16 @@ Fixed gridHeightAt(const Grid* grid, Fixed x, Fixed y);
 /*
  * Returns what entering the cell costs the movement class, where one is
  * the cost of plain ground. Zero means that the class cannot enter it,
- * either because of its terrain or because a building covers it.
+ * either because of its terrain or because a building covers it. Like
+ * gridCell, it is defined here for the searches.
  */
-Fixed gridCost(const Grid* grid, uint8_t movementClass, uint32_t cell);
+static inline Fixed gridCost(const Grid* grid, uint8_t movementClass, uint32_t cell) {
+    if (cell == GRID_OUTSIDE || movementClass >= grid->movementClassCount ||
+        grid->buildingCover[cell] != 0) {
+        return 0;
+    }
+    return grid->costs[movementClass][grid->terrain[cell]];
+}
 
 /*
  * Returns what moving into the cell costs the movement class: one for a

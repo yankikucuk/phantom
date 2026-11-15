@@ -33,23 +33,8 @@ Fixed gridHeightAt(const Grid* grid, Fixed x, Fixed y) {
     return terrainHeightAt(grid->cornerHeights, grid->width, grid->height, x, y);
 }
 
-uint32_t gridCell(const Grid* grid, int32_t x, int32_t y) {
-    if (x < 0 || y < 0 || (uint32_t)x >= grid->width || (uint32_t)y >= grid->height) {
-        return GRID_OUTSIDE;
-    }
-    return (uint32_t)y * grid->width + (uint32_t)x;
-}
-
 uint32_t gridCellAt(const Grid* grid, Fixed x, Fixed y) {
     return gridCell(grid, fixedFloor(x), fixedFloor(y));
-}
-
-Fixed gridCost(const Grid* grid, uint8_t movementClass, uint32_t cell) {
-    if (cell == GRID_OUTSIDE || movementClass >= grid->movementClassCount ||
-        grid->buildingCover[cell] != 0) {
-        return 0;
-    }
-    return grid->costs[movementClass][grid->terrain[cell]];
 }
 
 Fixed gridMoveCost(const Grid* grid, uint8_t movementClass, uint32_t cell) {

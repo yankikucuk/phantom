@@ -66,11 +66,28 @@ uint32_t routeEstimate(const Grid* grid, uint32_t lowestWeight, uint32_t from, u
            (ROUTE_STRAIGHT_STEP * longer + (ROUTE_DIAGONAL_STEP - ROUTE_STRAIGHT_STEP) * shorter);
 }
 
-static uint32_t estimate(const RouteFinder* finder, const Grid* grid, uint32_t cell) {
+/*
+ * Returns the estimate from the cell at (x, y) to the goal, as
+ * routeEstimate gives it, from the coordinates that the caller already
+ * has, so that no cell number is divided for them.
+ */
+static uint32_t estimate(const RouteFinder* finder, uint32_t x, uint32_t y) {
     if (finder->query.goal == GRID_OUTSIDE) {
         return 0;
     }
-    return routeEstimate(grid, finder->lowestWeight, cell, finder->query.goal);
+    uint32_t distanceX = x > finder->goalX ? x - finder->goalX : finder->goalX - x;
+    uint32_t distanceY = y > finder->goalY ? y - finder->goalY : finder->goalY - y;
+    uint32_t longer = distanceX > distanceY ? distanceX : distanceY;
+    uint32_t shorter = distanceX > distanceY ? distanceY : distanceX;
+    return finder->lowestWeight *
+           (ROUTE_STRAIGHT_STEP * longer + (ROUTE_DIAGONAL_STEP - ROUTE_STRAIGHT_STEP) * shorter);
+}
+
+/* Keeps the coordinates of the query's goal, which every estimate measures from. */
+static void noteGoal(RouteFinder* finder, const Grid* grid) {
+    uint32_t goal = finder->query.goal;
+    finder->goalX = goal == GRID_OUTSIDE ? 0 : goal % grid->width;
+    finder->goalY = goal == GRID_OUTSIDE ? 0 : goal / grid->width;
 }
 
 /* Tells whether a cell lies in the search's area. */
@@ -86,8 +103,8 @@ static bool isInArea(const RouteArea* area, int32_t x, int32_t y) {
     return area->clusterMask[cluster] != 0;
 }
 
-/* Records a cheaper way into a cell and adds the cell to the open list. */
-static void offer(RouteFinder* finder, const Grid* grid, uint32_t cell, uint32_t from,
+/* Records a cheaper way into the cell at (x, y) and adds it to the open list. */
+static void offer(RouteFinder* finder, uint32_t cell, uint32_t x, uint32_t y, uint32_t from,
                   uint32_t cost) {
     bool seen = finder->stamp[cell] == finder->currentStamp;
     if (seen &&
@@ -97,7 +114,7 @@ static void offer(RouteFinder* finder, const Grid* grid, uint32_t cell, uint32_t
     finder->stamp[cell] = finder->currentStamp;
     finder->costSoFar[cell] = cost;
     finder->parent[cell] = from;
-    uint32_t guess = estimate(finder, grid, cell);
+    uint32_t guess = estimate(finder, x, y);
     RouteNode node = {cost + guess, guess, cell};
     if (seen) {
         routeHeapImprove(&finder->open, node);
@@ -113,11 +130,13 @@ void routeSearchBeginQuery(RouteFinder* finder, const Grid* grid, const RouteQue
         finder->currentStamp = 1;
     }
     finder->query = *query;
+    noteGoal(finder, grid);
     finder->lowestWeight = routeLowestWeight(grid, query->movementClass);
     finder->open.count = 0;
     finder->endCell = query->start;
     finder->endEstimate = UINT32_MAX;
-    offer(finder, grid, query->start, query->start, 0);
+    offer(finder, query->start, query->start % grid->width, query->start / grid->width,
+          query->start, 0);
 }
 
 void routeSearchBegin(RouteFinder* finder, const Grid* grid, uint8_t movementClass,
@@ -150,22 +169,37 @@ static void expand(RouteFinder* finder, const Grid* grid, uint32_t cell) {
     int32_t x = (int32_t)(cell % grid->width);
     int32_t y = (int32_t)(cell / grid->width);
     uint32_t weightHere = routeWeight(grid, movementClass, cell);
+    /*
+     * The weights of the eight neighbours are read once, because a diagonal
+     * step also looks at the two straight neighbours beside it, as
+     * routeCutsCorner does: east or west by its step along x, north or
+     * south by its step along y.
+     */
+    uint32_t weights[ROUTE_NEIGHBOUR_COUNT];
+    for (uint32_t index = 0; index < ROUTE_NEIGHBOUR_COUNT; index++) {
+        uint32_t neighbour =
+            gridCell(grid, x + ROUTE_NEIGHBOUR_X[index], y + ROUTE_NEIGHBOUR_Y[index]);
+        weights[index] = routeWeight(grid, movementClass, neighbour);
+    }
     for (uint32_t index = 0; index < ROUTE_NEIGHBOUR_COUNT; index++) {
         int32_t stepX = ROUTE_NEIGHBOUR_X[index];
         int32_t stepY = ROUTE_NEIGHBOUR_Y[index];
         if (!isInArea(&finder->query.area, x + stepX, y + stepY)) {
             continue;
         }
-        uint32_t neighbour = gridCell(grid, x + stepX, y + stepY);
-        uint32_t weightThere = routeWeight(grid, movementClass, neighbour);
+        uint32_t weightThere = weights[index];
         bool diagonal = stepX != 0 && stepY != 0;
-        if (weightThere == 0 ||
-            (diagonal && routeCutsCorner(grid, movementClass, x, y, stepX, stepY))) {
+        bool cutsCorner =
+            diagonal && (weights[stepX > 0 ? 0 : 1] == 0 || weights[stepY > 0 ? 2 : 3] == 0);
+        if (weightThere == 0 || cutsCorner) {
             continue;
         }
         uint32_t step = stepWeight(finder, weightHere, weightThere) *
                         (diagonal ? ROUTE_DIAGONAL_STEP : ROUTE_STRAIGHT_STEP);
-        offer(finder, grid, neighbour, cell, finder->costSoFar[cell] + step);
+        uint32_t neighbourX = (uint32_t)(x + stepX);
+        uint32_t neighbourY = (uint32_t)(y + stepY);
+        offer(finder, neighbourY * grid->width + neighbourX, neighbourX, neighbourY, cell,
+              finder->costSoFar[cell] + step);
     }
 }
 
@@ -291,6 +325,7 @@ bool routeFinderRestore(RouteFinder* finder, const Grid* grid, ByteReader* reade
         query->area.clusterColumns = clusterColumns;
     }
     finder->lowestWeight = (uint32_t)byteReadNumber(reader, 4);
+    noteGoal(finder, grid);
     finder->endCell = (uint32_t)byteReadNumber(reader, 4);
     finder->endEstimate = (uint32_t)byteReadNumber(reader, 4);
     SearchMarks marks = marksOf(finder);
