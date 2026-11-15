@@ -58,7 +58,7 @@ static void writeLittle(FILE* file, uint32_t value, int bytes) {
     }
 }
 
-/* A WAV file at 24 kHz is resampled to twice as many frames. */
+/* A WAV file at 24 kHz is resampled to twice as many frames, its level kept. */
 static void testWavResampling(void) {
     FILE* file = fopen(WAV_PATH, "wb");
     CHECK(file != NULL);
@@ -84,7 +84,8 @@ static void testWavResampling(void) {
     char error[SOUND_ERROR_CAPACITY];
     CHECK(soundLoad(WAV_PATH, &sound, error, sizeof error));
     CHECK(sound.channels == 2 && sound.frameCount == 4800);
-    CHECK(near(sound.samples[100], 0.25F, 0.001F) && near(sound.samples[101], -0.25F, 0.001F));
+    /* The middle lies beyond the ringing of the filter at the sudden start and end. */
+    CHECK(near(sound.samples[4800], 0.25F, 0.001F) && near(sound.samples[4801], -0.25F, 0.001F));
     soundRelease(&sound);
 }
 

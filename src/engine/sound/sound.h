@@ -30,9 +30,10 @@ typedef struct Sound {
 
 /*
  * Decodes a whole sound file. A file at another rate than 48 kHz is
- * resampled by linear interpolation, which is good enough for effects, but
- * masters are best delivered at 48 kHz, the rate of the released Opus
- * files. FLAC and WAV masters must be mono or stereo, and opusfile mixes an
+ * resampled with a windowed-sinc filter (resampler.h), whose result the
+ * packaging tool also encodes, so masters may be delivered at 44.1 or
+ * 96 kHz as well; 48 kHz, the rate of the released Opus files, spares the
+ * work. FLAC and WAV masters must be mono or stereo, and opusfile mixes an
  * Opus file with more channels down to stereo. It returns false and writes
  * the reason into the error buffer when the file cannot be read or decoded.
  */

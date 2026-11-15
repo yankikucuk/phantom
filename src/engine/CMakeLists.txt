@@ -89,9 +89,10 @@ target_link_libraries(phantomPlatform PUBLIC phantomKeyNames PRIVATE SDL3::SDL3-
 add_library(phantomSound STATIC
     sound/mixer.c
     sound/musicStream.c
+    sound/resampler.c
     sound/sound.c)
 target_include_directories(phantomSound PUBLIC "${phantomSourceRoot}")
-target_link_libraries(phantomSound PUBLIC drAudio opusfile PRIVATE phantomWarnings)
+target_link_libraries(phantomSound PUBLIC drAudio opusfile PRIVATE speexResampler phantomWarnings)
 if(UNIX AND NOT APPLE)
     target_link_libraries(phantomSound PUBLIC m)
 endif()

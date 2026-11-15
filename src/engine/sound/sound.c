@@ -1,5 +1,7 @@
 #include "engine/sound/sound.h"
 
+#include "engine/sound/resampler.h"
+
 #include <dr_flac.h>
 #include <dr_wav.h>
 #include <opusfile.h>
@@ -95,26 +97,16 @@ static bool decodeOpus(const char* path, Decoded* decoded) {
     return samples != NULL;
 }
 
-/* Brings the decoded samples to the mixer's rate by linear interpolation. */
+/* Brings the decoded samples to the mixer's rate, which the resampler does with a windowed sinc. */
 static bool resample(Decoded* decoded) {
     if (decoded->rate == SOUND_RATE || decoded->frameCount == 0) {
         return true;
     }
-    uint64_t frameCount = decoded->frameCount * SOUND_RATE / decoded->rate;
-    float* samples = malloc(sizeof(float) * (size_t)(frameCount * decoded->channels + 1));
-    if (samples == NULL) {
+    float* samples = NULL;
+    uint64_t frameCount = 0;
+    if (!resampleToMixerRate(decoded->samples, decoded->frameCount, decoded->channels,
+                             decoded->rate, &samples, &frameCount)) {
         return false;
-    }
-    for (uint64_t frame = 0; frame < frameCount; frame++) {
-        double position = (double)frame * decoded->rate / SOUND_RATE;
-        uint64_t before = (uint64_t)position;
-        uint64_t after = before + 1 < decoded->frameCount ? before + 1 : before;
-        float share = (float)(position - (double)before);
-        for (uint32_t channel = 0; channel < decoded->channels; channel++) {
-            float first = decoded->samples[before * decoded->channels + channel];
-            float second = decoded->samples[after * decoded->channels + channel];
-            samples[frame * decoded->channels + channel] = first + (second - first) * share;
-        }
     }
     free(decoded->samples);
     decoded->samples = samples;
