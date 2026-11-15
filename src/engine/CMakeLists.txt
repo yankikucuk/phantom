@@ -10,7 +10,6 @@ add_library(phantomCore STATIC
     core/arena.c
     core/byteStream.c
     core/fixedPoint.c
-    core/handle.c
     core/pool.c
     core/random.c
     core/stateHash.c)

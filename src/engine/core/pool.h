@@ -43,15 +43,31 @@ Handle poolAcquire(Pool* pool);
  */
 bool poolRelease(Pool* pool, Handle handle);
 
-/* Returns the item that a handle refers to, or NULL when it is stale. */
-void* poolGet(const Pool* pool, Handle handle);
+/*
+ * Returns the item that a handle refers to, or NULL when it is stale. It
+ * is inline, like poolHandleAt, because the simulation looks up every
+ * entity many times a tick.
+ */
+static inline void* poolGet(const Pool* pool, Handle handle) {
+    uint32_t index = handleIndex(handle);
+    if (index >= pool->capacity || !pool->live[index] ||
+        pool->generations[index] != handleGeneration(handle)) {
+        return NULL;
+    }
+    return pool->items + (size_t)index * pool->itemSize;
+}
 
 /*
  * Returns the handle of the item in the slot with the given index, or
  * HANDLE_NONE when the slot is free. Visiting the slots by index gives
  * every system the same, deterministic order.
  */
-Handle poolHandleAt(const Pool* pool, uint32_t index);
+static inline Handle poolHandleAt(const Pool* pool, uint32_t index) {
+    if (index >= pool->capacity || !pool->live[index]) {
+        return HANDLE_NONE;
+    }
+    return handleMake(index, pool->generations[index]);
+}
 
 /*
  * Writes which slots are live, their generations and the order of the free

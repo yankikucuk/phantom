@@ -56,22 +56,6 @@ bool poolRelease(Pool* pool, Handle handle) {
     return true;
 }
 
-void* poolGet(const Pool* pool, Handle handle) {
-    uint32_t index = handleIndex(handle);
-    if (index >= pool->capacity || !pool->live[index] ||
-        pool->generations[index] != handleGeneration(handle)) {
-        return NULL;
-    }
-    return pool->items + (size_t)index * pool->itemSize;
-}
-
-Handle poolHandleAt(const Pool* pool, uint32_t index) {
-    if (index >= pool->capacity || !pool->live[index]) {
-        return HANDLE_NONE;
-    }
-    return handleMake(index, pool->generations[index]);
-}
-
 void poolSave(const Pool* pool, ByteWriter* writer) {
     byteWriteNumber(writer, pool->capacity, 4);
     for (uint32_t slot = 0; slot < pool->capacity; slot++) {
