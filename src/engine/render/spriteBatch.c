@@ -32,13 +32,16 @@ void spriteBatchDestroy(SpriteBatch* batch) {
 void spriteBatchClear(SpriteBatch* batch) {
     batch->quadCount = 0;
     batch->drawCount = 0;
+    batch->lit = false;
 }
 
 /* Makes the quads added from now on use the textures or the video of the draw. */
 static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
+    wanted.lit = batch->lit;
     GraphicsDraw* last = batch->drawCount > 0 ? &batch->draws[batch->drawCount - 1] : NULL;
     if (last != NULL && last->colors == wanted.colors && last->masks == wanted.masks &&
-        last->video == wanted.video) {
+        last->normals == wanted.normals && last->emissions == wanted.emissions &&
+        last->lit == wanted.lit && last->video == wanted.video) {
         return;
     }
     wanted.firstQuad = batch->quadCount;
@@ -56,6 +59,25 @@ static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
 void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
                             const GraphicsTexture* masks) {
     useDraw(batch, (GraphicsDraw){.colors = colors, .masks = masks});
+}
+
+void spriteBatchUseLayers(SpriteBatch* batch, const GraphicsTexture* colors,
+                          const GraphicsTexture* masks, const GraphicsTexture* normals,
+                          const GraphicsTexture* emissions) {
+    useDraw(batch,
+            (GraphicsDraw){
+                .colors = colors, .masks = masks, .normals = normals, .emissions = emissions});
+}
+
+void spriteBatchSetLit(SpriteBatch* batch, bool lit) {
+    if (batch->lit == lit) {
+        return;
+    }
+    batch->lit = lit;
+    /* The last run goes on with its textures under the new lighting. */
+    if (batch->drawCount > 0) {
+        useDraw(batch, batch->draws[batch->drawCount - 1]);
+    }
 }
 
 void spriteBatchUseVideo(SpriteBatch* batch, const GraphicsVideo* video) {

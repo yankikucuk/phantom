@@ -17,6 +17,15 @@ static bool fileExists(const char* path) {
     return file != NULL;
 }
 
+/* Tells whether the page of the layer at the scale was packed into the folder. */
+static bool pageExists(const char* folder, const char* layer, uint32_t page, uint32_t scale) {
+    char name[64];
+    char path[PATH_CAPACITY + 64];
+    spritePageFileName(layer, page, scale, name, sizeof name);
+    snprintf(path, sizeof path, "%s/%s", folder, name);
+    return fileExists(path);
+}
+
 /* Loads one page of one layer at one scale and uploads it. */
 static GraphicsTexture* loadPage(Platform* platform, const char* folder, const char* layer,
                                  uint32_t page, uint32_t scale, uint32_t width, uint32_t height) {
@@ -52,6 +61,15 @@ static bool loadPages(SpriteSheet* sheet, Platform* platform, const char* folder
                 loadPage(platform, folder, "mask", page, scale, width, height);
             if (sheet->colors[level][page] == NULL || sheet->masks[level][page] == NULL) {
                 return false;
+            }
+            /* The lighting layers are optional: a sheet without them is lit flat. */
+            if (pageExists(folder, "normal", page, scale)) {
+                sheet->normals[level][page] =
+                    loadPage(platform, folder, "normal", page, scale, width, height);
+            }
+            if (pageExists(folder, "emissive", page, scale)) {
+                sheet->emissions[level][page] =
+                    loadPage(platform, folder, "emissive", page, scale, width, height);
             }
         }
     }
@@ -96,6 +114,8 @@ void spriteSheetRelease(SpriteSheet* sheet, Platform* platform) {
         for (uint32_t page = 0; page < SPRITE_INDEX_MAX_PAGES; page++) {
             graphicsDestroyTexture(platform, sheet->colors[level][page]);
             graphicsDestroyTexture(platform, sheet->masks[level][page]);
+            graphicsDestroyTexture(platform, sheet->normals[level][page]);
+            graphicsDestroyTexture(platform, sheet->emissions[level][page]);
         }
     }
     spriteIndexRelease(&sheet->index);

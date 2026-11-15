@@ -14,6 +14,7 @@ struct type_TerrainLook
     float2 mapSize;
     float materialCount;
     float noiseStrength;
+    float4 ambient;
 };
 
 struct vertexMain_out

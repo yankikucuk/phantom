@@ -470,6 +470,38 @@ static bool readEntityElement(Loader* loader, const GameDefinitions* definitions
            readPlaceholder(loader, place, type);
 }
 
+/*
+ * Reads the view's optional ambient light, a table of red, green and blue
+ * from 0 to 2, each defaulting to one, the light the art was rendered in,
+ * and keeps it in percent.
+ */
+static bool readAmbient(Loader* loader, ViewDefinition* view) {
+    for (int channel = 0; channel < 3; channel++) {
+        view->ambientPercent[channel] = 100;
+    }
+    if (!scriptHasField(loader->script, "ambient")) {
+        return true;
+    }
+    if (!loaderOpenTable(loader, "game view", "ambient")) {
+        return false;
+    }
+    static const char* const channels[] = {"red", "green", "blue"};
+    bool valid = true;
+    for (int channel = 0; channel < 3 && valid; channel++) {
+        Fixed value = FIXED_ONE;
+        if (scriptHasField(loader->script, channels[channel])) {
+            valid = loaderNumber(loader, "game view.ambient", channels[channel], &value);
+        }
+        if (valid && (value < 0 || value > 2 * FIXED_ONE)) {
+            valid =
+                loaderFail(loader, "game view.ambient: %s must lie from 0 to 2", channels[channel]);
+        }
+        view->ambientPercent[channel] = (uint16_t)((int64_t)value * 100 / FIXED_ONE);
+    }
+    scriptClose(loader->script);
+    return valid;
+}
+
 static bool readView(Loader* loader, ViewDefinition* view) {
     char projection[DEFINITIONS_NAME_CAPACITY];
     int64_t pitch = 0;
@@ -479,7 +511,8 @@ static bool readView(Loader* loader, ViewDefinition* view) {
     }
     bool valid = loaderText(loader, "game view", "projection", projection, sizeof projection) &&
                  loaderInteger(loader, "game view", "pitch", 1, 89, &pitch) &&
-                 loaderInteger(loader, "game view", "pixelsPerCell", 4, 256, &pixelsPerCell);
+                 loaderInteger(loader, "game view", "pixelsPerCell", 4, 256, &pixelsPerCell) &&
+                 readAmbient(loader, view);
     scriptClose(loader->script);
     if (!valid) {
         return false;

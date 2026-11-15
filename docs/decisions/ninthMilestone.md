@@ -304,3 +304,29 @@ floating point, and the players of one game may see different panels.
 The public functions are in `src/api/panel.c`, the frame's panel in
 `strategy/application/gamePanels.h`, and the test game shows the player's
 ore with a button for the counts of its units.
+
+## D. Drawing
+
+### D1. Sprites lit with their normal and glow layers
+
+The art tool has packed normal and emissive layers since the third
+milestone; now the engine draws with them (core: `engine/render`,
+`engine/platform`, `shaders/sprite.hlsl`). A sprite sheet loads both when
+they were packed, and a run of the sprite batch carries four layers and
+whether it is lit; missing layers stand in as a surface facing the viewer
+and no glow. A frame's `GraphicsLighting` holds an ambient light and up
+to eight point lights in window units. On a lit run the shader takes the
+glow out of the colour, multiplies the rest by the ambient light and by
+every point light that the surface's normal faces, fading with distance,
+and adds the glow back, so glowing parts shine in the dark; an ambient of
+one without lights gives the colour unchanged, so games look as before.
+The math works on the stored sRGB values, which is close enough for
+flashes and dusk and keeps the shader simple. The ambient light also
+multiplies the terrain; the point lights fall on sprites alone.
+
+The toolkit's renderer lights the world, from decals to projectiles, and
+leaves the fog, the marks and the panels unlit. A game sets the ambient
+in its view, `view = { ..., ambient = { red = 0.6, green = 0.65, blue =
+0.9 } }`, kept in whole percent so the definitions hold no floating
+point. Every shot and every landing flashes a warm light for a quarter of
+a second, the newest eight that the player sees.

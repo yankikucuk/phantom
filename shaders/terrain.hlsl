@@ -36,6 +36,8 @@ cbuffer TerrainLook : register(b0, space3)
     float materialCount;
     /* How far the noise moves the borders between materials, from 0 to 1. */
     float noiseStrength;
+    /* The frame's ambient light, which multiplies the ground as it does the lit sprites. */
+    float4 ambient;
 };
 
 struct VertexInput
@@ -152,5 +154,5 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
     }
     /* Where the noise has pushed every weight to zero, the plain blend is used. */
     float3 blended = total > 0.0001 ? color / total : plainColor;
-    return float4(saturate(blended * slopeShade(input.world, input.height)), 1.0);
+    return float4(saturate(blended * slopeShade(input.world, input.height) * ambient.rgb), 1.0);
 }

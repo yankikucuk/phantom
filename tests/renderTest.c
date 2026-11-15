@@ -338,6 +338,96 @@ static void checkCraters(const Match* match) {
     graphicsFreeImage(&unseen);
 }
 
+/*
+ * Draws the match's tick in the front view under the ambient light, in
+ * percent, and with a shot's flash at the place when one is given.
+ */
+static void drawLit(Match* match, const uint16_t ambient[3], const WorldPosition* flash,
+                    Camera* camera, GraphicsImage* image) {
+    int width = 0;
+    int height = 0;
+    createCamera(camera, match, VIEW_FRONT, &width, &height);
+    Platform* platform = platformCreateOffscreen(width, height);
+    CHECK(platform != NULL);
+    TerrainSet set;
+    char error[256];
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
+    GameDefinitions* definitions = &match->definitions;
+    uint16_t before[3] = {definitions->view.ambientPercent[0], definitions->view.ambientPercent[1],
+                          definitions->view.ambientPercent[2]};
+    for (int channel = 0; channel < 3; channel++) {
+        definitions->view.ambientPercent[channel] = ambient[channel];
+    }
+    Renderer* renderer = rendererCreate(platform, definitions, &definitions->view, &match->map,
+                                        &set, testContent(PHANTOM_GAME_FOLDER));
+    CHECK(renderer != NULL);
+    static WorldSnapshot snapshot;
+    worldPublish(&match->world, &snapshot);
+    snapshot.eventCount = 0;
+    if (flash != NULL) {
+        snapshot.events[snapshot.eventCount++] =
+            (WorldEvent){.kind = WORLD_EVENT_SHOT, .position = *flash};
+    }
+    RenderOverlay overlay = {0};
+    RenderScene scene = {definitions, &match->map, &snapshot, &snapshot, 0.0F,
+                         &overlay,    NULL,        NULL,      NULL,      -1};
+    renderFrame(renderer, camera, &scene);
+    CHECK(graphicsReadFrame(platform, image));
+    rendererDestroy(renderer);
+    platformDestroy(platform);
+    for (int channel = 0; channel < 3; channel++) {
+        definitions->view.ambientPercent[channel] = before[channel];
+    }
+}
+
+/* Sums the brightness of a square of pixels around the point. */
+static long brightnessAround(const GraphicsImage* image, ScreenPoint point, int half) {
+    long sum = 0;
+    for (int y = -half; y < half; y++) {
+        for (int x = -half; x < half; x++) {
+            sum +=
+                brightness(pixelAt(image, (ScreenPoint){point.x + (float)x, point.y + (float)y}));
+        }
+    }
+    return sum;
+}
+
+/*
+ * At dusk, an ambient light of forty percent, the ground and the blue
+ * outpost's sprite are about that much darker than by day, and the flash
+ * of a shot lights the outpost up again around it.
+ */
+static void checkLighting(Match* match) {
+    static const uint16_t day[3] = {100, 100, 100};
+    static const uint16_t dusk[3] = {40, 40, 40};
+    Camera camera;
+    GraphicsImage byDay;
+    GraphicsImage atDusk;
+    GraphicsImage flashed;
+    const MapUnit* outpost = &match->map.units[0];
+    WorldPosition place = {outpost->x, outpost->y, 0};
+    drawLit(match, day, NULL, &camera, &byDay);
+    drawLit(match, dusk, NULL, &camera, &atDusk);
+    drawLit(match, dusk, &place, &camera, &flashed);
+    ScreenPoint ground = cameraToScreen(&camera, 2.5F, 26.5F, 0.0F);
+    long groundDay = brightnessAround(&byDay, ground, 4);
+    long groundDusk = brightnessAround(&atDusk, ground, 4);
+    CHECK(groundDusk * 10 > groundDay * 3 && groundDusk * 10 < groundDay * 5);
+    ScreenPoint sprite = cameraToScreen(&camera, toFloat(outpost->x), toFloat(outpost->y), 0.5F);
+    long spriteDay = brightnessAround(&byDay, sprite, 6);
+    long spriteDusk = brightnessAround(&atDusk, sprite, 6);
+    long spriteFlashed = brightnessAround(&flashed, sprite, 6);
+    CHECK(spriteDusk * 10 < spriteDay * 6);
+    CHECK(spriteFlashed > spriteDusk + spriteDusk / 5);
+    CHECK(graphicsSaveImage(PHANTOM_TEST_OUTPUT "/lightingDay.png", &byDay));
+    CHECK(graphicsSaveImage(PHANTOM_TEST_OUTPUT "/lightingDusk.png", &atDusk));
+    CHECK(graphicsSaveImage(PHANTOM_TEST_OUTPUT "/lightingFlash.png", &flashed));
+    graphicsFreeImage(&byDay);
+    graphicsFreeImage(&atDusk);
+    graphicsFreeImage(&flashed);
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -359,6 +449,7 @@ int main(void) {
     CHECK(checkMinimap(match));
     checkSoftFog(match);
     checkCraters(match);
+    checkLighting(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

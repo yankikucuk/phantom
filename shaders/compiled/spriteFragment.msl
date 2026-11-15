@@ -8,6 +8,14 @@ struct type_WindowTransform
     float4x4 windowToClip;
 };
 
+struct type_Lighting
+{
+    float4 ambient;
+    float4 settings;
+    float4 lightPlaces[8];
+    float4 lightColors[8];
+};
+
 struct fragmentMain_out
 {
     float4 out_var_SV_Target0 [[color(0)]];
@@ -20,11 +28,42 @@ struct fragmentMain_in
     float4 in_var_TEXCOORD2 [[user(locn2)]];
 };
 
-fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], texture2d<float> colorTexture [[texture(0)]], texture2d<float> maskTexture [[texture(1)]], sampler colorSampler [[sampler(0)]], sampler maskSampler [[sampler(1)]])
+fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], constant type_Lighting& Lighting [[buffer(0)]], texture2d<float> colorTexture [[texture(0)]], texture2d<float> maskTexture [[texture(1)]], texture2d<float> normalTexture [[texture(2)]], texture2d<float> glowTexture [[texture(3)]], sampler colorSampler [[sampler(0)]], sampler maskSampler [[sampler(1)]], sampler normalSampler [[sampler(2)]], sampler glowSampler [[sampler(3)]], float4 gl_FragCoord [[position]])
 {
     fragmentMain_out out = {};
-    float4 _41 = colorTexture.sample(colorSampler, in.in_var_TEXCOORD0);
-    out.out_var_SV_Target0 = float4((_41.xyz * mix(float3(1.0), in.in_var_TEXCOORD2.xyz, float3(maskTexture.sample(maskSampler, in.in_var_TEXCOORD0).x))) * in.in_var_TEXCOORD1.xyz, _41.w) * in.in_var_TEXCOORD1.w;
+    float4 _68 = colorTexture.sample(colorSampler, in.in_var_TEXCOORD0);
+    float4 _72 = maskTexture.sample(maskSampler, in.in_var_TEXCOORD0);
+    float3 _78 = _68.xyz * mix(float3(1.0), in.in_var_TEXCOORD2.xyz, float3(_72.x));
+    float3 _151;
+    if (Lighting.settings.x > 0.5)
+    {
+        float4 _87 = glowTexture.sample(glowSampler, in.in_var_TEXCOORD0);
+        float3 _88 = _87.xyz;
+        float4 _92 = normalTexture.sample(normalSampler, in.in_var_TEXCOORD0);
+        float3 _96 = fast::normalize((_92.xyz * 2.0) + float3(-1.0, -1.0, -0.99989998340606689453125));
+        float2 _101 = gl_FragCoord.xy / float2(Lighting.settings.y);
+        int _109 = int(Lighting.settings.z);
+        float3 _111;
+        _111 = Lighting.ambient.xyz;
+        float3 _112;
+        for (int _114 = 0; _114 < 8; _111 = _112, _114++)
+        {
+            if (_114 >= _109)
+            {
+                break;
+            }
+            float3 _131 = float3(Lighting.lightPlaces[_114].x - _101.x, _101.y - Lighting.lightPlaces[_114].y, Lighting.lightPlaces[_114].z);
+            float _132 = length(_131);
+            float _137 = fast::clamp(1.0 - (_132 / precise::max(Lighting.lightPlaces[_114].w, 0.001000000047497451305389404296875)), 0.0, 1.0);
+            _112 = _111 + (((Lighting.lightColors[_114].xyz * fast::clamp(dot(_96, _131 / float3(precise::max(_132, 0.001000000047497451305389404296875))), 0.0, 1.0)) * _137) * _137);
+        }
+        _151 = (precise::max(_78 - _88, float3(0.0)) * _111) + _88;
+    }
+    else
+    {
+        _151 = _78;
+    }
+    out.out_var_SV_Target0 = float4(_151 * in.in_var_TEXCOORD1.xyz, _68.w) * in.in_var_TEXCOORD1.w;
     return out;
 }
 

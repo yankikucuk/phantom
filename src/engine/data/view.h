@@ -20,6 +20,14 @@ typedef struct ViewDefinition {
     uint32_t pitchDegrees;
     /* This is the width of one cell on the screen at a pixel scale of one. */
     uint32_t pixelsPerCell;
+    /*
+     * The light that falls on the world, red, green and blue, in percent,
+     * which multiplies the ground and the lit sprites; 100 is the light
+     * that the art was rendered in, and less darkens the world, as at
+     * dusk. Zero in every channel stands for the default of 100, so a view
+     * made without it looks as before.
+     */
+    uint16_t ambientPercent[3];
 } ViewDefinition;
 
 /* Reads the Lua name of a projection, "front" or "isometric"; returns false for any other. */

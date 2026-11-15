@@ -42,6 +42,7 @@ typedef struct AtlasRegion {
  * atlas and still be drawn in its order.
  */
 typedef struct SpriteBatch {
+    bool lit;
     GraphicsVertex* vertices;
     uint32_t quadCount;
     uint32_t capacity;
@@ -67,6 +68,21 @@ void spriteBatchClear(SpriteBatch* batch);
  */
 void spriteBatchUseTextures(SpriteBatch* batch, const GraphicsTexture* colors,
                             const GraphicsTexture* masks);
+
+/*
+ * Makes the quads added from now on sample the four layers of a sprite
+ * sheet's page: colours, mask, normals and glow, the last two of which
+ * may be NULL.
+ */
+void spriteBatchUseLayers(SpriteBatch* batch, const GraphicsTexture* colors,
+                          const GraphicsTexture* masks, const GraphicsTexture* normals,
+                          const GraphicsTexture* emissions);
+
+/*
+ * Makes the frame's lighting fall on the quads added from now on, or not:
+ * the world is lit and the panels over it are not. A new batch is unlit.
+ */
+void spriteBatchSetLit(SpriteBatch* batch, bool lit);
 
 /*
  * Makes the quads added from now on show the picture of the video, with

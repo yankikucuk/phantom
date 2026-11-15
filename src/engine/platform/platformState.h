@@ -41,6 +41,12 @@ struct Platform {
     SDL_GPUSampler* spriteSampler;
     SDL_GPUSampler* materialSampler;
     SDL_GPUSampler* weightSampler;
+    /*
+     * The layers that a lit run without its own normals or glow samples:
+     * one pixel facing the viewer and one that gives off no light.
+     */
+    struct GraphicsTexture* flatNormals;
+    struct GraphicsTexture* noGlow;
     /* The quads of a frame go through these buffers, which grow when a frame needs more. */
     SDL_GPUBuffer* quadVertices;
     SDL_GPUBuffer* quadIndices;

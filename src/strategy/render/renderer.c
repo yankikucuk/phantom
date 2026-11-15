@@ -18,7 +18,24 @@ enum {
     PATH_CAPACITY = 512,
     /* At most this many buildings rise or sink at once; more simply appear or go. */
     MAX_SHIFTING_BUILDINGS = 64,
+    /* At most this many flashes of shots and landings light the world at once. */
+    MAX_FLASHES = 32,
 };
+
+/*
+ * A shot or a landing lights its surroundings for this long, this far
+ * around in cells, from this high above the ground, in this warm colour.
+ */
+static const float FLASH_SECONDS = 0.25F;
+static const float FLASH_RADIUS_CELLS = 2.5F;
+static const float FLASH_HEIGHT_CELLS = 0.8F;
+static const float FLASH_COLOR[3] = {1.3F, 0.9F, 0.5F};
+
+/* A flash of light where a weapon fired or a projectile landed, from the tick of its event. */
+typedef struct Flash {
+    WorldPosition position;
+    uint32_t tick;
+} Flash;
 
 /* A building rises from the ground over this time after its placement, and sinks after a sale. */
 static const float SHIFT_SECONDS = 0.8F;
@@ -171,6 +188,9 @@ struct Renderer {
     uint32_t sinkingCount;
     ShiftingBuilding sinking[MAX_SHIFTING_BUILDINGS];
     uint32_t eventsTick;
+    /* The flashes that still light the world, the newest last. */
+    uint32_t flashCount;
+    Flash flashes[MAX_FLASHES];
     /*
      * The cells of the map that hold resources at the start, in the order of
      * their cells, which is the order of the snapshot's amounts, with their
@@ -430,6 +450,8 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     /* An entity, a ghost of an enemy building or a prop may be drawn in each place. */
     renderer->drawn = malloc(sizeof(DrawnEntity) * (2 * WORLD_MAX_ENTITIES + MAP_MAX_PROPS));
     renderer->ghosts = malloc(sizeof(EntityView) * WORLD_MAX_ENTITIES);
+    /* No snapshot's events have been read yet, not even those of tick zero. */
+    renderer->eventsTick = UINT32_MAX;
     renderer->viewOfSlot = malloc(sizeof(int32_t) * WORLD_MAX_ENTITIES);
     bool ready = renderer->drawn != NULL && renderer->ghosts != NULL &&
                  renderer->viewOfSlot != NULL &&
@@ -767,6 +789,68 @@ static uint32_t keepShifting(const RenderScene* scene, ShiftingBuilding* buildin
     return kept;
 }
 
+/* Adds a flash, dropping the oldest when they are too many. */
+static void noteFlash(Renderer* renderer, WorldPosition position, uint32_t tick) {
+    if (renderer->flashCount == MAX_FLASHES) {
+        for (uint32_t number = 1; number < MAX_FLASHES; number++) {
+            renderer->flashes[number - 1] = renderer->flashes[number];
+        }
+        renderer->flashCount--;
+    }
+    renderer->flashes[renderer->flashCount++] = (Flash){position, tick};
+}
+
+/* Returns how far a flash has faded, from 0 at its tick to 1 when it is out. */
+static float flashFade(const RenderScene* scene, uint32_t tick) {
+    float ticks = FLASH_SECONDS * (float)scene->definitions->ticksPerSecond;
+    float elapsed = (float)(scene->current->tick - tick) + scene->blend;
+    float fade = ticks > 0.0F ? elapsed / ticks : 1.0F;
+    return fade < 0.0F ? 0.0F : (fade > 1.0F ? 1.0F : fade);
+}
+
+/*
+ * Fills the frame's lighting: the view's ambient light, and the newest
+ * flashes that still shine as point lights, as many as a frame holds.
+ */
+static void lightFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene,
+                       GraphicsLighting* lighting) {
+    const uint16_t* percent = scene->definitions->view.ambientPercent;
+    bool unset = percent[0] == 0 && percent[1] == 0 && percent[2] == 0;
+    for (int channel = 0; channel < 3; channel++) {
+        lighting->ambient[channel] = unset ? 1.0F : (float)percent[channel] / 100.0F;
+    }
+    uint32_t kept = 0;
+    for (uint32_t number = 0; number < renderer->flashCount; number++) {
+        const Flash* flash = &renderer->flashes[number];
+        if (flash->tick <= scene->current->tick && flashFade(scene, flash->tick) < 1.0F) {
+            renderer->flashes[kept++] = *flash;
+        }
+    }
+    renderer->flashCount = kept;
+    lighting->lightCount = 0;
+    for (uint32_t number = kept; number > 0 && lighting->lightCount < GRAPHICS_MAX_LIGHTS;
+         number--) {
+        const Flash* flash = &renderer->flashes[number - 1];
+        if (scene->visibility != NULL &&
+            !visibilitySeenAt(scene->visibility, flash->position.x, flash->position.y)) {
+            continue;
+        }
+        float strength = 1.0F - flashFade(scene, flash->tick);
+        ScreenPoint place =
+            cameraToScreen(camera, fixedToFloat(flash->position.x), fixedToFloat(flash->position.y),
+                           fixedToFloat(flash->position.z));
+        GraphicsLight* light = &lighting->lights[lighting->lightCount++];
+        *light = (GraphicsLight){
+            .x = place.x,
+            .y = place.y,
+            .height = FLASH_HEIGHT_CELLS * camera->pixelsPerCell,
+            .radius = FLASH_RADIUS_CELLS * camera->pixelsPerCell,
+            .color = {FLASH_COLOR[0] * strength, FLASH_COLOR[1] * strength,
+                      FLASH_COLOR[2] * strength},
+        };
+    }
+}
+
 /*
  * Reads the events of a snapshot once: a building placed starts to rise,
  * and a building sold starts to sink where it stood. Older ones that are
@@ -787,6 +871,9 @@ static void noteBuildingEvents(Renderer* renderer, const RenderScene* scene) {
     renderer->eventsTick = current->tick;
     for (uint32_t number = 0; number < current->eventCount; number++) {
         const WorldEvent* event = &current->events[number];
+        if (event->kind == WORLD_EVENT_SHOT || event->kind == WORLD_EVENT_IMPACT) {
+            noteFlash(renderer, event->position, current->tick);
+        }
         const EntityDefinition* type = &scene->definitions->entityTypes[event->entityType];
         if (!(type->components & COMPONENT_BUILDING)) {
             continue;
@@ -984,8 +1071,10 @@ static void addPartialImage(Renderer* renderer, const SpriteSheet* sheet, const 
     if (image->width == 0 || image->height == 0) {
         return;
     }
-    spriteBatchUseTextures(&renderer->batch, sheet->colors[renderer->level][image->page],
-                           sheet->masks[renderer->level][image->page]);
+    uint32_t level = renderer->level;
+    spriteBatchUseLayers(&renderer->batch, sheet->colors[level][image->page],
+                         sheet->masks[level][image->page], sheet->normals[level][image->page],
+                         sheet->emissions[level][image->page]);
     float pageWidth = (float)sheet->index.pageWidths[image->page];
     float pageHeight = (float)sheet->index.pageHeights[image->page];
     AtlasRegion region = {
@@ -2004,6 +2093,8 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
     prepareFonts(renderer, scene);
     noteBuildingEvents(renderer, scene);
     placeEntities(renderer, camera, scene);
+    /* The world is lit, from its decals to its projectiles; the fog and the marks are not. */
+    spriteBatchSetLit(&renderer->batch, true);
     drawDecals(renderer, camera, scene);
     usePlaceholderAtlas(renderer);
     drawClasses(renderer, camera, scene);
@@ -2022,6 +2113,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         drawShot(renderer, camera, scene, &renderer->drawn[index]);
     }
     drawProjectiles(renderer, camera, scene);
+    spriteBatchSetLit(&renderer->batch, false);
     drawFog(renderer, camera, scene);
     for (uint32_t index = 0; index < renderer->drawnCount; index++) {
         drawMarks(renderer, scene, &renderer->drawn[index]);
@@ -2051,6 +2143,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         .draws = renderer->batch.draws,
         .drawCount = renderer->batch.drawCount,
     };
+    lightFrame(renderer, camera, scene, &frame.lighting);
     cameraWorldToClip(camera, frame.worldToClip);
     graphicsDrawFrame(renderer->platform, &frame);
 }

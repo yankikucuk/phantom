@@ -170,6 +170,16 @@ void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video);
 typedef struct GraphicsDraw {
     const GraphicsTexture* colors;
     const GraphicsTexture* masks;
+    /*
+     * The surface directions, encoded from -1..1 to 0..1 with x right, y up
+     * and z toward the viewer, and the premultiplied light that glowing
+     * parts give off, which the colours already hold. Either may be NULL:
+     * the surface then faces the viewer, or nothing glows.
+     */
+    const GraphicsTexture* normals;
+    const GraphicsTexture* emissions;
+    /* Whether the frame's lighting falls on the run; the panels over the world stay unlit. */
+    bool lit;
     const GraphicsVideo* video;
     uint32_t firstQuad;
     uint32_t quadCount;
@@ -183,6 +193,35 @@ typedef struct GraphicsDraw {
  * lies below it according to its premultiplied alpha. The draws cover the
  * quads in order and say which textures each run of them samples.
  */
+enum {
+    /* A frame holds at most this many point lights. */
+    GRAPHICS_MAX_LIGHTS = 8,
+};
+
+/*
+ * A light at a place of the window, raised above the picture by the given
+ * height in window coordinates; it fades to nothing at its radius.
+ */
+typedef struct GraphicsLight {
+    float x;
+    float y;
+    float height;
+    float radius;
+    float color[3];
+} GraphicsLight;
+
+/*
+ * The light that falls on the lit runs of a frame: the ambient light,
+ * which multiplies the colours without their glow, and the point lights,
+ * which add to it where the surfaces face them. An ambient of one and no
+ * lights draws the colours as they are.
+ */
+typedef struct GraphicsLighting {
+    float ambient[3];
+    uint32_t lightCount;
+    GraphicsLight lights[GRAPHICS_MAX_LIGHTS];
+} GraphicsLighting;
+
 typedef struct GraphicsFrame {
     uint8_t clearColor[3];
     /* The size of the whole window in window coordinates, which the quads use. */
@@ -197,6 +236,7 @@ typedef struct GraphicsFrame {
     uint32_t quadCount;
     const GraphicsDraw* draws;
     uint32_t drawCount;
+    GraphicsLighting lighting;
 } GraphicsFrame;
 
 /*

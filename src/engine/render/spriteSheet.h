@@ -21,6 +21,13 @@ typedef struct SpriteSheet {
     SpriteIndex index;
     GraphicsTexture* colors[SPRITE_INDEX_MAX_SCALES][SPRITE_INDEX_MAX_PAGES];
     GraphicsTexture* masks[SPRITE_INDEX_MAX_SCALES][SPRITE_INDEX_MAX_PAGES];
+    /*
+     * The surface directions and the light that glowing parts give off,
+     * which lighting reads. A sheet packed without them has NULL here, and
+     * its sprites face the viewer and do not glow.
+     */
+    GraphicsTexture* normals[SPRITE_INDEX_MAX_SCALES][SPRITE_INDEX_MAX_PAGES];
+    GraphicsTexture* emissions[SPRITE_INDEX_MAX_SCALES][SPRITE_INDEX_MAX_PAGES];
 } SpriteSheet;
 
 /*

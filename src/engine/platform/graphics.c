@@ -29,6 +29,8 @@ typedef struct TerrainLook {
     float mapSize[2];
     float materialCount;
     float noiseStrength;
+    /* The frame's ambient light, which falls on the ground as on the lit sprites. */
+    float ambient[4];
 } TerrainLook;
 
 struct GraphicsTerrain {
@@ -119,7 +121,8 @@ createPipeline(Platform* platform, SDL_GPUGraphicsPipelineCreateInfo* info,
  */
 static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const ShaderCode* vertexCode,
                                                    const ShaderCode* fragmentCode,
-                                                   Uint32 fragmentSamplers) {
+                                                   Uint32 fragmentSamplers,
+                                                   Uint32 fragmentUniformBuffers) {
     SDL_GPUVertexBufferDescription buffer = {.slot = 0, .pitch = sizeof(GraphicsVertex)};
     SDL_GPUVertexAttribute attributes[] = {
         {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(GraphicsVertex, x)},
@@ -145,7 +148,8 @@ static SDL_GPUGraphicsPipeline* createQuadPipeline(Platform* platform, const Sha
         .vertex_input_state = {&buffer, 1, attributes, sizeof attributes / sizeof attributes[0]},
         .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
     };
-    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers, 0);
+    return createPipeline(platform, &info, vertexCode, fragmentCode, fragmentSamplers,
+                          fragmentUniformBuffers);
 }
 
 static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
@@ -172,18 +176,29 @@ static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMo
     return SDL_CreateGPUSampler(platform->device, &info);
 }
 
+/* Uploads a texture of one pixel of the colour. */
+static GraphicsTexture* createPixel(Platform* platform, uint8_t red, uint8_t green, uint8_t blue,
+                                    uint8_t alpha) {
+    uint8_t pixel[4] = {red, green, blue, alpha};
+    GraphicsImage image = {pixel, 1, 1};
+    return graphicsCreateTexture(platform, &image);
+}
+
 bool graphicsStart(Platform* platform) {
     platform->spritePipeline =
-        createQuadPipeline(platform, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER, 2);
+        createQuadPipeline(platform, &SPRITE_VERTEX_SHADER, &SPRITE_FRAGMENT_SHADER, 4, 1);
+    platform->flatNormals = createPixel(platform, 128, 128, 255, 255);
+    platform->noGlow = createPixel(platform, 0, 0, 0, 0);
     platform->videoPipeline =
-        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3);
+        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3, 0);
     platform->terrainPipeline = createTerrainPipeline(platform);
     platform->spriteSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     platform->materialSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_REPEAT);
     platform->weightSampler = createSampler(platform, SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE);
     return platform->spritePipeline != NULL && platform->videoPipeline != NULL &&
            platform->terrainPipeline != NULL && platform->spriteSampler != NULL &&
-           platform->materialSampler != NULL && platform->weightSampler != NULL;
+           platform->materialSampler != NULL && platform->weightSampler != NULL &&
+           platform->flatNormals != NULL && platform->noGlow != NULL;
 }
 
 static void releaseQuadBuffers(Platform* platform) {
@@ -204,6 +219,10 @@ void graphicsStop(Platform* platform) {
     SDL_ReleaseGPUSampler(platform->device, platform->spriteSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->materialSampler);
     SDL_ReleaseGPUSampler(platform->device, platform->weightSampler);
+    graphicsDestroyTexture(platform, platform->flatNormals);
+    graphicsDestroyTexture(platform, platform->noGlow);
+    platform->flatNormals = NULL;
+    platform->noGlow = NULL;
 }
 
 /*
@@ -757,14 +776,72 @@ static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     };
     SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
     SDL_PushGPUVertexUniformData(commands, 0, frame->worldToClip, sizeof frame->worldToClip);
-    SDL_PushGPUFragmentUniformData(commands, 0, &terrain->look, sizeof terrain->look);
+    TerrainLook look = terrain->look;
+    look.ambient[0] = frame->lighting.ambient[0];
+    look.ambient[1] = frame->lighting.ambient[1];
+    look.ambient[2] = frame->lighting.ambient[2];
+    look.ambient[3] = 1.0F;
+    SDL_PushGPUFragmentUniformData(commands, 0, &look, sizeof look);
     SDL_DrawGPUIndexedPrimitives(pass, terrain->indexCount, 1, 0, 0, 0);
     SDL_GPUViewport whole = {0.0F, 0.0F, targetSize[0], targetSize[1], 0.0F, 1.0F};
     SDL_SetGPUViewport(pass, &whole);
 }
 
+/*
+ * The lighting as the sprite shader's fragment stage reads it, in rows of
+ * four numbers: the ambient light, then whether the run is lit, how many
+ * pixels of the target make a window unit, and the number of lights, then
+ * every light's place, height and radius, and its colour.
+ */
+typedef struct LightingUniform {
+    float ambient[4];
+    float settings[4];
+    float places[GRAPHICS_MAX_LIGHTS][4];
+    float colors[GRAPHICS_MAX_LIGHTS][4];
+} LightingUniform;
+
+static LightingUniform lightingUniform(const GraphicsLighting* lighting, float pixelsPerUnit) {
+    LightingUniform uniform = {
+        .ambient = {lighting->ambient[0], lighting->ambient[1], lighting->ambient[2], 1.0F},
+        .settings = {1.0F, pixelsPerUnit, 0.0F, 0.0F},
+    };
+    uint32_t count =
+        lighting->lightCount < GRAPHICS_MAX_LIGHTS ? lighting->lightCount : GRAPHICS_MAX_LIGHTS;
+    uniform.settings[2] = (float)count;
+    for (uint32_t number = 0; number < count; number++) {
+        const GraphicsLight* light = &lighting->lights[number];
+        uniform.places[number][0] = light->x;
+        uniform.places[number][1] = light->y;
+        uniform.places[number][2] = light->height;
+        uniform.places[number][3] = light->radius;
+        uniform.colors[number][0] = light->color[0];
+        uniform.colors[number][1] = light->color[1];
+        uniform.colors[number][2] = light->color[2];
+    }
+    return uniform;
+}
+
+/* Binds the four layers of a run of sprites, standing in the defaults for the missing ones. */
+static void bindSpriteLayers(SDL_GPURenderPass* pass, const Platform* platform,
+                             const GraphicsDraw* draw) {
+    const GraphicsTexture* normals = draw->normals != NULL ? draw->normals : platform->flatNormals;
+    const GraphicsTexture* emissions = draw->emissions != NULL ? draw->emissions : platform->noGlow;
+    SDL_GPUTextureSamplerBinding samplers[4] = {
+        {draw->colors->texture, platform->spriteSampler},
+        {draw->masks->texture, platform->spriteSampler},
+        {normals->texture, platform->spriteSampler},
+        {emissions->texture, platform->spriteSampler},
+    };
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 4);
+}
+
 static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
-                      const Platform* platform, const GraphicsFrame* frame) {
+                      const Platform* platform, const GraphicsFrame* frame,
+                      const float targetSize[2]) {
+    LightingUniform lit = lightingUniform(&frame->lighting, targetSize[0] / frame->viewWidth);
+    LightingUniform unlit = lit;
+    unlit.settings[0] = 0.0F;
+    int pushedLit = -1;
     /* Window coordinates run right and down from the top left, clip space right and up. */
     float windowToClip[16] = {0};
     windowToClip[0] = 2.0F / frame->viewWidth;
@@ -792,6 +869,13 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
             SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
             SDL_PushGPUVertexUniformData(commands, 0, windowToClip, sizeof windowToClip);
             bound = pipeline;
+            pushedLit = -1;
+        }
+        /* The sprite shader hears of the lighting only when a run changes it. */
+        if (!isVideo && pushedLit != (int)draw->lit) {
+            const LightingUniform* lighting = draw->lit ? &lit : &unlit;
+            SDL_PushGPUFragmentUniformData(commands, 0, lighting, sizeof *lighting);
+            pushedLit = (int)draw->lit;
         }
         if (isVideo) {
             SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
@@ -801,11 +885,7 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
             };
             SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
         } else {
-            SDL_GPUTextureSamplerBinding samplers[2] = {
-                {draw->colors->texture, platform->spriteSampler},
-                {draw->masks->texture, platform->spriteSampler},
-            };
-            SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+            bindSpriteLayers(pass, platform, draw);
         }
         SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
                                      draw->firstQuad * INDICES_PER_QUAD, 0, 0);
@@ -860,7 +940,7 @@ void graphicsDrawFrame(Platform* platform, const GraphicsFrame* frame) {
             drawTerrain(commands, pass, platform, frame, targetSize);
         }
         if (hasQuads) {
-            drawQuads(commands, pass, platform, frame);
+            drawQuads(commands, pass, platform, frame, targetSize);
         }
         SDL_EndGPURenderPass(pass);
     }

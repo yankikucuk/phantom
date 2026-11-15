@@ -146,7 +146,7 @@ static void packInto(const char* frames, const char* output) {
         .framesFolder = frames,
         .outputFolder = output,
         .gameTitle = "the packer test",
-        .view = {VIEW_FRONT, 45, 32},
+        .view = {.projection = VIEW_FRONT, .pitchDegrees = 45, .pixelsPerCell = 32},
         .sprites = {4, 3},
         .pageWidth = 256,
         .pageHeightLimit = 256,
