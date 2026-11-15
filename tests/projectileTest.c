@@ -5,7 +5,9 @@
  * splash damages every enemy near the landing, the nearer one more, and
  * spares the shooter's own side unless friendly fire is on. A ballistic
  * shell flies higher in the middle of its way than at its ends, and a
- * world saved while a shell is in flight goes on exactly alike.
+ * world saved while a shell is in flight goes on exactly alike. A straight
+ * shell stops at a ridge and at another side's building on its way, which
+ * a ballistic one flies over.
  */
 
 #include "check.h"
@@ -155,6 +157,86 @@ static void testBallisticAndSaving(void) {
     worldDestroy(&restored);
 }
 
+/* A building without a weapon, which stands in the way of shells. */
+enum {
+    WALL = 4,
+};
+
+static GameDefinitions wallDefinitions(uint8_t arc) {
+    GameDefinitions definitions = shellDefinitions(false, 0, false, arc);
+    definitions.entityTypeCount = 5;
+    definitions.entityTypes[WALL] = definitions.entityTypes[TEST_TOWER];
+    strcpy(definitions.entityTypes[WALL].name, "wall");
+    definitions.entityTypes[WALL].components &= ~(uint32_t)COMPONENT_WEAPON;
+    return definitions;
+}
+
+/*
+ * A straight shell stops at another side's wall between the tower and its
+ * target and hits the wall, while it flies past its own side's wall; a
+ * ballistic shell flies over either.
+ */
+static void testBuildingsStopStraightShells(void) {
+    static World world;
+    static const struct {
+        uint8_t arc;
+        uint8_t wallOwner;
+        bool reachesTarget;
+    } cases[] = {
+        {PROJECTILE_STRAIGHT, 1, false},
+        {PROJECTILE_STRAIGHT, 0, true},
+        {PROJECTILE_BALLISTIC, 1, true},
+    };
+    for (size_t number = 0; number < sizeof cases / sizeof cases[0]; number++) {
+        GameDefinitions definitions = wallDefinitions(cases[number].arc);
+        createWorld(&world, &definitions);
+        Handle tower = worldSpawn(&world, TEST_TOWER, 0, at(2, 2), 0);
+        Handle wall = worldSpawn(&world, WALL, cases[number].wallOwner, at(5, 2), 0);
+        Handle target = worldSpawn(&world, TEST_DUMMY, 1, at(7, 2), 0);
+        Fixed full = healthOf(&world, target);
+        Fixed wallFull = healthOf(&world, wall);
+        /* The tower is ordered to fire at the dummy, or it would take the nearer wall. */
+        Command attack = {.tick = 1, .type = COMMAND_ATTACK, .player = 0, .targetEntity = target};
+        attack.entityCount = 1;
+        attack.entities[0] = tower;
+        worldTick(&world, &attack, 1);
+        waitForShot(&world);
+        waitForLanding(&world);
+        worldTick(&world, NULL, 0);
+        bool reached = cases[number].reachesTarget;
+        CHECK(healthOf(&world, target) == (reached ? full - 10 * FIXED_ONE : full));
+        CHECK(healthOf(&world, wall) == (reached ? wallFull : wallFull - 10 * FIXED_ONE));
+        worldDestroy(&world);
+    }
+}
+
+/*
+ * A ridge two cells high between the tower and its target stops a straight
+ * shell, which lands at the ridge, while a ballistic shell flies over it.
+ */
+static void testRidgesStopStraightShells(void) {
+    static World world;
+    static Fixed corners[(MAP_EDGE + 1) * (MAP_EDGE + 1)];
+    for (uint32_t y = 0; y <= MAP_EDGE; y++) {
+        corners[y * (MAP_EDGE + 1) + 4] = 2 * FIXED_ONE;
+        corners[y * (MAP_EDGE + 1) + 5] = 2 * FIXED_ONE;
+    }
+    for (int ballistic = 0; ballistic <= 1; ballistic++) {
+        GameDefinitions definitions = shellDefinitions(
+            false, 0, false, ballistic ? PROJECTILE_BALLISTIC : PROJECTILE_STRAIGHT);
+        createWorld(&world, &definitions);
+        worldSetHeights(&world, corners);
+        worldSpawn(&world, TEST_TOWER, 0, at(2, 2), 0);
+        Handle target = worldSpawn(&world, TEST_DUMMY, 1, at(7, 2), 0);
+        Fixed full = healthOf(&world, target);
+        waitForShot(&world);
+        waitForLanding(&world);
+        worldTick(&world, NULL, 0);
+        CHECK(healthOf(&world, target) == (ballistic ? full - 10 * FIXED_ONE : full));
+        worldDestroy(&world);
+    }
+}
+
 int main(void) {
     testDamageOnArrival();
     testMovingTarget(false);
@@ -162,5 +244,7 @@ int main(void) {
     testSplash(false);
     testSplash(true);
     testBallisticAndSaving();
+    testBuildingsStopStraightShells();
+    testRidgesStopStraightShells();
     return EXIT_SUCCESS;
 }

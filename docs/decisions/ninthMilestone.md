@@ -180,3 +180,15 @@ map gave it. The units of a tick follow from the tick's number (the units
 grown by its end less those grown by its start), so the fields grow by
 exactly the rate without a fraction to keep, and a saved game needs only
 the amounts it already holds; the capacities come from the map.
+
+### B4. Cliffs and buildings stop straight projectiles
+
+A straight projectile checks its way every half cell. Ground that rises
+above its line of flight stops it, a cliff or a ridge between a unit and
+its target, and so does a building that is neither its own side's nor its
+target. It lands where it was stopped: a building that stopped it takes
+the hit, and a projectile with a splash bursts there. A ballistic arc
+still flies over everything, which is what makes artillery artillery, and
+weapons that hit at once are not checked, as decision 47 left them. The
+check uses the grid's buildings and heights alone, so nothing new is
+saved.
