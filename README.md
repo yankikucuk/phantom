@@ -651,8 +651,8 @@ The decisions below are listed in the order in which they were made.
 
 ## Layout
 
-The sources are split into four layers, as
-`docs/decisions/engineLayers.md` decides. A layer includes and links only
+The sources are split into five layers, as
+`docs/decisions/engineLayers.md` and `docs/decisions/engineSdk.md` decide. A layer includes and links only
 the layers before it in this list, and the `layerCheck` test enforces it:
 
 1. `src/engine`: the core services that serve any strategy game and know
@@ -660,7 +660,9 @@ the layers before it in this list, and the `layerCheck` test enforces it:
 2. `src/network`: multiplayer's network, which carries commands as bytes
    it never reads.
 3. `src/strategy`: the toolkit of real-time strategy games.
-4. `src/programs`: the executables.
+4. `src/api`: the public interface, which games use through the shared
+   library `phantom` and the headers in `include/phantom`.
+5. `src/programs`: the executables.
 
 A game's own content lives in `games/<name>` as data and scripts.
 
@@ -691,6 +693,8 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/strategy/audio` | The sound of a game's events |
 | `src/strategy/editor` | The map editor's library: the open map, its brushes for materials, classes, heights and resources, placing units, decals, props and areas, and the history of undo and redo, without windows so its tests drive it directly |
 | `src/strategy/art` | The recipes and sprite packages of the art tool |
+| `include/phantom` | The public headers that games include: versions, fixed-point numbers and, as the kit grows, everything a game needs |
+| `src/api` | The shared library `phantom`, which implements the public headers on top of the layers below and exports nothing else |
 | `src/programs/phantom` | The game: its entry point, which reads the settings and runs the main loop or the headless mode, the lobby screen and the headless multiplayer game |
 | `src/programs/phantomEdit` | The map editor: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
 | `src/programs/phantomArt` | The art tool, which drives Blender and the packer |
@@ -701,6 +705,6 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `vendor` | The pinned sources of SDL3, Lua, stb_truetype, libopus, libogg, opusfile, libopusenc, dr_libs, dav1d, nestegg, miniz and ENet, described in `vendor/README.md` |
 | `tests` | Unit tests, the determinism, replay, mission and crowd tests, and their fixtures, run through CTest |
 | `tools` | Scripts for formatting, static analysis, the sine table and translating shaders, in `blender` the scripts that render sprites and in `audio` the script that synthesizes the test sounds and in `video` the scripts that make the test video, described in `tools/README.md` |
-| `cmake` | The vendored-library setup, the Windows toolchain, the floating-point, shader and layer checks and the embedding of shaders |
+| `cmake` | The vendored-library setup, the Windows toolchain, the floating-point, shader, layer and export checks and the embedding of shaders |
 | `docs` | Design decisions and the roadmap |
 

@@ -74,6 +74,28 @@ phantomTest(spriteIndexTest phantomArt)
 phantomTest(packerTest phantomArt)
 phantomTest(renderCacheTest phantomArt)
 
+# The public interface is tested as a game uses it: through the shared
+# library and the public headers alone.
+add_executable(publicInterfaceTest publicInterfaceTest.c)
+target_link_libraries(publicInterfaceTest PRIVATE phantomLibrary phantomWarnings)
+add_test(NAME publicInterfaceTest COMMAND publicInterfaceTest)
+
+# The shared library exports only the names of the public interface. On
+# Windows the export table is checked through the marks of the functions.
+if(NOT WIN32)
+    find_program(phantomNm NAMES llvm-nm nm REQUIRED)
+    add_test(NAME exportCheck
+        COMMAND ${CMAKE_COMMAND} -D "library=$<TARGET_FILE:phantomLibrary>" -D "nm=${phantomNm}"
+                -P "${PROJECT_SOURCE_DIR}/cmake/exportCheck.cmake")
+    # The twin runs the check on a library that leaks a name, and passes
+    # only if the check fails.
+    add_library(leakingLibrary SHARED fixtures/exports/leakingLibrary.c)
+    add_test(NAME exportCheckDetectsLeaks
+        COMMAND ${CMAKE_COMMAND} -D "library=$<TARGET_FILE:leakingLibrary>" -D "nm=${phantomNm}"
+                -P "${PROJECT_SOURCE_DIR}/cmake/exportCheck.cmake")
+    set_tests_properties(exportCheckDetectsLeaks PROPERTIES WILL_FAIL TRUE)
+endif()
+
 # The render, sprite and sidebar tests need a graphics card, and they exit with 77
 # without one. None of the tests runs Blender: the sprite tests read the
 # packed sprites that are committed in games/proving/sprites.

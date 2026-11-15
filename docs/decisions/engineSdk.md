@@ -47,7 +47,8 @@ rules do not depend on how the library is linked.
   add.
 - Fixed-point numbers, angles and the deterministic random numbers are
   part of the public interface, since a game's simulation code needs
-  them. Their functions are inline in the headers.
+  them. Their functions call the engine's own, so a game computes exactly
+  what the engine computes.
 
 ### A game describes itself and calls the engine
 

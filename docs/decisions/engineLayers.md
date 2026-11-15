@@ -20,6 +20,7 @@ left the details to be decided along these rules.
 | Engine | `src/engine/` | Core services that serve any game: the platform, deterministic numbers and memory, the Lua host, loading data, packages, the terrain's ground and look, drawing primitives, fonts, the camera, sound, video, saved-game files and interface widgets | Nothing above it |
 | Network | `src/network/` | The transport, the messages, the lockstep and the relay of multiplayer games; the commands they carry are opaque bytes | The engine |
 | Strategy | `src/strategy/` | The toolkit of real-time strategy games: the simulation with its entities and systems, the definitions and maps, missions and computer opponents, matches, replays, multiplayer games, the strategy interface and scene, the map editor and the sprite pipeline | The engine and the network |
+| Public interface | `src/api/` and `include/phantom/` | The shared library that games link and its public headers, as `engineSdk.md` decides | Everything below |
 | Programs | `src/programs/` | The executables, which tie the layers together: `phantom`, `phantomEdit`, `phantomArt` and `phantomPack` | Everything |
 | Content | `games/<name>/` | A game's definitions, scripts, maps, art and sound, as data | Nothing in C |
 

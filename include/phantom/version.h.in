@@ -1,0 +1,28 @@
+#pragma once
+
+#include "phantom/export.h"
+
+/*
+ * The version of the public interface, by semantic versioning: a new major
+ * version may break games, a new minor version only adds, and a new patch
+ * only fixes. A game is compiled against these numbers and states the
+ * major version it was written for in its description, which the engine
+ * compares with its own at start.
+ */
+#define PHANTOM_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define PHANTOM_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define PHANTOM_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define PHANTOM_VERSION_TEXT "@PROJECT_VERSION@"
+
+/* The version of the library that is running, which may be newer than the headers. */
+typedef struct PhantomVersion {
+    int major;
+    int minor;
+    int patch;
+} PhantomVersion;
+
+/* Returns the version of the running library. */
+PHANTOM_API PhantomVersion phantomVersion(void);
+
+/* Returns the version of the running library as text, such as "0.1.0". */
+PHANTOM_API const char* phantomVersionText(void);

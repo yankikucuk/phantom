@@ -1,6 +1,6 @@
 # Fails when a source file includes a header of a layer above its own, as
 # docs/decisions/engineLayers.md decides. The layers, from the bottom, are
-# engine, network, strategy and programs, each a folder of the given source
+# engine, network, strategy, api (the public interface) and programs, each a folder of the given source
 # folder. A file outside every layer fails the check as well. It is run by
 # CTest as "cmake -D folder=<src> -P layerCheck.cmake".
 
@@ -8,7 +8,10 @@ if(NOT DEFINED folder)
     message(FATAL_ERROR "layerCheck: pass the source folder with -D folder=<path>")
 endif()
 
-set(layers engine network strategy programs)
+set(layers engine network strategy api programs)
+
+# The public headers, included as "phantom/...", lie outside the layers and
+# depend on nothing, so every layer may include them.
 
 # Writes the rank of the layer that a path relative to the source folder
 # starts with into the variable, or -1 when it starts with no layer.

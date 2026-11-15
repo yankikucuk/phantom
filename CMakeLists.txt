@@ -4,6 +4,11 @@ project(Phantom VERSION 0.1.0 LANGUAGES C)
 
 # The vendored libraries are configured first, so that the language
 # settings below apply only to Phantom's own code.
+# Every library, the vendored ones too, is compiled as position-independent
+# code, because the static libraries are linked into the shared library
+# that games use.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 include(cmake/vendor.cmake)
 
 set(CMAKE_C_STANDARD 17)

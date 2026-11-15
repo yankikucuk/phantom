@@ -13,7 +13,7 @@ clangFormat="${CLANG_FORMAT:-/opt/homebrew/opt/llvm/bin/clang-format}"
 
 cd "$root"
 if [ "${1:-}" = "--check" ]; then
-    find src tests fuzz -name '*.c' -o -name '*.h' | xargs "$clangFormat" --dry-run --Werror
+    find src include tests fuzz -name '*.c' -o -name '*.h' | xargs "$clangFormat" --dry-run --Werror
 else
-    find src tests fuzz -name '*.c' -o -name '*.h' | xargs "$clangFormat" -i
+    find src include tests fuzz -name '*.c' -o -name '*.h' | xargs "$clangFormat" -i
 fi
