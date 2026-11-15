@@ -39,7 +39,8 @@
  *                                         cell, or everywhere without a cell
  *   mission.playMusic(name)               plays the piece of audio.lua's music of the name
  *   mission.playVideo(name)               plays videos/name.webm as a cut-scene, which
- *                                         holds the game until it ends or is skipped
+ *                                         holds the game until it ends or is skipped;
+ *                                         the next tick calls mission.onVideoEnded(name)
  *   mission.showVideoPanel(name)          plays videos/name.webm in a frame over the map
  *
  *   world.unitsInArea(x, y, width, height, player)
@@ -63,7 +64,14 @@
  *
  * The script defines the handlers mission.onStart(), mission.onTimer(name),
  * mission.onInterval(name), mission.onUnitDestroyed(unit),
- * mission.onUnitEntersArea(area, unit) and mission.onBuildingFinished(unit).
+ * mission.onUnitEntersArea(area, unit), mission.onBuildingFinished(unit)
+ * and mission.onVideoEnded(name). No tick runs while a cut-scene plays, so
+ * onVideoEnded comes first on the tick after the one that asked for the
+ * cut-scene, the same on every machine and in replays, whether the video
+ * played to its end, was skipped or did not play at all, as in a headless
+ * run; a mission that waits for a cut-scene goes on there (interface
+ * version 3). Of several cut-scenes asked for on one tick, the last plays
+ * and ends.
  *
  * Players count from 1, as in map.lua. Places are whole cells, counted
  * from the south-western corner, and durations are whole seconds. A unit is

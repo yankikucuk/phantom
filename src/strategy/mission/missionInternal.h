@@ -69,6 +69,17 @@ struct Mission {
     uint32_t areaCount;
     MissionArea areas[MISSION_MAX_AREAS];
     MissionStatus status;
+    /*
+     * The cut-scene whose end the mission waits for, by its name, and the
+     * tick that asked for it, or an empty name. No tick runs while a
+     * cut-scene plays, so for the simulation it has ended once the next
+     * tick comes; that tick calls mission.onVideoEnded(name) first, on
+     * every machine and in every replay alike, whether the video played,
+     * was skipped or played nowhere, as in a headless run. Saved games
+     * keep it, so a game saved in between still hears of the end.
+     */
+    char awaitedCutscene[MISSION_KEY_CAPACITY];
+    uint32_t awaitedCutsceneTick;
     /* The named areas of the map, which never change during the mission. */
     uint32_t placeCount;
     MissionPlace places[MISSION_MAX_PLACES];

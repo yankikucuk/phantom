@@ -25,6 +25,9 @@
  *   timers    count (u32) and each timer's name, due tick (u32), period (u32)
  *   areas     count (u32) and each area's name, x, y, width and height (i32
  *             each) and its bits of the slots inside
+ *   cut-scene from the fourth version on, the name of the cut-scene whose
+ *             end the mission waits for, empty for none, and the tick that
+ *             asked for it (u32)
  *   kind      from the third version on, how the state follows (u8): 0 for
  *             the table of a Lua script, 1 for the block of a mission in C
  *   state     the table as one value, as stateValue.c writes it, or the
@@ -33,12 +36,14 @@
 
 enum {
     /*
-     * The second version added the mission's music, and the third the kind
-     * of the state, for missions written in C. A section of an older
-     * version is still read, with the game's first piece as its music and
-     * the state of a Lua script, which is how saved games are upgraded.
+     * The second version added the mission's music, the third the kind of
+     * the state, for missions written in C, and the fourth the cut-scene
+     * whose end the mission waits for. A section of an older version is
+     * still read, with the game's first piece as its music, the state of a
+     * Lua script and no cut-scene to wait for, which is how saved games are
+     * upgraded.
      */
-    SECTION_VERSION = 3,
+    SECTION_VERSION = 4,
     STATE_OF_SCRIPT = 0,
     STATE_OF_BLOCK = 1,
 };
@@ -121,6 +126,8 @@ static void writeRuntime(ByteWriter* writer, const Mission* mission) {
         byteWriteNumber(writer, (uint32_t)area->height, 4);
         byteWrite(writer, area->inside, sizeof area->inside);
     }
+    byteWriteText(writer, mission->awaitedCutscene);
+    byteWriteNumber(writer, mission->awaitedCutsceneTick, 4);
 }
 
 /* Reads the runtime's own data and returns the section's version. */
@@ -153,6 +160,12 @@ static uint32_t readRuntime(ByteReader* reader, Mission* mission) {
         if (inside != NULL) {
             memcpy(area->inside, inside, sizeof area->inside);
         }
+    }
+    mission->awaitedCutscene[0] = '\0';
+    mission->awaitedCutsceneTick = 0;
+    if (version >= 4) {
+        byteReadText(reader, mission->awaitedCutscene, sizeof mission->awaitedCutscene);
+        mission->awaitedCutsceneTick = (uint32_t)byteReadNumber(reader, 4);
     }
     return version;
 }

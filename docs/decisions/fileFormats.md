@@ -52,7 +52,8 @@ cannot be written to a file, so a mission script has to keep its state in
 a table that the engine provides, and the engine saves that table. A
 mission written in C keeps its state in a block of bytes that the engine
 owns and saves as it is; from its third version the section says which
-of the two follows.
+of the two follows, and from its fourth it keeps the cut-scene whose end
+the mission still waits for (`docs/decisions/tenthMilestoneVideo.md`).
 
 The fourth section holds the state of the interface, such as the camera
 position, the selection and the control groups.

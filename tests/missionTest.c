@@ -584,25 +584,40 @@ static void testSoundsAndMusic(void) {
  * without title, objectives, messages, timers or areas holds its music's
  * name, as two bytes of length, right after the 43 bytes of the header,
  * the random numbers and the rest of the status; then come the counts of
- * the timers and the areas, four bytes each, and the kind of the state,
- * one byte. The second version lacks the kind, which the third added for
- * missions in C, and the first also lacks the music, so it is read as a
- * mission that plays the game's first piece.
+ * the timers and the areas, four bytes each, the cut-scene that the
+ * mission waits for, an empty name of two bytes and a tick of four, and
+ * the kind of the state, one byte. The third version lacks the cut-scene,
+ * which the fourth added for mission.onVideoEnded, the second also lacks
+ * the kind, which the third added for missions in C, and the first also
+ * lacks the music, so it is read as a mission that plays the game's first
+ * piece.
  */
 static void testOlderVersionsAreUpgraded(void) {
     Stage* stage = openStage("mission.state.kept = 7");
     MissionBytes saved;
     char error[256];
     CHECK(missionSave(stage->mission, &saved, error, sizeof error));
-    enum { MUSIC_OFFSET = 43, KIND_OFFSET = MUSIC_OFFSET + 2 + 4 + 4 };
-    CHECK(saved.bytes[4] == 3 && saved.bytes[MUSIC_OFFSET] == 0 &&
-          saved.bytes[MUSIC_OFFSET + 1] == 0 && saved.bytes[KIND_OFFSET] == 0);
+    enum {
+        MUSIC_OFFSET = 43,
+        CUTSCENE_OFFSET = MUSIC_OFFSET + 2 + 4 + 4,
+        CUTSCENE_SIZE = 2 + 4,
+        KIND_OFFSET = CUTSCENE_OFFSET,
+    };
+    CHECK(saved.bytes[4] == 4 && saved.bytes[MUSIC_OFFSET] == 0 &&
+          saved.bytes[MUSIC_OFFSET + 1] == 0 && saved.bytes[CUTSCENE_OFFSET] == 0 &&
+          saved.bytes[CUTSCENE_OFFSET + CUTSCENE_SIZE] == 0);
     Mission* restored =
         missionCreate(&stage->world, "=test", "mission.state.kept = 0", 1, error, sizeof error);
     CHECK(restored != NULL);
 
-    memmove(saved.bytes + KIND_OFFSET, saved.bytes + KIND_OFFSET + 1, saved.size - KIND_OFFSET - 1);
-    size_t secondSize = saved.size - 1;
+    memmove(saved.bytes + CUTSCENE_OFFSET, saved.bytes + CUTSCENE_OFFSET + CUTSCENE_SIZE,
+            saved.size - CUTSCENE_OFFSET - CUTSCENE_SIZE);
+    size_t thirdSize = saved.size - CUTSCENE_SIZE;
+    saved.bytes[4] = 3;
+    CHECK(missionRestore(restored, saved.bytes, thirdSize, error, sizeof error));
+
+    memmove(saved.bytes + KIND_OFFSET, saved.bytes + KIND_OFFSET + 1, thirdSize - KIND_OFFSET - 1);
+    size_t secondSize = thirdSize - 1;
     saved.bytes[4] = 2;
     CHECK(missionRestore(restored, saved.bytes, secondSize, error, sizeof error));
 
@@ -612,11 +627,67 @@ static void testOlderVersionsAreUpgraded(void) {
     saved.bytes[4] = 1;
     CHECK(missionRestore(restored, saved.bytes, firstSize, error, sizeof error));
     CHECK(missionStatus(restored)->music[0] == '\0');
-    saved.bytes[4] = 4;
+    saved.bytes[4] = 5;
     CHECK(!missionRestore(restored, saved.bytes, firstSize, error, sizeof error));
     missionDestroy(restored);
     missionFreeBytes(&saved);
     closeStage(stage);
+}
+
+static const char* const CUTSCENE_SCRIPT =
+    "function mission.onStart()\n"
+    "  mission.state.log = ''\n"
+    "  mission.playVideo('briefing')\n"
+    "end\n"
+    "function mission.onVideoEnded(name)\n"
+    "  mission.state.log = mission.state.log .. name .. '@' .. mission.tick() .. ' '\n"
+    "  mission.setObjective('log', mission.state.log)\n"
+    "  if name == 'briefing' then mission.playVideo('landing') end\n"
+    "  if name == 'landing' then mission.setObjective('go', 'Go on') end\n"
+    "end\n";
+
+/* Returns the ends that the cut-scene script logged in its objective, or an empty text. */
+static const char* cutsceneLog(const Stage* stage) {
+    uint8_t state = 0;
+    const char* log = objectiveText(stage, "log", &state);
+    return log != NULL ? log : "";
+}
+
+/*
+ * A mission hears of the end of its cut-scene on the tick after the one
+ * that asked for it, since no tick runs while a cut-scene plays, so the
+ * end lies at the same tick in every run, with a window or without, and
+ * a cut-scene asked for in the handler ends on the tick after. A game
+ * saved before the end still hears of it after loading, at the same tick.
+ */
+static void testCutsceneEnds(void) {
+    Stage* stage = openStage(CUTSCENE_SCRIPT);
+    CHECK(strcmp(cutsceneLog(stage), "") == 0);
+    MissionBytes saved;
+    char error[256];
+    CHECK(missionSave(stage->mission, &saved, error, sizeof error));
+    step(stage, 1);
+    CHECK(strcmp(cutsceneLog(stage), "briefing@1 ") == 0);
+    CHECK(strcmp(missionStatus(stage->mission)->cutscene, "landing") == 0);
+    step(stage, 3);
+    checkNoErrors(stage);
+    CHECK(strcmp(cutsceneLog(stage), "briefing@1 landing@2 ") == 0);
+    uint8_t objective = 0;
+    CHECK(objectiveText(stage, "go", &objective) != NULL);
+
+    Stage* restored = calloc(1, sizeof *restored);
+    CHECK(restored != NULL);
+    createWorld(&restored->world);
+    restored->mission =
+        missionCreate(&restored->world, "=test", CUTSCENE_SCRIPT, 1, error, sizeof error);
+    CHECK(restored->mission != NULL);
+    CHECK(missionRestore(restored->mission, saved.bytes, saved.size, error, sizeof error));
+    step(restored, 3);
+    checkNoErrors(restored);
+    CHECK(strcmp(cutsceneLog(restored), "briefing@1 landing@2 ") == 0);
+    missionFreeBytes(&saved);
+    closeStage(stage);
+    closeStage(restored);
 }
 
 /* The map's named areas are found by name, and a missing one gives nil or an error. */
@@ -653,6 +724,7 @@ int main(void) {
     testStateRefusesFunctions();
     testSoundsAndMusic();
     testOlderVersionsAreUpgraded();
+    testCutsceneEnds();
     testNamedAreas();
     return EXIT_SUCCESS;
 }

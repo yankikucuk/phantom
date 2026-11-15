@@ -38,10 +38,12 @@ typedef enum HandlerKind {
     HANDLER_DESTROYED,
     HANDLER_FINISHED,
     HANDLER_ENTERED,
+    HANDLER_VIDEO_ENDED,
 } HandlerKind;
 
 static const char* const HANDLER_NAMES[] = {
-    "onStart", "onTimer", "onInterval", "onUnitDestroyed", "onBuildingFinished", "onUnitEntersArea",
+    "onStart",          "onTimer",      "onInterval", "onUnitDestroyed", "onBuildingFinished",
+    "onUnitEntersArea", "onVideoEnded",
 };
 
 /* One call of a handler with what it is about: a name, an event or an area and a slot. */
@@ -79,7 +81,8 @@ static int runHandler(lua_State* state) {
         return 0;
     }
     int argumentCount = 0;
-    if (call->kind == HANDLER_TIMER || call->kind == HANDLER_INTERVAL) {
+    if (call->kind == HANDLER_TIMER || call->kind == HANDLER_INTERVAL ||
+        call->kind == HANDLER_VIDEO_ENDED) {
         lua_pushstring(state, call->name);
         argumentCount = 1;
     } else if (call->kind == HANDLER_DESTROYED || call->kind == HANDLER_FINISHED) {
@@ -145,6 +148,9 @@ static void dispatchNative(Mission* mission, const HandlerCall* call) {
         if (definition->onUnitEntersArea != NULL) {
             definition->onUnitEntersArea(handle, state, call->name, &described);
         }
+        break;
+    case HANDLER_VIDEO_ENDED:
+        /* The C interface of missions has no handler for it yet. */
         break;
     }
 }
@@ -323,11 +329,29 @@ static void runTimers(Mission* mission) {
     }
 }
 
+/*
+ * Calls onVideoEnded for the cut-scene that an earlier tick asked for:
+ * the cut-scene held the game until this tick, so it has ended. The name
+ * is cleared first, so the handler may ask for the next cut-scene, whose
+ * end the tick after this one reports.
+ */
+static void reportCutsceneEnd(Mission* mission) {
+    if (mission->awaitedCutscene[0] == '\0' ||
+        mission->world->tick <= mission->awaitedCutsceneTick) {
+        return;
+    }
+    char name[MISSION_KEY_CAPACITY];
+    missionCopyText(name, sizeof name, mission->awaitedCutscene);
+    mission->awaitedCutscene[0] = '\0';
+    dispatch(mission, (HandlerCall){mission, HANDLER_VIDEO_ENDED, name, NULL, 0});
+}
+
 void missionTick(Mission* mission) {
     if (mission->status.over) {
         return;
     }
     refillBudget(mission);
+    reportCutsceneEnd(mission);
     handleWorldEvents(mission);
     watchAreas(mission);
     runTimers(mission);

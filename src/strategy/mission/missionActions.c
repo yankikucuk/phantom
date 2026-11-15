@@ -379,6 +379,8 @@ const char* missionPlayVideoNamed(Mission* mission, const char* name) {
     if (refusal == NULL) {
         missionCopyText(mission->status.cutscene, sizeof mission->status.cutscene, name);
         mission->status.cutsceneTick = mission->world->tick;
+        missionCopyText(mission->awaitedCutscene, sizeof mission->awaitedCutscene, name);
+        mission->awaitedCutsceneTick = mission->world->tick;
     }
     return refusal;
 }
