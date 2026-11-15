@@ -46,6 +46,14 @@ void groundRendererDestroy(GroundRenderer* ground);
 bool groundRendererRefresh(GroundRenderer* ground, const TerrainCells* cells,
                            const Fixed* cornerHeights, GraphicsCellRegion region);
 
+/*
+ * Returns the cells of a map of the size that the camera may show, with
+ * room for ground up to the given height to rise into the view from below,
+ * which is what the terrain's chunks are culled against.
+ */
+GraphicsCellRegion groundRendererVisibleCells(const Camera* camera, uint32_t mapWidth,
+                                              uint32_t mapHeight, float highest);
+
 /* Returns the terrain that the graphics layer draws under every frame. */
 GraphicsTerrain* groundRendererTerrain(const GroundRenderer* ground);
 

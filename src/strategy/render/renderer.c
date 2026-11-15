@@ -2086,6 +2086,16 @@ static void chooseSpriteLevel(Renderer* renderer, const Camera* camera) {
     renderer->spriteScale = cellRatio / (float)index->scales[0];
 }
 
+/* Returns the height of the map's highest corner, which may rise into the view from below. */
+static float highestGround(const GameMap* map) {
+    Fixed highest = 0;
+    size_t count = ((size_t)map->width + 1) * ((size_t)map->height + 1);
+    for (size_t corner = 0; corner < count; corner++) {
+        highest = map->cornerHeights[corner] > highest ? map->cornerHeights[corner] : highest;
+    }
+    return fixedToFloat(highest);
+}
+
 void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     renderer->ground = scene->map;
     spriteBatchClear(&renderer->batch);
@@ -2144,6 +2154,8 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         .drawCount = renderer->batch.drawCount,
     };
     lightFrame(renderer, camera, scene, &frame.lighting);
+    frame.terrainView = groundRendererVisibleCells(camera, scene->map->width, scene->map->height,
+                                                   highestGround(scene->map));
     cameraWorldToClip(camera, frame.worldToClip);
     graphicsDrawFrame(renderer->platform, &frame);
 }

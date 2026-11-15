@@ -37,6 +37,15 @@ struct GraphicsTerrain {
     SDL_GPUBuffer* vertices;
     SDL_GPUBuffer* indices;
     uint32_t indexCount;
+    /*
+     * The cells are laid into the index buffer chunk by chunk, each chunk a
+     * square of TERRAIN_CHUNK_EDGE cells or less at the map's edges, from
+     * the south-western one row by row, so a chunk is one range of indices.
+     */
+    Uint32 chunkColumns;
+    Uint32 chunkRows;
+    Uint32* chunkFirstIndex;
+    Uint32* chunkIndexCount;
     SDL_GPUTexture* materials;
     SDL_GPUTexture* weights;
     /* The light of every corner, one texel each, which the shadows of hills leave. */
@@ -481,6 +490,43 @@ static SDL_GPUBuffer* createFilledBuffer(Platform* platform, SDL_GPUBufferUsageF
     return buffer;
 }
 
+/* The terrain is cut into square chunks of this many cells along each edge, culled as wholes. */
+enum {
+    TERRAIN_CHUNK_EDGE = 32,
+};
+
+/*
+ * Writes the triangles of every cell into the indices chunk by chunk and
+ * notes where each chunk's range begins and how long it is.
+ */
+static void layChunks(GraphicsTerrain* terrain, const GraphicsTerrainInfo* info,
+                      uint32_t* indices) {
+    uint32_t columns = info->width + 1;
+    uint32_t written = 0;
+    for (Uint32 chunkRow = 0; chunkRow < terrain->chunkRows; chunkRow++) {
+        for (Uint32 chunkColumn = 0; chunkColumn < terrain->chunkColumns; chunkColumn++) {
+            Uint32 chunk = chunkRow * terrain->chunkColumns + chunkColumn;
+            terrain->chunkFirstIndex[chunk] = written;
+            uint32_t lastRow = (chunkRow + 1) * TERRAIN_CHUNK_EDGE;
+            uint32_t lastColumn = (chunkColumn + 1) * TERRAIN_CHUNK_EDGE;
+            lastRow = lastRow < info->height ? lastRow : info->height;
+            lastColumn = lastColumn < info->width ? lastColumn : info->width;
+            for (uint32_t row = chunkRow * TERRAIN_CHUNK_EDGE; row < lastRow; row++) {
+                for (uint32_t column = chunkColumn * TERRAIN_CHUNK_EDGE; column < lastColumn;
+                     column++) {
+                    uint32_t southWest = row * columns + column;
+                    uint32_t northWest = southWest + columns;
+                    uint32_t quad[INDICES_PER_QUAD] = {southWest, southWest + 1, northWest + 1,
+                                                       southWest, northWest + 1, northWest};
+                    memcpy(indices + written, quad, sizeof quad);
+                    written += INDICES_PER_QUAD;
+                }
+            }
+            terrain->chunkIndexCount[chunk] = written - terrain->chunkFirstIndex[chunk];
+        }
+    }
+}
+
 /* Builds the mesh of cell corners with their heights, and two triangles per cell. */
 static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
                               const GraphicsTerrainInfo* info) {
@@ -489,9 +535,15 @@ static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
     terrain->cornerColumns = columns;
     terrain->cornerRows = info->height + 1;
     terrain->indexCount = info->width * info->height * INDICES_PER_QUAD;
+    terrain->chunkColumns = (info->width + TERRAIN_CHUNK_EDGE - 1) / TERRAIN_CHUNK_EDGE;
+    terrain->chunkRows = (info->height + TERRAIN_CHUNK_EDGE - 1) / TERRAIN_CHUNK_EDGE;
+    size_t chunkCount = (size_t)terrain->chunkColumns * terrain->chunkRows;
+    terrain->chunkFirstIndex = malloc(sizeof(Uint32) * chunkCount);
+    terrain->chunkIndexCount = malloc(sizeof(Uint32) * chunkCount);
     float* corners = malloc(sizeof(float) * 3 * cornerCount);
     uint32_t* indices = malloc(sizeof(uint32_t) * terrain->indexCount);
-    bool built = corners != NULL && indices != NULL;
+    bool built = corners != NULL && indices != NULL && terrain->chunkFirstIndex != NULL &&
+                 terrain->chunkIndexCount != NULL;
     for (uint32_t corner = 0; built && corner < cornerCount; corner++) {
         uint32_t column = corner % columns;
         uint32_t row = corner / columns;
@@ -500,12 +552,8 @@ static bool createTerrainMesh(Platform* platform, GraphicsTerrain* terrain,
         position[1] = (float)row;
         position[2] = info->cornerHeights[corner];
     }
-    for (uint32_t cell = 0; built && cell < info->width * info->height; cell++) {
-        uint32_t southWest = (cell / info->width) * columns + cell % info->width;
-        uint32_t northWest = southWest + columns;
-        uint32_t quad[INDICES_PER_QUAD] = {southWest, southWest + 1, northWest + 1,
-                                           southWest, northWest + 1, northWest};
-        memcpy(indices + (size_t)cell * INDICES_PER_QUAD, quad, sizeof quad);
+    if (built) {
+        layChunks(terrain, info, indices);
     }
     if (built) {
         terrain->vertices = createFilledBuffer(platform, SDL_GPU_BUFFERUSAGE_VERTEX, corners,
@@ -719,6 +767,8 @@ void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain) {
         SDL_ReleaseGPUTexture(platform->device, terrain->materials);
         SDL_ReleaseGPUTexture(platform->device, terrain->weights);
         SDL_ReleaseGPUTexture(platform->device, terrain->light);
+        free(terrain->chunkFirstIndex);
+        free(terrain->chunkIndexCount);
         free(terrain);
     }
 }
@@ -786,6 +836,32 @@ static bool uploadQuads(Platform* platform, SDL_GPUCommandBuffer* commands,
 }
 
 /*
+ * Draws the chunks of the terrain that meet the region of cells, or all of
+ * it when the region is empty. Neighbouring chunks of a row follow each
+ * other in the index buffer, so each row of them is one draw.
+ */
+static void drawVisibleChunks(SDL_GPURenderPass* pass, const GraphicsTerrain* terrain,
+                              GraphicsCellRegion view) {
+    if (view.width == 0 || view.height == 0) {
+        SDL_DrawGPUIndexedPrimitives(pass, terrain->indexCount, 1, 0, 0, 0);
+        return;
+    }
+    Uint32 firstColumn = view.left / TERRAIN_CHUNK_EDGE;
+    Uint32 lastColumn = (view.left + view.width - 1) / TERRAIN_CHUNK_EDGE;
+    Uint32 firstRow = view.bottom / TERRAIN_CHUNK_EDGE;
+    Uint32 lastRow = (view.bottom + view.height - 1) / TERRAIN_CHUNK_EDGE;
+    lastColumn = lastColumn < terrain->chunkColumns ? lastColumn : terrain->chunkColumns - 1;
+    lastRow = lastRow < terrain->chunkRows ? lastRow : terrain->chunkRows - 1;
+    for (Uint32 row = firstRow; row <= lastRow && firstColumn <= lastColumn; row++) {
+        Uint32 first = row * terrain->chunkColumns + firstColumn;
+        Uint32 last = row * terrain->chunkColumns + lastColumn;
+        Uint32 count = terrain->chunkFirstIndex[last] + terrain->chunkIndexCount[last] -
+                       terrain->chunkFirstIndex[first];
+        SDL_DrawGPUIndexedPrimitives(pass, count, 1, terrain->chunkFirstIndex[first], 0, 0);
+    }
+}
+
+/*
  * Draws the terrain into the map area. The viewport is given in pixels of
  * the target, which may be denser than window coordinates, and it is set
  * back to the whole target for the quads that follow.
@@ -817,7 +893,7 @@ static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     look.ambient[2] = frame->lighting.ambient[2];
     look.ambient[3] = 1.0F;
     SDL_PushGPUFragmentUniformData(commands, 0, &look, sizeof look);
-    SDL_DrawGPUIndexedPrimitives(pass, terrain->indexCount, 1, 0, 0, 0);
+    drawVisibleChunks(pass, terrain, frame->terrainView);
     SDL_GPUViewport whole = {0.0F, 0.0F, targetSize[0], targetSize[1], 0.0F, 1.0F};
     SDL_SetGPUViewport(pass, &whole);
 }

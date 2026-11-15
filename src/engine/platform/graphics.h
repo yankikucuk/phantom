@@ -244,6 +244,11 @@ typedef struct GraphicsFrame {
     float mapWidth;
     float mapHeight;
     const GraphicsTerrain* terrain;
+    /*
+     * The cells that the view may show; only the terrain's chunks that
+     * meet them are drawn. A width of zero draws the whole terrain.
+     */
+    GraphicsCellRegion terrainView;
     float worldToClip[16];
     const GraphicsVertex* vertices;
     uint32_t quadCount;

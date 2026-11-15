@@ -282,6 +282,46 @@ bool groundRendererRefresh(GroundRenderer* ground, const TerrainCells* cells,
     return refreshed;
 }
 
+GraphicsCellRegion groundRendererVisibleCells(const Camera* camera, uint32_t mapWidth,
+                                              uint32_t mapHeight, float highest) {
+    /* High ground below the view's bottom edge appears inside it, raised by its height. */
+    float below = highest * camera->pixelsPerHeight;
+    ScreenPoint corners[4] = {
+        {0.0F, 0.0F},
+        {camera->viewWidth, 0.0F},
+        {0.0F, camera->viewHeight + below},
+        {camera->viewWidth, camera->viewHeight + below},
+    };
+    float left = (float)mapWidth;
+    float right = 0.0F;
+    float bottom = (float)mapHeight;
+    float top = 0.0F;
+    for (int corner = 0; corner < 4; corner++) {
+        float x = 0.0F;
+        float y = 0.0F;
+        (void)cameraPickGround(camera, corners[corner], &x, &y);
+        left = fminf(left, x);
+        right = fmaxf(right, x);
+        bottom = fminf(bottom, y);
+        top = fmaxf(top, y);
+    }
+    /* A cell of margin keeps the edges' half cells in. */
+    int32_t first = (int32_t)floorf(left) - 1;
+    int32_t last = (int32_t)ceilf(right) + 1;
+    int32_t low = (int32_t)floorf(bottom) - 1;
+    int32_t high = (int32_t)ceilf(top) + 1;
+    first = first < 0 ? 0 : first;
+    low = low < 0 ? 0 : low;
+    last = last > (int32_t)mapWidth ? (int32_t)mapWidth : last;
+    high = high > (int32_t)mapHeight ? (int32_t)mapHeight : high;
+    if (last <= first || high <= low) {
+        /* Nothing of the map is in view; one cell keeps the region from meaning the whole map. */
+        return (GraphicsCellRegion){0, 0, 1, 1};
+    }
+    return (GraphicsCellRegion){(uint32_t)first, (uint32_t)low, (uint32_t)(last - first),
+                                (uint32_t)(high - low)};
+}
+
 GraphicsTerrain* groundRendererTerrain(const GroundRenderer* ground) {
     return ground->terrain;
 }

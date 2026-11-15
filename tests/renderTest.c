@@ -20,6 +20,7 @@
 #include "check.h"
 #include "engine/platform/graphics.h"
 #include "engine/render/camera.h"
+#include "engine/render/groundRenderer.h"
 #include "engine/terrain/terrainSet.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/match/match.h"
@@ -457,6 +458,61 @@ static void checkTerrainShadows(Match* match) {
     graphicsFreeImage(&ridged);
 }
 
+/*
+ * A view much smaller than the map, near its corner, draws only the
+ * terrain's chunks that it meets, and still shows ground, not the
+ * background, up to all four of its corners, in both views.
+ */
+static void checkCulledTerrain(Match* match) {
+    ViewProjection views[] = {VIEW_FRONT, VIEW_ISOMETRIC};
+    for (size_t number = 0; number < 2; number++) {
+        Camera camera;
+        ViewDefinition view = match->definitions.view;
+        view.projection = views[number];
+        cameraCreate(&camera, &view, (float)match->map.width, (float)match->map.height);
+        cameraSetViewSize(&camera, 320.0F, 200.0F);
+        /* Near the south-western corner the view meets the first chunk alone. */
+        cameraCentreOn(&camera, 10.0F, 10.0F);
+        CHECK(groundRendererVisibleCells(&camera, match->map.width, match->map.height, 0.0F).left +
+                  groundRendererVisibleCells(&camera, match->map.width, match->map.height, 0.0F)
+                      .width <=
+              32);
+        Platform* platform = platformCreateOffscreen(320, 200);
+        CHECK(platform != NULL);
+        TerrainSet set;
+        char error[256];
+        CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                        &match->definitions, &set, error, sizeof error));
+        Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,
+                                            testContent(PHANTOM_GAME_FOLDER));
+        CHECK(renderer != NULL);
+        static WorldSnapshot snapshot;
+        worldPublish(&match->world, &snapshot);
+        RenderOverlay overlay = {0};
+        RenderScene scene = {&match->definitions,
+                             &match->map,
+                             &snapshot,
+                             &snapshot,
+                             1.0F,
+                             &overlay,
+                             NULL,
+                             NULL,
+                             NULL,
+                             -1};
+        renderFrame(renderer, &camera, &scene);
+        GraphicsImage image;
+        CHECK(graphicsReadFrame(platform, &image));
+        ScreenPoint corners[4] = {{1.0F, 1.0F}, {318.0F, 1.0F}, {1.0F, 198.0F}, {318.0F, 198.0F}};
+        for (int corner = 0; corner < 4; corner++) {
+            Pixel pixel = pixelAt(&image, corners[corner]);
+            CHECK(!(pixel.red == 18 && pixel.green == 20 && pixel.blue == 24));
+        }
+        graphicsFreeImage(&image);
+        rendererDestroy(renderer);
+        platformDestroy(platform);
+    }
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -480,6 +536,7 @@ int main(void) {
     checkCraters(match);
     checkLighting(match);
     checkTerrainShadows(match);
+    checkCulledTerrain(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

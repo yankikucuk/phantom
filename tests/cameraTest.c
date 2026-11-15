@@ -9,6 +9,7 @@
 
 #include "engine/render/camera.h"
 #include "check.h"
+#include "engine/render/groundRenderer.h"
 
 #include <math.h>
 
@@ -151,6 +152,32 @@ static void testPickingOnTerrain(ViewProjection projection) {
     }
 }
 
+/*
+ * The cells that a view of 800 by 600 pixels may show are fewer than the
+ * map's, hold every point that the view shows, and grow southward for
+ * high ground that rises into the view from below.
+ */
+static void testVisibleCells(ViewProjection projection) {
+    Camera camera = makeCamera(projection);
+    cameraSetViewSize(&camera, 400.0F, 300.0F);
+    cameraCentreOn(&camera, 24.0F, 16.0F);
+    GraphicsCellRegion flat = groundRendererVisibleCells(&camera, 48, 32, 0.0F);
+    CHECK(flat.width < 48 && flat.height < 32 && flat.width > 0 && flat.height > 0);
+    for (int row = 0; row <= 10; row++) {
+        for (int column = 0; column <= 10; column++) {
+            ScreenPoint point = {40.0F * (float)column, 30.0F * (float)row};
+            float worldX = 0.0F;
+            float worldY = 0.0F;
+            if (cameraPickGround(&camera, point, &worldX, &worldY)) {
+                CHECK(worldX >= (float)flat.left && worldX <= (float)(flat.left + flat.width));
+                CHECK(worldY >= (float)flat.bottom && worldY <= (float)(flat.bottom + flat.height));
+            }
+        }
+    }
+    GraphicsCellRegion hilly = groundRendererVisibleCells(&camera, 48, 32, 4.0F);
+    CHECK(hilly.width * hilly.height > flat.width * flat.height);
+}
+
 int main(void) {
     ViewProjection views[] = {VIEW_FRONT, VIEW_ISOMETRIC};
     for (int index = 0; index < 2; index++) {
@@ -163,5 +190,7 @@ int main(void) {
     }
     testFrontViewShowsSquares();
     testIsometricViewShowsDiamonds();
+    testVisibleCells(VIEW_FRONT);
+    testVisibleCells(VIEW_ISOMETRIC);
     return EXIT_SUCCESS;
 }

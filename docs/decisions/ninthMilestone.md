@@ -345,3 +345,17 @@ the slope shading and the ambient light. A flat map is lit everywhere, so
 it looks as before. When the editor changes heights, only the corners
 that the change can shade are lit again: those of the change and those
 east and south of it as far as a shadow reaches.
+
+### D3. The terrain is drawn in culled chunks
+
+Core (`engine/platform/graphics.c`, `engine/render/groundRenderer.c`).
+The terrain's index buffer lays the cells out chunk by chunk, squares of
+32 cells, so every chunk, and every run of neighbouring chunks in a row,
+is one range of indices. Each frame names the cells that the view may
+show, `GraphicsFrame.terrainView`, which `groundRendererVisibleCells`
+finds by picking the view's corners on the ground, its bottom edge moved
+down by as much as the highest ground rises on the screen, with a cell of
+margin; only the rows of chunks that meet it are drawn, one draw per row.
+A region of zero width still draws the whole terrain. This closes the
+leftover "drawing only the visible pieces of the terrain mesh on large
+maps" of the third milestone.
