@@ -84,9 +84,8 @@ void cameraSetViewSize(Camera* camera, float width, float height) {
     keepOverMap(camera);
 }
 
-/* Solves for the world offset that moves a point by the given screen offset at equal height. */
-static void screenOffsetToWorld(const Camera* camera, float screenX, float screenY, float* x,
-                                float* y) {
+void cameraScreenOffsetToWorld(const Camera* camera, float screenX, float screenY, float* x,
+                               float* y) {
     float determinant = camera->eastX * camera->northY - camera->northX * camera->eastY;
     *x = (screenX * camera->northY - screenY * camera->northX) / determinant;
     *y = (screenY * camera->eastX - screenX * camera->eastY) / determinant;
@@ -95,7 +94,7 @@ static void screenOffsetToWorld(const Camera* camera, float screenX, float scree
 void cameraScroll(Camera* camera, float screenX, float screenY) {
     float deltaX = 0.0F;
     float deltaY = 0.0F;
-    screenOffsetToWorld(camera, screenX, screenY, &deltaX, &deltaY);
+    cameraScreenOffsetToWorld(camera, screenX, screenY, &deltaX, &deltaY);
     camera->centreX += deltaX;
     camera->centreY += deltaY;
     keepOverMap(camera);
@@ -120,8 +119,8 @@ ScreenPoint cameraToScreen(const Camera* camera, float x, float y, float z) {
 bool cameraPickGround(const Camera* camera, ScreenPoint point, float* x, float* y) {
     float deltaX = 0.0F;
     float deltaY = 0.0F;
-    screenOffsetToWorld(camera, point.x - camera->viewWidth / 2.0F,
-                        point.y - camera->viewHeight / 2.0F, &deltaX, &deltaY);
+    cameraScreenOffsetToWorld(camera, point.x - camera->viewWidth / 2.0F,
+                              point.y - camera->viewHeight / 2.0F, &deltaX, &deltaY);
     *x = camera->centreX + deltaX;
     *y = camera->centreY + deltaY;
     return *x >= 0.0F && *y >= 0.0F && *x < camera->mapWidth && *y < camera->mapHeight;

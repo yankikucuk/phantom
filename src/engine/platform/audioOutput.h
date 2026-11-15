@@ -20,6 +20,12 @@ typedef struct AudioOutput AudioOutput;
  */
 AudioOutput* audioOutputOpen(uint32_t sampleRate, uint32_t channels);
 
+/*
+ * Returns how many channels the default playback device has, so the mixer
+ * can choose its layout, or two when that cannot be told.
+ */
+uint32_t audioOutputDeviceChannels(void);
+
 /* Stops the sound and releases the device. A NULL output is allowed and does nothing. */
 void audioOutputClose(AudioOutput* output);
 

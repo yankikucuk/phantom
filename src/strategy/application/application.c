@@ -904,10 +904,33 @@ static const AudioCue AUDIO_CUES[] = {
     [INTERFACE_CUE_UNDER_ATTACK] = AUDIO_CUE_UNDER_ATTACK,
 };
 
+/* Returns the world direction of a screen direction, made one world unit long. */
+static void groundDirection(const Camera* camera, float screenX, float screenY, float* x,
+                            float* y) {
+    cameraScreenOffsetToWorld(camera, screenX, screenY, x, y);
+    float length = sqrtf(*x * *x + *y * *y);
+    *x /= length;
+    *y /= length;
+}
+
+/*
+ * Returns the listener of the view: in its middle, hearing fully what lies
+ * within half the view's width, which the camera measures in cells, and
+ * facing up the screen, which the isometric view turns on the ground.
+ */
+static Listener listenerOfCamera(const Camera* camera) {
+    Listener listener = {.x = camera->centreX,
+                         .y = camera->centreY,
+                         .reach = camera->viewWidth / (2.0F * camera->pixelsPerCell)};
+    groundDirection(camera, 1.0F, 0.0F, &listener.rightX, &listener.rightY);
+    /* Up the screen is a negative screen offset, as screen rows grow downward. */
+    groundDirection(camera, 0.0F, -1.0F, &listener.awayX, &listener.awayY);
+    return listener;
+}
+
 /*
  * Plays the interface's cues, puts the listener in the middle of the view
- * and keeps the sound card supplied. The listener hears fully what lies
- * within half the view's width, which the camera measures in cells.
+ * and keeps the sound card supplied.
  */
 static void updateAudio(Screen* screen) {
     if (screen->audio == NULL) {
@@ -918,9 +941,7 @@ static void updateAudio(Screen* screen) {
         const InterfaceCue* cue = &interface->cues[number];
         gameAudioCue(screen->audio, AUDIO_CUES[cue->kind], cue->entityType);
     }
-    const Camera* camera = &screen->camera;
-    Listener listener = {camera->centreX, camera->centreY,
-                         camera->viewWidth / (2.0F * camera->pixelsPerCell)};
+    Listener listener = listenerOfCamera(&screen->camera);
     gameAudioListen(screen->audio, &listener);
     gameAudioUpdate(screen->audio);
 }

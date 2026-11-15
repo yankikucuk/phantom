@@ -102,7 +102,10 @@ void gameAudioListen(GameAudio* audio, const Listener* listener);
  */
 void gameAudioUpdate(GameAudio* audio);
 
-/* Mixes frames into the buffer as interleaved stereo, which tests and headless runs use. */
+/*
+ * Mixes frames into the buffer, interleaved in the mixer's channels, which
+ * are stereo without a device; tests and headless runs use it.
+ */
 void gameAudioRender(GameAudio* audio, float* frames, uint32_t frameCount);
 
 /* Returns the mixer, which tests read. */

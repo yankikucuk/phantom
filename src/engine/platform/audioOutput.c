@@ -35,6 +35,16 @@ AudioOutput* audioOutputOpen(uint32_t sampleRate, uint32_t channels) {
     return output;
 }
 
+uint32_t audioOutputDeviceChannels(void) {
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        return 2;
+    }
+    SDL_AudioSpec spec = {0};
+    bool known = SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL);
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    return known && spec.channels > 0 ? (uint32_t)spec.channels : 2;
+}
+
 void audioOutputClose(AudioOutput* output) {
     if (output == NULL) {
         return;

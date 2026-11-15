@@ -67,7 +67,7 @@ static void testBattle(Match* match, GameAudio* audio, WorldSnapshot* snapshot) 
     CHECK(gameAudioMixer(audio)->music != NULL);
     uint32_t busiest = 0;
     uint32_t shots = 0;
-    Listener listener = {24.0F, 16.0F, 30.0F};
+    Listener listener = {.x = 24.0F, .y = 16.0F, .reach = 30.0F};
     gameAudioListen(audio, &listener);
     uint32_t sequence = 0;
     double mixing = 0.0;

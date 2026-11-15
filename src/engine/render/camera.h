@@ -59,6 +59,14 @@ void cameraZoom(Camera* camera, float pixelsPerCell, ScreenPoint anchor);
 void cameraSetViewSize(Camera* camera, float width, float height);
 
 /*
+ * Solves for the world offset that moves a point by the given screen
+ * offset in pixels at equal height, which turns a direction on the screen
+ * into one on the ground in either view.
+ */
+void cameraScreenOffsetToWorld(const Camera* camera, float screenX, float screenY, float* x,
+                               float* y);
+
+/*
  * Moves the view by the given distance in screen pixels, so that the
  * picture slides the same way in both views, and keeps it over the map.
  */

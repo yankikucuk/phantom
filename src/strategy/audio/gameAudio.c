@@ -163,7 +163,9 @@ GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions
         gameAudioPlayMusic(audio, definitions->music[0].name);
     }
     if (withDevice) {
-        audio->output = audioOutputOpen(SOUND_RATE, MIXER_CHANNELS);
+        /* The mixer renders the device's layout, and SDL fits it to the device. */
+        mixerSetChannels(&audio->mixer, audioOutputDeviceChannels());
+        audio->output = audioOutputOpen(SOUND_RATE, audio->mixer.channels);
     }
     return audio;
 }
@@ -365,7 +367,7 @@ void gameAudioUpdate(GameAudio* audio) {
     if (audio->output == NULL) {
         return;
     }
-    float block[BLOCK_FRAMES * MIXER_CHANNELS];
+    float block[BLOCK_FRAMES * MIXER_MAX_CHANNELS];
     while (audioOutputQueuedFrames(audio->output) < QUEUED_FRAMES) {
         mixerRender(&audio->mixer, block, BLOCK_FRAMES);
         if (!audioOutputPush(audio->output, block, BLOCK_FRAMES)) {

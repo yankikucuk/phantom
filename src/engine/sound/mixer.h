@@ -20,14 +20,24 @@
  * second of itself near the same place is not started twice, so a volley
  * of fifty rifles sounds like a volley and not like noise.
  *
- * Sounds in the world are placed by the listener: they are panned left or
- * right by where they lie across the view and grow quieter beyond its
- * edge. The pan works on two channels now; the mixer keeps the position of
- * every sound, so more speakers and a three-dimensional camera can follow.
+ * Sounds in the world are placed by the listener, who stands in the
+ * middle of the view facing up the screen: they grow quieter beyond the
+ * view's edge and are panned by where they lie on the screen. In stereo a
+ * sound is panned left or right by where it lies across the view. With more
+ * speakers (quad, 5.1 and 7.1, which the device's layout chooses) it is
+ * also panned toward the front speakers when it lies up the screen, away
+ * from the viewer, and toward the rear ones when it lies down the screen,
+ * between the two speakers around it; a sound near the middle of the view
+ * spreads over all of them. Music, streams and sounds without a place play
+ * on the front left and right speakers alone, as in stereo, and nothing is
+ * sent to the low-frequency channel.
  */
 
 enum {
+    /* Music and streams are stereo, and stereo is the layout of a new mixer. */
     MIXER_CHANNELS = 2,
+    /* The mixer renders up to this many channels, the 7.1 layout. */
+    MIXER_MAX_CHANNELS = 8,
     /* At most this many sounds are heard at once. */
     MIXER_AUDIBLE = 32,
     /* The mixer keeps this many sounds playing, heard or not; older ones give way after that. */
@@ -50,11 +60,21 @@ typedef enum SoundCategory {
  * the distance in world units from it to the view's side. Sounds within
  * that distance are heard fully, and beyond it they fade out over twice the
  * distance.
+ *
+ * The two directions tell how the view lies on the ground: the world
+ * direction that points right on the screen and the one that points up the
+ * screen, away from the viewer, each of length one. A listener that leaves
+ * both at zero hears as the front view shows the world, x to the right and
+ * y away, so an isometric view, which turns the ground, must set them.
  */
 typedef struct Listener {
     float x;
     float y;
     float reach;
+    float rightX;
+    float rightY;
+    float awayX;
+    float awayY;
 } Listener;
 
 /* What a sound needs to start. Sounds outside the world, such as the interface's, have no place. */
@@ -90,6 +110,8 @@ typedef struct MixerVoice {
 } MixerVoice;
 
 typedef struct Mixer {
+    /* The channels of every rendered frame, 2, 4, 6 or 8, in SDL's order of each layout. */
+    uint32_t channels;
     MixerVoice voices[MIXER_MAX_VOICES];
     uint32_t voiceCount;
     /* The volumes of the categories and the master volume, from 0 to 1. */
@@ -111,8 +133,26 @@ typedef struct Mixer {
     uint64_t clock;
 } Mixer;
 
-/* Starts a mixer with every volume full and nothing playing. */
+/* Starts a mixer in stereo with every volume full and nothing playing. */
 void mixerCreate(Mixer* mixer);
+
+/*
+ * Returns the layout that the mixer renders for a device of the channels:
+ * stereo for one to three channels, quad for four or five, 5.1 for six or
+ * seven and 7.1 for eight or more. The odd counts carry a low-frequency or
+ * centre channel that a layout of the next lower size lacks, so that layout
+ * is chosen and SDL places its channels on the device's.
+ */
+uint32_t mixerLayoutChannels(uint32_t deviceChannels);
+
+/*
+ * Renders frames of the layout of the channels from now on, which
+ * mixerLayoutChannels chooses from what the device offers. SDL's orders are
+ * kept: quad is front left, front right, back left, back right; 5.1 adds
+ * the centre and the low-frequency channel after the front pair; 7.1 adds
+ * the side pair at the end.
+ */
+void mixerSetChannels(Mixer* mixer, uint32_t channels);
 
 /* Stops every sound and closes the music. */
 void mixerDestroy(Mixer* mixer);
@@ -141,11 +181,19 @@ void mixerSetMusic(Mixer* mixer, MusicStream* music);
 void mixerFadeToMusic(Mixer* mixer, MusicStream* music, uint32_t frames);
 
 /*
- * Adds the next frames of every sound and the music into the buffer, as
- * interleaved stereo, after clearing it, and moves every sound on. Sounds
- * that end are removed.
+ * Adds the next frames of every sound and the music into the buffer, which
+ * holds frameCount frames of the mixer's channels interleaved, after
+ * clearing it, and moves every sound on. Sounds that end are removed.
  */
 void mixerRender(Mixer* mixer, float* frames, uint32_t frameCount);
 
-/* Returns the gain of a placed sound for each channel at the listener. */
+/*
+ * Writes the gain of a sound placed at the world point for each channel of
+ * the layout at the listener, into gains of that many entries. The squares
+ * of the gains add up to the square of the fade by distance, so a sound
+ * keeps its loudness wherever it is panned.
+ */
+void mixerSpeakerGains(const Listener* listener, uint32_t channels, float x, float y, float* gains);
+
+/* Returns the gains of a placed sound for the two channels of stereo at the listener. */
 void mixerPlacedGains(const Listener* listener, float x, float y, float* left, float* right);

@@ -3,9 +3,11 @@
  * mixer's rate and an Opus file made by libopusenc must all decode to
  * 48 kHz with their length and level kept, and music must stream and loop.
  * The mixer must pan placed sounds across the view and let them fade
- * beyond it, apply the volumes, hear at most MIXER_AUDIBLE sounds with the
- * highest priorities first, merge a sound that starts again at once in the
- * same place, remove sounds that end and give way when too many play.
+ * beyond it, in stereo and in the quad, 5.1 and 7.1 layouts, where a sound
+ * up the screen reaches the front speakers and one down the screen the
+ * rear ones, with the same power everywhere; it must apply the volumes, hear at most MIXER_AUDIBLE
+ * sounds with the highest priorities first, merge a sound that starts again at once in the same
+ * place, remove sounds that end and give way when too many play.
  */
 
 #include "check.h"
@@ -190,7 +192,7 @@ static Sound constantSound(uint32_t frameCount, float value) {
 }
 
 static void testPanning(void) {
-    Listener listener = {10.0F, 10.0F, 5.0F};
+    Listener listener = {.x = 10.0F, .y = 10.0F, .reach = 5.0F};
     float left = 0.0F;
     float right = 0.0F;
     mixerPlacedGains(&listener, 10.0F, 10.0F, &left, &right);
@@ -204,6 +206,195 @@ static void testPanning(void) {
     CHECK(near(left * left + right * right, 0.25F, 0.001F));
     mixerPlacedGains(&listener, 10.0F, 30.0F, &left, &right);
     CHECK(left == 0.0F && right == 0.0F);
+}
+
+/* The channels of SDL's layouts, by their names. */
+enum {
+    FRONT_LEFT = 0,
+    FRONT_RIGHT = 1,
+    QUAD_BACK_LEFT = 2,
+    QUAD_BACK_RIGHT = 3,
+    CENTRE = 2,
+    LOW_FREQUENCY = 3,
+    BACK_LEFT = 4,
+    BACK_RIGHT = 5,
+    SIDE_LEFT = 6,
+    SIDE_RIGHT = 7,
+};
+
+static float powerOf(const float* gains, uint32_t channels) {
+    float power = 0.0F;
+    for (uint32_t channel = 0; channel < channels; channel++) {
+        power += gains[channel] * gains[channel];
+    }
+    return power;
+}
+
+/* Tells whether only the listed channels carry sound, each with the gain given. */
+static bool onlyChannels(const float* gains, uint32_t channels, uint32_t first, float firstGain,
+                         uint32_t second, float secondGain) {
+    for (uint32_t channel = 0; channel < channels; channel++) {
+        float expected = channel == first ? firstGain : channel == second ? secondGain : 0.0F;
+        if (!near(gains[channel], expected, 0.001F)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * In every layout the powers of the gains add up to the square of the
+ * fade, wherever the sound lies, and the low-frequency channel stays
+ * silent; a sound at the listener spreads evenly.
+ */
+static void testLayoutPower(const Listener* listener) {
+    static const uint32_t layouts[] = {2, 4, 6, 8};
+    float gains[MIXER_MAX_CHANNELS];
+    for (uint32_t layout = 0; layout < 4; layout++) {
+        uint32_t channels = layouts[layout];
+        for (int32_t step = 0; step < 64; step++) {
+            float angle = (float)step * 6.2831853F / 64.0F;
+            for (uint32_t halfReaches = 0; halfReaches <= 8; halfReaches++) {
+                float distance = (float)halfReaches * 0.5F;
+                float x = listener->x + sinf(angle) * distance * listener->reach;
+                float y = listener->y + cosf(angle) * distance * listener->reach;
+                mixerSpeakerGains(listener, channels, x, y, gains);
+                float fade = distance <= 1.0F ? 1.0F : fmaxf(0.0F, 1.0F - (distance - 1.0F) / 2.0F);
+                CHECK(near(powerOf(gains, channels), fade * fade, 0.002F));
+                CHECK(channels < 6 || gains[LOW_FREQUENCY] == 0.0F);
+            }
+        }
+        mixerSpeakerGains(listener, channels, listener->x, listener->y, gains);
+        float even = sqrtf(1.0F / (float)(channels < 6 ? channels : channels - 1));
+        CHECK(near(gains[FRONT_LEFT], even, 0.001F) && near(gains[FRONT_RIGHT], even, 0.001F));
+    }
+}
+
+/*
+ * The listener faces up the screen: a sound there at the view's side
+ * reaches the front speakers, one to the right the right ones, and one
+ * down the screen, toward the viewer, the rear ones.
+ */
+static void testSurroundDirections(const Listener* listener) {
+    float reach = listener->reach;
+    float x = listener->x;
+    float y = listener->y;
+    float gains[MIXER_MAX_CHANNELS];
+    float half = sqrtf(0.5F);
+
+    mixerSpeakerGains(listener, 4, x, y + reach, gains);
+    CHECK(onlyChannels(gains, 4, FRONT_LEFT, half, FRONT_RIGHT, half));
+    mixerSpeakerGains(listener, 4, x + reach, y, gains);
+    CHECK(onlyChannels(gains, 4, FRONT_RIGHT, half, QUAD_BACK_RIGHT, half));
+    mixerSpeakerGains(listener, 4, x, y - reach, gains);
+    CHECK(onlyChannels(gains, 4, QUAD_BACK_LEFT, half, QUAD_BACK_RIGHT, half));
+    mixerSpeakerGains(listener, 4, x - reach * half, y + reach * half, gains);
+    CHECK(onlyChannels(gains, 4, FRONT_LEFT, 1.0F, FRONT_LEFT, 1.0F));
+
+    mixerSpeakerGains(listener, 6, x, y + reach, gains);
+    CHECK(onlyChannels(gains, 6, CENTRE, 1.0F, CENTRE, 1.0F));
+    mixerSpeakerGains(listener, 6, x, y - reach, gains);
+    CHECK(onlyChannels(gains, 6, BACK_LEFT, half, BACK_RIGHT, half));
+    /* Straight to the right lies three quarters of the way from the front right at 30 degrees to
+     * the back right at 110. */
+    mixerSpeakerGains(listener, 6, x + reach, y, gains);
+    CHECK(onlyChannels(gains, 6, FRONT_RIGHT, cosf(0.75F * 1.5707963F), BACK_RIGHT,
+                       sinf(0.75F * 1.5707963F)));
+
+    mixerSpeakerGains(listener, 8, x, y + reach, gains);
+    CHECK(onlyChannels(gains, 8, CENTRE, 1.0F, CENTRE, 1.0F));
+    mixerSpeakerGains(listener, 8, x + reach, y, gains);
+    CHECK(onlyChannels(gains, 8, SIDE_RIGHT, 1.0F, SIDE_RIGHT, 1.0F));
+    mixerSpeakerGains(listener, 8, x - reach, y, gains);
+    CHECK(onlyChannels(gains, 8, SIDE_LEFT, 1.0F, SIDE_LEFT, 1.0F));
+    mixerSpeakerGains(listener, 8, x, y - reach, gains);
+    CHECK(onlyChannels(gains, 8, BACK_LEFT, half, BACK_RIGHT, half));
+
+    /* Stereo keeps its pan across the view and ignores up and down. */
+    mixerSpeakerGains(listener, 2, x, y - reach, gains);
+    CHECK(near(gains[FRONT_LEFT], half, 0.001F) && near(gains[FRONT_RIGHT], half, 0.001F));
+}
+
+/* An isometric view turns the ground: a world point east and south lies to the right on the screen.
+ */
+static void testTurnedListener(void) {
+    float half = sqrtf(0.5F);
+    Listener listener = {.x = 0.0F,
+                         .y = 0.0F,
+                         .reach = 4.0F,
+                         .rightX = half,
+                         .rightY = -half,
+                         .awayX = half,
+                         .awayY = half};
+    float gains[MIXER_MAX_CHANNELS];
+    mixerSpeakerGains(&listener, 8, 4.0F * half, -4.0F * half, gains);
+    CHECK(onlyChannels(gains, 8, SIDE_RIGHT, 1.0F, SIDE_RIGHT, 1.0F));
+    mixerSpeakerGains(&listener, 8, 4.0F * half, 4.0F * half, gains);
+    CHECK(onlyChannels(gains, 8, CENTRE, 1.0F, CENTRE, 1.0F));
+    mixerSpeakerGains(&listener, 2, 4.0F * half, -4.0F * half, gains);
+    CHECK(near(gains[FRONT_LEFT], 0.0F, 0.001F) && near(gains[FRONT_RIGHT], 1.0F, 0.001F));
+}
+
+/*
+ * A 5.1 mixer renders six channels: a sound up the screen in the centre,
+ * a stereo sound without a place and the music on the front pair alone.
+ */
+static void testSurroundRender(void) {
+    Mixer* mixer = malloc(sizeof *mixer);
+    CHECK(mixer != NULL);
+    mixerCreate(mixer);
+    CHECK(mixerLayoutChannels(1) == 2 && mixerLayoutChannels(3) == 2 &&
+          mixerLayoutChannels(5) == 4 && mixerLayoutChannels(7) == 6 &&
+          mixerLayoutChannels(12) == 8);
+    mixerSetChannels(mixer, 6);
+    CHECK(mixer->channels == 6);
+    mixer->listener = (Listener){.x = 0.0F, .y = 0.0F, .reach = 10.0F};
+    Sound shot = constantSound(64, 0.5F);
+    SoundStart start = {
+        .sound = &shot, .category = SOUND_EFFECTS, .volume = 1.0F, .placed = true, .y = 10.0F};
+    CHECK(mixerPlay(mixer, &start));
+    float frames[6 * 32];
+    mixerRender(mixer, frames, 32);
+    CHECK(near(frames[6 * 31 + CENTRE], 0.5F, 0.001F));
+    CHECK(near(frames[6 * 31 + FRONT_LEFT], 0.0F, 0.0001F) && frames[6 * 31 + BACK_RIGHT] == 0.0F);
+    mixer->voiceCount = 0;
+
+    Sound pair = {malloc(sizeof(float) * 64), 32, 2};
+    CHECK(pair.samples != NULL);
+    for (size_t frame = 0; frame < 32; frame++) {
+        pair.samples[2 * frame] = 0.25F;
+        pair.samples[2 * frame + 1] = -0.25F;
+    }
+    SoundStart voice = {.sound = &pair, .category = SOUND_VOICE, .volume = 1.0F};
+    CHECK(mixerPlay(mixer, &voice));
+    mixerRender(mixer, frames, 32);
+    CHECK(near(frames[FRONT_LEFT], 0.25F, 0.001F) && near(frames[FRONT_RIGHT], -0.25F, 0.001F));
+    CHECK(frames[CENTRE] == 0.0F && frames[BACK_LEFT] == 0.0F && frames[BACK_RIGHT] == 0.0F);
+    mixer->voiceCount = 0;
+
+    char error[SOUND_ERROR_CAPACITY];
+    mixerSetMusic(mixer, musicStreamOpen(FLAC_TONE, error, sizeof error));
+    float* music = malloc(sizeof(float) * 6 * TENTH_OF_A_SECOND);
+    CHECK(music != NULL);
+    mixerRender(mixer, music, TENTH_OF_A_SECOND / 2);
+    float frontPeak = 0.0F;
+    float otherPeak = 0.0F;
+    for (uint32_t frame = 0; frame < TENTH_OF_A_SECOND / 2; frame++) {
+        for (uint32_t channel = 0; channel < 6; channel++) {
+            float value = fabsf(music[(size_t)frame * 6 + channel]);
+            if (channel <= FRONT_RIGHT) {
+                frontPeak = fmaxf(frontPeak, value);
+            } else {
+                otherPeak = fmaxf(otherPeak, value);
+            }
+        }
+    }
+    CHECK(frontPeak > 0.3F && otherPeak == 0.0F);
+    free(music);
+    mixerDestroy(mixer);
+    free(mixer);
+    soundRelease(&shot);
+    soundRelease(&pair);
 }
 
 static void testVolumesAndEnding(Mixer* mixer) {
@@ -285,6 +476,11 @@ int main(void) {
     testMusic();
     testCrossfade();
     testPanning();
+    Listener listener = {.x = 10.0F, .y = 10.0F, .reach = 5.0F};
+    testLayoutPower(&listener);
+    testSurroundDirections(&listener);
+    testTurnedListener();
+    testSurroundRender();
     Mixer* mixer = malloc(sizeof *mixer);
     CHECK(mixer != NULL);
     mixerCreate(mixer);
