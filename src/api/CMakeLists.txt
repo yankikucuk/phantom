@@ -17,6 +17,7 @@ target_include_directories(phantomPublicHeaders INTERFACE
 
 add_library(phantomLibrary SHARED
     fixed.c
+    game.c
     version.c)
 set_target_properties(phantomLibrary PROPERTIES
     OUTPUT_NAME phantom
@@ -26,7 +27,7 @@ set_target_properties(phantomLibrary PROPERTIES
 target_compile_definitions(phantomLibrary PRIVATE PHANTOM_BUILDING)
 target_link_libraries(phantomLibrary
     PUBLIC phantomPublicHeaders
-    PRIVATE phantomCore phantomWarnings)
+    PRIVATE phantomCore phantomApplication phantomWarnings)
 
 # The static libraries inside were compiled with default visibility, so the
 # linker is told to export only the public names as well. On Windows only

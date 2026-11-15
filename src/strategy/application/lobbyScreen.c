@@ -1,4 +1,4 @@
-#include "programs/phantom/lobbyScreen.h"
+#include "strategy/application/lobbyScreen.h"
 
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"

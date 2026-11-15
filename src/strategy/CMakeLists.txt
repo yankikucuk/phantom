@@ -120,3 +120,13 @@ add_library(phantomArt STATIC
     art/spritePackage.c)
 target_link_libraries(phantomArt PUBLIC phantomArtTools phantomData phantomRender
     PRIVATE phantomWarnings)
+
+# The application of a strategy game: the command line, the window or the
+# headless mode, the lobby, matches, saves, replays and multiplayer. The
+# public phantomRun runs it for a game's description.
+add_library(phantomApplication STATIC
+    application/application.c
+    application/headlessMultiplayer.c
+    application/lobbyScreen.c)
+target_link_libraries(phantomApplication PUBLIC phantomInterface phantomMatch phantomMultiplayer
+    phantomAudio phantomVideo PRIVATE phantomWarnings)

@@ -40,9 +40,34 @@ static void testFixed(void) {
            "the square root of nine is three");
 }
 
+/* A description that the engine must refuse makes phantomRun fail before it runs anything. */
+static void testRefusedDescriptions(void) {
+    char program[] = "publicInterfaceTest";
+    char* arguments[] = {program, NULL};
+    PhantomGame complete = {
+        .interfaceVersion = PHANTOM_VERSION_MAJOR,
+        .name = "Test",
+        .version = "1.0.0",
+        .dataFolder = "data",
+        .defaultMap = "map",
+    };
+    expect(phantomRun(NULL, 1, arguments) != 0, "a missing description is refused");
+    PhantomGame otherVersion = complete;
+    otherVersion.interfaceVersion = PHANTOM_VERSION_MAJOR + 1;
+    expect(phantomRun(&otherVersion, 1, arguments) != 0,
+           "a game of another major version is refused");
+    PhantomGame nameless = complete;
+    nameless.name = "";
+    expect(phantomRun(&nameless, 1, arguments) != 0, "a game without a name is refused");
+    PhantomGame mapless = complete;
+    mapless.defaultMap = NULL;
+    expect(phantomRun(&mapless, 1, arguments) != 0, "a game without a default map is refused");
+}
+
 int main(void) {
     testVersion();
     testFixed();
+    testRefusedDescriptions();
     if (failures == 0) {
         printf("publicInterfaceTest: all checks passed\n");
     }

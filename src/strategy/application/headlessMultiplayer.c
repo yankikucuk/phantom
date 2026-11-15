@@ -1,4 +1,4 @@
-#include "programs/phantom/headlessMultiplayer.h"
+#include "strategy/application/headlessMultiplayer.h"
 
 #include "engine/platform/platform.h"
 #include "strategy/multiplayer/multiplayerGame.h"

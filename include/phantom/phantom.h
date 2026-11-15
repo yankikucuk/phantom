@@ -8,4 +8,5 @@
  */
 #include "phantom/export.h"
 #include "phantom/fixed.h"
+#include "phantom/game.h"
 #include "phantom/version.h"

@@ -692,10 +692,11 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/strategy/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the lobby panel and the preview of building placement |
 | `src/strategy/audio` | The sound of a game's events |
 | `src/strategy/editor` | The map editor's library: the open map, its brushes for materials, classes, heights and resources, placing units, decals, props and areas, and the history of undo and redo, without windows so its tests drive it directly |
+| `src/strategy/application` | The application of a strategy game, which `phantomRun` runs: the command line, the main loop of the window, the headless mode, the lobby screen and the headless multiplayer game |
 | `src/strategy/art` | The recipes and sprite packages of the art tool |
 | `include/phantom` | The public headers that games include: versions, fixed-point numbers and, as the kit grows, everything a game needs |
 | `src/api` | The shared library `phantom`, which implements the public headers on top of the layers below and exports nothing else |
-| `src/programs/phantom` | The game: its entry point, which reads the settings and runs the main loop or the headless mode, the lobby screen and the headless multiplayer game |
+| `src/programs/phantom` | The proving ground's program, which describes the game and calls `phantomRun`, using only the public interface |
 | `src/programs/phantomEdit` | The map editor: its main loop and converter, its tool panel, and the snapshot that shows a map without a simulation |
 | `src/programs/phantomArt` | The art tool, which drives Blender and the packer |
 | `src/programs/phantomPack` | The packaging tool of a game's sounds |

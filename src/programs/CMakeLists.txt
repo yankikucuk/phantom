@@ -1,12 +1,9 @@
 # The executables, which tie the layers together.
 
-# The game.
-add_executable(phantom
-    phantom/main.c
-    phantom/headlessMultiplayer.c
-    phantom/lobbyScreen.c)
-target_link_libraries(phantom PRIVATE phantomInterface phantomMatch phantomMultiplayer phantomAudio
-    phantomVideo phantomWarnings)
+# The proving ground's program, which uses only the public interface, as
+# every game does.
+add_executable(phantom phantom/main.c)
+target_link_libraries(phantom PRIVATE phantomLibrary phantomWarnings)
 
 # The map editor phantomEdit shows the editor's library through the game's
 # renderer, with a tool panel of the engine's widgets.
