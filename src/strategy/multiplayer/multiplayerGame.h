@@ -65,6 +65,13 @@ bool multiplayerEncodeCommand(const Command* command, NetCommand* encoded);
  */
 bool multiplayerDecodeCommand(const NetCommand* encoded, uint32_t turn, Command* command);
 
+/*
+ * Writes the settings of the match that the relay started: its map, seed,
+ * fog and the computer opponents of the lobby's slots, or, for a resumed
+ * game, the saved game that the relay handed out, written to the state
+ * path. It returns false when that file cannot be written or a slot names
+ * a difficulty that this engine does not know, as from another version.
+ */
 bool multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
                               const char* statePath, MatchSettings* settings);
 

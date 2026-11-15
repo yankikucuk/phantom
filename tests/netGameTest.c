@@ -258,7 +258,26 @@ static void endMachine(Machine* machine) {
     machine->playing = false;
 }
 
+/*
+ * A lobby whose computer slot names a difficulty that the engine does not
+ * know, as a host of another version may send, starts no match, and a
+ * known one is taken.
+ */
+static void testUnknownDifficulty(void) {
+    static NetClient client;
+    client.lobby.slotCount = 2;
+    client.lobby.slots[1].kind = NET_SLOT_COMPUTER;
+    snprintf(client.lobby.slots[1].script, sizeof client.lobby.slots[1].script, "standard");
+    client.lobby.slots[1].difficulty = OPPONENT_HARD + 1;
+    MatchSettings settings;
+    CHECK(!multiplayerMatchSettings(&client, PHANTOM_GAME_FOLDER, "unused", &settings));
+    client.lobby.slots[1].difficulty = OPPONENT_HARD;
+    CHECK(multiplayerMatchSettings(&client, PHANTOM_GAME_FOLDER, "unused", &settings));
+    CHECK(settings.opponentCount == 1 && settings.opponents[0].difficulty == OPPONENT_HARD);
+}
+
 int main(void) {
+    testUnknownDifficulty();
     CHECK(netTransportStartup());
     uint16_t port = (uint16_t)(41000 + (uint32_t)time(NULL) % 2000);
     startGame(port);

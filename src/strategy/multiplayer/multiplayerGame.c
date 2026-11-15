@@ -70,6 +70,10 @@ bool multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
         if (place->kind != NET_SLOT_COMPUTER) {
             continue;
         }
+        /* The difficulty came over the network; the opponents name only the ones they know. */
+        if (place->difficulty > OPPONENT_HARD) {
+            return false;
+        }
         MatchOpponent* opponent = &settings->opponents[settings->opponentCount++];
         *opponent = (MatchOpponent){.player = (uint8_t)slot,
                                     .difficulty = (OpponentDifficulty)place->difficulty};
