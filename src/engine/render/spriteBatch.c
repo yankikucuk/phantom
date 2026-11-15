@@ -5,6 +5,13 @@
 
 enum {
     CORNERS_PER_QUAD = 4,
+    /*
+     * A batch grows past its first capacity, by doubling, up to this many
+     * quads: enough for every cell of the largest map in view at once with
+     * its fog, its classes and its fields (about 200 MB at the most). Quads
+     * beyond it are left out.
+     */
+    LARGEST_QUAD_CAPACITY = 1U << 20U,
 };
 
 /* Lines shorter than this many pixels have no direction and are left out. */
@@ -12,14 +19,51 @@ static const float SHORTEST_LINE = 0.001F;
 
 bool spriteBatchCreate(SpriteBatch* batch, uint32_t capacity) {
     *batch = (SpriteBatch){0};
+    capacity = capacity > 0 ? capacity : 1;
     batch->vertices = malloc(sizeof(GraphicsVertex) * CORNERS_PER_QUAD * capacity);
-    /* Every quad may start a draw of its own, so there are as many draws as quads at most. */
     batch->draws = malloc(sizeof(GraphicsDraw) * capacity);
     if (batch->vertices == NULL || batch->draws == NULL) {
         spriteBatchDestroy(batch);
         return false;
     }
     batch->capacity = capacity;
+    batch->drawCapacity = capacity;
+    return true;
+}
+
+/* Doubles the room for quads, up to the largest capacity; it returns false when it cannot. */
+static bool growQuads(SpriteBatch* batch) {
+    if (batch->capacity >= LARGEST_QUAD_CAPACITY) {
+        return false;
+    }
+    uint32_t capacity =
+        batch->capacity * 2 < LARGEST_QUAD_CAPACITY ? batch->capacity * 2 : LARGEST_QUAD_CAPACITY;
+    GraphicsVertex* vertices =
+        realloc(batch->vertices, sizeof(GraphicsVertex) * CORNERS_PER_QUAD * capacity);
+    if (vertices == NULL) {
+        return false;
+    }
+    batch->vertices = vertices;
+    batch->capacity = capacity;
+    return true;
+}
+
+/*
+ * Doubles the room for draws. Every quad may start a draw of its own, so
+ * there are never more draws than the largest number of quads.
+ */
+static bool growDraws(SpriteBatch* batch) {
+    if (batch->drawCapacity >= LARGEST_QUAD_CAPACITY) {
+        return false;
+    }
+    uint32_t doubled = batch->drawCapacity > 0 ? batch->drawCapacity * 2 : 1;
+    uint32_t capacity = doubled < LARGEST_QUAD_CAPACITY ? doubled : LARGEST_QUAD_CAPACITY;
+    GraphicsDraw* draws = realloc(batch->draws, sizeof(GraphicsDraw) * capacity);
+    if (draws == NULL) {
+        return false;
+    }
+    batch->draws = draws;
+    batch->drawCapacity = capacity;
     return true;
 }
 
@@ -56,7 +100,7 @@ static void useDraw(SpriteBatch* batch, GraphicsDraw wanted) {
         *last = wanted;
         return;
     }
-    if (batch->draws != NULL && batch->drawCount < batch->capacity) {
+    if (batch->draws != NULL && (batch->drawCount < batch->drawCapacity || growDraws(batch))) {
         batch->draws[batch->drawCount++] = wanted;
     }
 }
@@ -125,7 +169,7 @@ static GraphicsVertex makeVertex(ScreenPoint corner, float u, float v, Color tin
 
 void spriteBatchAddShadedQuad(SpriteBatch* batch, const ScreenPoint corners[4], AtlasRegion region,
                               const Color tints[4], Color owner) {
-    if (batch->quadCount == batch->capacity || batch->drawCount == 0) {
+    if (batch->drawCount == 0 || (batch->quadCount == batch->capacity && !growQuads(batch))) {
         return;
     }
     GraphicsVertex* vertex = batch->vertices + (size_t)batch->quadCount * CORNERS_PER_QUAD;

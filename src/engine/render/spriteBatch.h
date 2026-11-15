@@ -47,14 +47,18 @@ typedef struct SpriteBatch {
     bool shadows;
     GraphicsVertex* vertices;
     uint32_t quadCount;
+    /* The room for quads and for draws, which grow when a frame needs more. */
     uint32_t capacity;
     GraphicsDraw* draws;
     uint32_t drawCount;
+    uint32_t drawCapacity;
 } SpriteBatch;
 
 /*
- * Takes the memory for the given number of quads. It returns false when
- * memory runs out. The batch owns its memory until spriteBatchDestroy.
+ * Takes the memory for the given number of quads, the room that an
+ * ordinary frame needs. A frame that needs more makes the batch grow, up to
+ * about a million quads; quads beyond that are left out. It returns false
+ * when memory runs out. The batch owns its memory until spriteBatchDestroy.
  */
 bool spriteBatchCreate(SpriteBatch* batch, uint32_t capacity);
 
