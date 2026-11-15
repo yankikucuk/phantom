@@ -10,6 +10,7 @@
 
 #include "engine/video/videoPlayer.h"
 #include "check.h"
+#include "engine/video/videoControls.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -143,9 +144,64 @@ static void testStreamVolume(void) {
     free(mixer);
 }
 
+/* Presses one key for one frame and carries out what it asks of the player. */
+static bool press(VideoPlayer* player, PlatformKey key) {
+    static PlatformInput input;
+    input = (PlatformInput){0};
+    input.keysPressed[key] = true;
+    VideoControls controls = {0};
+    VideoKeys keys = {PLATFORM_KEY_SPACE, PLATFORM_KEY_LEFT, PLATFORM_KEY_RIGHT};
+    videoControlsRead(&controls, &input, keys);
+    return videoControlsApply(&controls, player);
+}
+
+/*
+ * P pauses a silent video, which then stands still however much time
+ * passes, and its sound stream gives silence; the arrows go five seconds
+ * ahead and back through the cues, showing the picture there at once; P
+ * lets it go on, and Escape and the skip key ask to end it.
+ */
+static void testControls(void) {
+    VideoPlayer* player = openPlayer();
+    videoPlayerAdvance(player, 2.0);
+    CHECK(!press(player, PLATFORM_KEY_P) && videoPlayerPaused(player));
+    uint32_t shown = videoPlayerPicturesShown(player);
+    videoPlayerAdvance(player, 3.0);
+    CHECK(videoPlayerPicturesShown(player) == shown && videoPlayerTime(player) < 2.01);
+    CHECK(!press(player, PLATFORM_KEY_RIGHT));
+    CHECK(fabs(videoPlayerTime(player) - 7.0) < 0.01 && videoPlayerPaused(player));
+    CHECK(videoPlayerPicturesShown(player) == shown + 1);
+    CHECK(!press(player, PLATFORM_KEY_LEFT) && !press(player, PLATFORM_KEY_LEFT));
+    CHECK(videoPlayerTime(player) < 0.01);
+    CHECK(!press(player, PLATFORM_KEY_P) && !videoPlayerPaused(player));
+    videoPlayerAdvance(player, 1.0);
+    CHECK(fabs(videoPlayerTime(player) - 1.0) < 0.01);
+    CHECK(press(player, PLATFORM_KEY_ESCAPE) && press(player, PLATFORM_KEY_SPACE));
+    /* Seeking past the end ends the video. */
+    CHECK(videoPlayerSeek(player, 60.0));
+    videoPlayerAdvance(player, 0.1);
+    CHECK(videoPlayerFinished(player));
+    videoPlayerClose(player);
+
+    /* A paused video's stream gives silence and keeps the sound's clock where it is. */
+    player = openPlayer();
+    float frames[FRAMES_PER_STEP * 2];
+    MixerStream stream = videoPlayerSoundStream(player);
+    for (uint32_t step = 0; step < 60; step++) {
+        CHECK(stream.read(stream.owner, frames, FRAMES_PER_STEP) == FRAMES_PER_STEP);
+    }
+    double heard = videoPlayerTime(player);
+    videoPlayerSetPaused(player, true);
+    CHECK(stream.read(stream.owner, frames, FRAMES_PER_STEP) == FRAMES_PER_STEP);
+    CHECK(frames[0] == 0.0F && frames[FRAMES_PER_STEP] == 0.0F);
+    CHECK(videoPlayerTime(player) == heard && heard > 0.9);
+    videoPlayerClose(player);
+}
+
 int main(void) {
     testSubtitles();
     testStreamVolume();
+    testControls();
     testSilentPlayback();
     testPlaybackWithSound();
     return EXIT_SUCCESS;

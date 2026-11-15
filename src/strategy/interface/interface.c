@@ -744,11 +744,15 @@ static void useSidebarKeys(Interface* interface, const PlatformInput* input,
     }
 }
 
-/* Shows the cut-scene alone and notes a request to skip it. */
+/* Shows the cut-scene alone and notes what the player asks of it. */
 static void playCutscene(Interface* interface, const PlatformInput* input,
                          const InterfaceView* view) {
-    interface->skipAsked |= input->keysPressed[PLATFORM_KEY_ESCAPE] ||
-                            actionPressed(input, view, INTERFACE_ACTION_SKIP);
+    VideoKeys keys = {
+        .skip = interfaceKey(view->keys, INTERFACE_ACTION_SKIP),
+        .back = interfaceKey(view->keys, INTERFACE_ACTION_SCROLL_LEFT),
+        .forward = interfaceKey(view->keys, INTERFACE_ACTION_SCROLL_RIGHT),
+    };
+    videoControlsRead(&interface->cutsceneControls, input, keys);
     interface->dragging = false;
     panelClear(&interface->panel);
     videoPanelDescribeCutscene(&interface->panel, view->fonts, view->windowWidth,

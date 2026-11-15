@@ -111,6 +111,7 @@ target_link_libraries(phantomPack PUBLIC phantomSound phantomCore phantomRender 
 # plays them through the graphics card and the mixer.
 add_library(phantomVideo STATIC
     video/subtitles.c
+    video/videoControls.c
     video/videoDecoder.c
     video/videoPlayer.c)
 target_include_directories(phantomVideo PUBLIC "${phantomSourceRoot}")

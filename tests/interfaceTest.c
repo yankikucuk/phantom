@@ -273,14 +273,15 @@ static const PanelItem* findKind(const PanelList* list, PanelItemKind kind) {
 /*
  * A cut-scene covers the window in black, fits the picture without
  * changing its shape and centres its subtitle near the bottom; a panel
- * video sits at the top right of the map area with its subtitle below.
+ * video sits at the top right of the map area with its subtitle below. A
+ * paused cut-scene shows its sign, and a transparent panel video no frame.
  * The picture is a stand-in pointer, because the layout never reads it.
  */
 static void testVideoPanels(const Game* game) {
     PanelList* list = calloc(1, sizeof *list);
     CHECK(list != NULL);
     const GraphicsVideo* picture = (const GraphicsVideo*)list;
-    InterfaceVideo video = {picture, 1920, 1080, "Hold the line, commander."};
+    InterfaceVideo video = {picture, 1920, 1080, "Hold the line, commander.", false, false};
     videoPanelDescribeCutscene(list, game->fonts, 1280.0F, 1024.0F, &video);
     CHECK(list->items[0].kind == PANEL_BOX && list->items[0].width == 1280.0F);
     const PanelItem* shown = findKind(list, PANEL_VIDEO);
@@ -291,6 +292,13 @@ static void testVideoPanels(const Game* game) {
     float subtitleWidth =
         fontsTextWidth(game->fonts, FONT_ROLE_TEXT, subtitle->fontSize, subtitle->text);
     CHECK(fabsf(subtitle->left + subtitleWidth / 2.0F - 640.0F) < 1.0F);
+    /* A paused cut-scene adds its sign of two bars over the picture. */
+    uint32_t playingItems = list->count;
+    panelClear(list);
+    video.paused = true;
+    videoPanelDescribeCutscene(list, game->fonts, 1280.0F, 1024.0F, &video);
+    CHECK(list->count == playingItems + 2);
+    video.paused = false;
 
     panelClear(list);
     video.subtitle = NULL;
@@ -302,6 +310,12 @@ static void testVideoPanels(const Game* game) {
     shown = findKind(list, PANEL_VIDEO);
     CHECK(shown != NULL && shown->left + shown->width <= 1040.0F && shown->top < 20.0F);
     CHECK(fabsf(shown->width / shown->height - 16.0F / 9.0F) < 0.01F);
+    /* A transparent panel video draws no frame behind it, so the map shows through. */
+    CHECK(list->items[0].kind == PANEL_BOX);
+    panelClear(list);
+    video.transparent = true;
+    videoPanelDescribeCorner(list, game->fonts, 1040.0F, &video);
+    CHECK(list->items[0].kind == PANEL_VIDEO);
     free(list);
 }
 

@@ -121,7 +121,8 @@ add_library(phantomInterface STATIC
     interface/missionPanel.c
     interface/placement.c
     interface/sidebar.c)
-target_link_libraries(phantomInterface PUBLIC phantomScene phantomUi phantomNet PRIVATE phantomWarnings)
+target_link_libraries(phantomInterface PUBLIC phantomScene phantomUi phantomNet phantomVideo
+    PRIVATE phantomWarnings)
 
 # The map editor's library: brushes, placing and the history of a map open
 # in the editor, without windows or drawing, so the tests drive it directly.

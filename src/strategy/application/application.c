@@ -24,6 +24,7 @@
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
+#include "engine/video/videoControls.h"
 #include "engine/video/videoPlayer.h"
 #include "strategy/application/dedicatedServer.h"
 #include "strategy/application/frontEnd.h"
@@ -681,24 +682,27 @@ static void startMissionVideos(const Match* match, Screen* screen, const Content
 /* Describes a playing video for the interface. */
 static InterfaceVideo viewOfVideo(const VideoPlayer* player) {
     InterfaceVideo video = {.picture = videoPlayerPicture(player),
-                            .subtitle = videoPlayerSubtitle(player)};
+                            .subtitle = videoPlayerSubtitle(player),
+                            .paused = videoPlayerPaused(player),
+                            .transparent = videoPlayerTransparent(player)};
     videoPlayerSize(player, &video.width, &video.height);
     return video;
 }
 
 /*
- * Moves the videos on by the time of the frame, and ends a cut-scene that
- * has finished or that the player skipped, and a panel video that has
- * finished.
+ * Carries out what the player asked of the cut-scene, moves the videos on
+ * by the time of the frame, and ends a cut-scene that has finished or that
+ * the player skipped, and a panel video that has finished.
  */
 static void advanceVideos(Screen* screen, double seconds) {
     if (screen->cutscene != NULL) {
+        bool skipped = videoControlsApply(&screen->interface.cutsceneControls, screen->cutscene);
         videoPlayerAdvance(screen->cutscene, seconds);
-        if (videoPlayerFinished(screen->cutscene) || screen->interface.skipAsked) {
+        if (videoPlayerFinished(screen->cutscene) || skipped) {
             stopVideo(screen, &screen->cutscene);
         }
     }
-    screen->interface.skipAsked = false;
+    screen->interface.cutsceneControls = (VideoControls){0};
     if (screen->panelVideo != NULL) {
         videoPlayerAdvance(screen->panelVideo, seconds);
         if (videoPlayerFinished(screen->panelVideo)) {

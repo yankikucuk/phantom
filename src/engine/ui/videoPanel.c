@@ -21,6 +21,12 @@ static const Color FRAME_COLOR = {14, 15, 18, 230};
 static const Color BAND = {0, 0, 0, 160};
 static const Color SUBTITLE_TEXT = {245, 245, 240, 255};
 static const Color WHITE_TINT = {255, 255, 255, 255};
+static const Color PAUSE_SIGN = {245, 245, 240, 220};
+/* The sign of a paused cut-scene: two bars this tall, this wide and this far apart and inside. */
+static const float PAUSE_HEIGHT = 36.0F;
+static const float PAUSE_BAR = 11.0F;
+static const float PAUSE_GAP = 10.0F;
+static const float PAUSE_MARGIN = 28.0F;
 
 static void addPicture(PanelList* panel, const InterfaceVideo* video, PanelBox area) {
     if (video->picture == NULL) {
@@ -80,9 +86,17 @@ void videoPanelDescribeCutscene(PanelList* panel, const Fonts* fonts, float wind
     }
     float width = (float)video->width * scale;
     float height = (float)video->height * scale;
-    addPicture(
-        panel, video,
-        panelBox((windowWidth - width) / 2.0F, (windowHeight - height) / 2.0F, width, height));
+    float left = (windowWidth - width) / 2.0F;
+    float top = (windowHeight - height) / 2.0F;
+    addPicture(panel, video, panelBox(left, top, width, height));
+    if (video->paused) {
+        float signLeft = left + PAUSE_MARGIN;
+        float signTop = top + PAUSE_MARGIN;
+        panelAddBox(panel, panelBox(signLeft, signTop, PAUSE_BAR, PAUSE_HEIGHT), PAUSE_SIGN);
+        panelAddBox(panel,
+                    panelBox(signLeft + PAUSE_BAR + PAUSE_GAP, signTop, PAUSE_BAR, PAUSE_HEIGHT),
+                    PAUSE_SIGN);
+    }
     addSubtitle(panel, fonts, video->subtitle, windowWidth / 2.0F, windowHeight * 0.92F,
                 windowWidth * SUBTITLE_SHARE);
 }
@@ -92,10 +106,12 @@ void videoPanelDescribeCorner(PanelList* panel, const Fonts* fonts, float mapWid
     float width = CORNER_WIDTH;
     float height = video->width > 0 ? width * (float)video->height / (float)video->width : 0.0F;
     float left = mapWidth - CORNER_GAP - width;
-    panelAddBox(
-        panel,
-        panelBox(left - FRAME, CORNER_GAP - FRAME, width + 2.0F * FRAME, height + 2.0F * FRAME),
-        FRAME_COLOR);
+    if (!video->transparent) {
+        panelAddBox(
+            panel,
+            panelBox(left - FRAME, CORNER_GAP - FRAME, width + 2.0F * FRAME, height + 2.0F * FRAME),
+            FRAME_COLOR);
+    }
     addPicture(panel, video, panelBox(left, CORNER_GAP, width, height));
     float subtitleWidth = width + 80.0F;
     if (video->subtitle != NULL && fonts != NULL) {

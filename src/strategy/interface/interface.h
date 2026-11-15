@@ -5,6 +5,7 @@
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/ui/tooltip.h"
+#include "engine/video/videoControls.h"
 #include "strategy/interface/interfaceView.h"
 #include "strategy/interface/sidebar.h"
 #include "strategy/render/renderer.h"
@@ -111,8 +112,12 @@ typedef struct Interface {
     /* F5 asks for a quick save and F9 for a quick load, which the program carries out. */
     bool quickSaveAsked;
     bool quickLoadAsked;
-    /* Escape or Space during a cut-scene asks to skip it. */
-    bool skipAsked;
+    /*
+     * What the player asked of a cut-scene: Escape or the skip key ends it,
+     * P pauses it, and the scrolling keys left and right go back and ahead
+     * (videoControls.h). The program carries it out and clears it.
+     */
+    VideoControls cutsceneControls;
     /* A short notice, such as "Game saved", shows at the top of the map for a moment. */
     char notice[INTERFACE_NOTICE_CAPACITY];
     float noticeAge;

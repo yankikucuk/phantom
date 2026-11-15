@@ -33,6 +33,20 @@ static void takeNextPicture(VideoPlayer* player) {
     player->picturesEnded = !player->hasNext;
 }
 
+/* Uploads the next picture, if there is one, and decodes the one after it. */
+static void showNextPicture(VideoPlayer* player) {
+    if (!player->hasNext) {
+        return;
+    }
+    player->picturesShown++;
+    if (player->picture != NULL) {
+        graphicsUpdateVideo(player->platform, player->picture, player->next.planes,
+                            player->next.strides);
+        player->pictureUploaded = true;
+    }
+    takeNextPicture(player);
+}
+
 VideoPlayer* videoPlayerOpen(Platform* platform, const char* videoPath, const char* subtitlePath,
                              double soundLatency, char* error, size_t errorCapacity) {
     VideoPlayer* player = calloc(1, sizeof *player);
@@ -133,13 +147,7 @@ void videoPlayerAdvance(VideoPlayer* player, double seconds) {
      * within one frame, and the latest due picture is the one that shows.
      */
     while (player->hasNext && player->next.time <= now) {
-        player->picturesShown++;
-        if (player->picture != NULL) {
-            graphicsUpdateVideo(player->platform, player->picture, player->next.planes,
-                                player->next.strides);
-            player->pictureUploaded = true;
-        }
-        takeNextPicture(player);
+        showNextPicture(player);
     }
 }
 
@@ -194,6 +202,8 @@ bool videoPlayerSeek(VideoPlayer* player, double seconds) {
     player->reportedTime = target;
     player->soundFramesTaken = (uint64_t)(target * VIDEO_SOUND_RATE);
     player->soundEnded = !player->info.hasSound;
+    /* The picture at the target shows at once, so a paused video shows where it went. */
     takeNextPicture(player);
+    showNextPicture(player);
     return true;
 }

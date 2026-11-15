@@ -89,7 +89,8 @@ bool videoPlayerPaused(const VideoPlayer* player);
  * Goes to the time in seconds, kept within the video: the decoder finds
  * the key picture before it through the file's cues and decodes on to the
  * time (videoDecoderSeek), and the clock, the picture and the sound start
- * again from there. The sound that the mixer queued for the sound card
+ * again from there; the picture at the time shows at once, also while the
+ * video is paused. The sound that the mixer queued for the sound card
  * before the seek is still heard, for the latency that the clock already
  * leaves out. It returns false when the video cannot seek, because its
  * file has no cues; the video then plays on where it was.
