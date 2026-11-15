@@ -193,11 +193,16 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
     switch (message->kind) {
     case NET_HELLO:
         message->version = (uint32_t)byteReadNumber(reader, 4);
-        /* An older client stops after its name; the version check then refuses it plainly. */
         byteReadText(reader, message->text, sizeof message->text);
         if (message->version == NET_PROTOCOL_VERSION) {
             byteReadText(reader, message->engineVersion, sizeof message->engineVersion);
             message->number = byteReadNumber(reader, 8);
+        } else {
+            /*
+             * Another version may write anything after the name, so the rest
+             * is passed over; the version check then refuses the client plainly.
+             */
+            (void)byteRead(reader, byteReaderRemaining(reader));
         }
         return true;
     case NET_WELCOME:

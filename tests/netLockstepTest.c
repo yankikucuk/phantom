@@ -49,6 +49,62 @@ static NetLobby twoPlayerLobby(void) {
     return lobby;
 }
 
+/*
+ * The greeting of a client of another protocol version must still be read,
+ * so the relay can refuse it with a reason instead of leaving it waiting.
+ * Older clients wrote the engine's version and the definitions hash after
+ * the name as this one does, and a newer one may write more.
+ */
+static void testHelloOfOtherVersions(const NetMessage* hello) {
+    NetMessage* other = newMessage(NET_HELLO);
+    *other = *hello;
+    strcpy(other->engineVersion, "0.1.0 (older)");
+    other->number = 99;
+    for (uint32_t version = NET_PROTOCOL_VERSION - 1; version <= NET_PROTOCOL_VERSION + 1;
+         version += 2) {
+        other->version = version;
+        ByteWriter writer = {0};
+        CHECK(netEncode(other, &writer));
+        if (version > NET_PROTOCOL_VERSION) {
+            byteWriteNumber(&writer, 0xABCDEF, 4);
+        }
+        NetMessage* read = newMessage(0);
+        CHECK(netDecode(writer.bytes, writer.size, read));
+        CHECK(read->kind == NET_HELLO && read->version == version &&
+              strcmp(read->text, hello->text) == 0);
+        free(read);
+        byteWriterRelease(&writer);
+    }
+    free(other);
+}
+
+/* The messages of the tenth milestone: chat, the relay's clock and the input delay it sets. */
+static void testChatPingAndDelay(void) {
+    NetMessage* chat = newMessage(NET_CHAT);
+    chat->slot = 3;
+    strcpy(chat->text, "gg");
+    NetMessage* copy = roundTrip(chat);
+    CHECK(copy->slot == 3 && strcmp(copy->text, "gg") == 0);
+    free(copy);
+    NetMessage* ping = newMessage(NET_PING);
+    ping->number = 0xFEDCBA98;
+    copy = roundTrip(ping);
+    CHECK(copy->number == 0xFEDCBA98);
+    free(copy);
+    NetMessage* delay = newMessage(NET_INPUT_DELAY_SET);
+    delay->number = NET_MAX_INPUT_DELAY;
+    copy = roundTrip(delay);
+    CHECK(copy->number == NET_MAX_INPUT_DELAY);
+    free(copy);
+    /* A delay outside the relay's limits is refused. */
+    uint8_t tooLong[] = {NET_INPUT_DELAY_SET, NET_MAX_INPUT_DELAY + 1};
+    uint8_t none[] = {NET_INPUT_DELAY_SET, 0};
+    CHECK(!netDecode(tooLong, sizeof tooLong, delay) && !netDecode(none, sizeof none, delay));
+    free(chat);
+    free(ping);
+    free(delay);
+}
+
 static void testMessages(void) {
     NetMessage* hello = newMessage(NET_HELLO);
     hello->version = NET_PROTOCOL_VERSION;
@@ -57,6 +113,7 @@ static void testMessages(void) {
     CHECK(copy->kind == NET_HELLO && copy->version == NET_PROTOCOL_VERSION &&
           strcmp(copy->text, "Yankı") == 0);
     free(copy);
+    testHelloOfOtherVersions(hello);
 
     NetMessage* start = newMessage(NET_START);
     start->lobby = twoPlayerLobby();
@@ -281,6 +338,7 @@ static void testChangingDelay(void) {
 
 int main(void) {
     testMessages();
+    testChatPingAndDelay();
     testLockstep();
     testPayloadAndResuming();
     testChangingDelay();

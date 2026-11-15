@@ -128,7 +128,8 @@ static void welcome(NetServer* server, uint32_t peer, const NetMessage* hello) {
         strcmp(hello->engineVersion, netEngineVersion()) != 0) {
         snprintf(reason, sizeof reason, "the host runs Phantom %s, and this machine %s",
                  netEngineVersion(),
-                 hello->version == NET_PROTOCOL_VERSION ? hello->engineVersion : "an older one");
+                 hello->version == NET_PROTOCOL_VERSION ? hello->engineVersion
+                                                        : "one of another protocol version");
         serverRefuse(server, peer, reason);
         return;
     }
