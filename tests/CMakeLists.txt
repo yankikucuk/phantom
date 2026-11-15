@@ -434,3 +434,13 @@ if(UNIX)
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/headlessJoinResume.sh $<TARGET_FILE:testGame>
             ${testGameFolder}/data ${CMAKE_CURRENT_BINARY_DIR} 44125)
 endif()
+
+# Every test keeps the player's files (saved games, autosaves, settings,
+# multiplayer starts) in a folder of its own inside the build tree, through
+# PHANTOM_USER_FOLDER, so the tests never touch the files of the person
+# running them and tests that run at once never share them.
+get_property(phantomTests DIRECTORY PROPERTY TESTS)
+foreach(phantomTest IN LISTS phantomTests)
+    set_property(TEST ${phantomTest} APPEND PROPERTY ENVIRONMENT
+        "PHANTOM_USER_FOLDER=${CMAKE_CURRENT_BINARY_DIR}/userFolders/${phantomTest}")
+endforeach()

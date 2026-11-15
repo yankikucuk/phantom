@@ -179,8 +179,10 @@ void platformSleep(uint32_t milliseconds);
  * as saved games, ending in a path separator, and creates it when needed.
  * The folder belongs to the user and lies outside the game's own folder,
  * for example in Application Support on macOS and in AppData on Windows.
- * It returns false and prints the reason when there is none or it does
- * not fit the buffer.
+ * The environment variable PHANTOM_USER_FOLDER, when set and not empty,
+ * names another folder instead, which the tests use so that they never
+ * touch the files of the person running them. It returns false and prints
+ * the reason when there is none or it does not fit the buffer.
  */
 bool platformUserFolder(const char* gameTitle, char* folder, size_t capacity);
 

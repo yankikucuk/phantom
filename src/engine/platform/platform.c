@@ -319,7 +319,38 @@ void platformSleep(uint32_t milliseconds) {
     SDL_Delay(milliseconds);
 }
 
+/*
+ * Writes the folder that PHANTOM_USER_FOLDER names, ending in a path
+ * separator and created when needed, or returns false when the variable
+ * is not set. A folder that cannot be made or does not fit is refused with
+ * a message, and *refused tells so.
+ */
+static bool overriddenUserFolder(char* folder, size_t capacity, bool* refused) {
+    *refused = false;
+    const char* override = SDL_getenv("PHANTOM_USER_FOLDER");
+    if (override == NULL || override[0] == '\0') {
+        return false;
+    }
+    size_t length = SDL_strlen(override);
+    bool endsInSeparator = override[length - 1] == '/' || override[length - 1] == '\\';
+    if (length + (endsInSeparator ? 0 : 1) >= capacity) {
+        fprintf(stderr, "phantom: PHANTOM_USER_FOLDER has too long a path\n");
+        *refused = true;
+        return true;
+    }
+    SDL_snprintf(folder, capacity, "%s%s", override, endsInSeparator ? "" : "/");
+    if (!SDL_CreateDirectory(folder)) {
+        platformPrintError("creating the folder that PHANTOM_USER_FOLDER names");
+        *refused = true;
+    }
+    return true;
+}
+
 bool platformUserFolder(const char* gameTitle, char* folder, size_t capacity) {
+    bool refused = false;
+    if (overriddenUserFolder(folder, capacity, &refused)) {
+        return !refused;
+    }
     char* path = SDL_GetPrefPath("Phantom", gameTitle);
     if (path == NULL) {
         platformPrintError("finding the folder for saved games");
