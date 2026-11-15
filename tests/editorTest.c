@@ -339,6 +339,37 @@ static void testRoads(const TestGame* game) {
     editorClose(&document);
 }
 
+/*
+ * A road of about 1500 cells, back and forth across a map of the largest
+ * width, is found near its far end too, where the search once stopped
+ * after the first thousand cells.
+ */
+static void testLongRoad(const TestGame* game) {
+    EditorDocument document;
+    char error[512];
+    CHECK(editorCreate(&document, game->definitions, &game->set, 512, 64, error, sizeof error));
+    editorBeginStroke(&document);
+    CHECK(editorBeginRoad(&document, "road", 5.0F, 10.0F, 1.0F));
+    /* Right along row 10, up to row 20, back left, up to row 30 and right again. */
+    static const int corners[][2] = {{500, 10}, {500, 20}, {5, 20}, {5, 30}, {500, 30}};
+    int x = 5;
+    int y = 10;
+    for (size_t corner = 0; corner < sizeof corners / sizeof corners[0]; corner++) {
+        while (x != corners[corner][0] || y != corners[corner][1]) {
+            x += x < corners[corner][0] ? 1 : (x > corners[corner][0] ? -1 : 0);
+            y += y < corners[corner][1] ? 1 : (y > corners[corner][1] ? -1 : 0);
+            (void)editorExtendRoad(&document, (float)x, (float)y, 2.0F);
+        }
+    }
+    editorFinishRoad(&document);
+    editorEndStroke(&document);
+    CHECK(document.map.roadCount == 1);
+    CHECK(!editorRemoveRoadNear(&document, 400.0F, 45.0F, 1.0F));
+    CHECK(editorRemoveRoadNear(&document, 400.0F, 30.0F, 1.0F));
+    CHECK(document.map.roadCount == 0);
+    editorClose(&document);
+}
+
 /* A stroke whose brushes cross several tiles is one step, and undo gives back the same bytes. */
 static void testUndoRedo(const TestGame* game) {
     EditorDocument document;
@@ -518,6 +549,7 @@ int main(void) {
     testHeights(&game);
     testLooks(&game);
     testRoads(&game);
+    testLongRoad(&game);
     testSave(&game);
     free(game.definitions);
     puts("editorTest passed");

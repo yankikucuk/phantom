@@ -12,7 +12,7 @@
  */
 
 enum {
-    /* A road is looked for along its curve at points this many world units apart. */
+    /* A road is looked for along its curve through at most this many points. */
     ROAD_SEARCH_POINTS = 4096,
 };
 
@@ -219,14 +219,32 @@ void editorFinishRoad(EditorDocument* document) {
     }
 }
 
-/* Tells whether the road's curve passes within the reach of the place. */
+/* Returns the distance from the place to the straight piece between two points. */
+static float distanceToPiece(CurvePoint from, CurvePoint to, float x, float y) {
+    float alongX = to.x - from.x;
+    float alongY = to.y - from.y;
+    float lengthSquared = alongX * alongX + alongY * alongY;
+    float share = lengthSquared > 0.0F
+                      ? ((x - from.x) * alongX + (y - from.y) * alongY) / lengthSquared
+                      : 0.0F;
+    share = fminf(fmaxf(share, 0.0F), 1.0F);
+    return hypotf(from.x + alongX * share - x, from.y + alongY * share - y);
+}
+
+/*
+ * Tells whether the road's curve passes within the reach of the place. The
+ * curve is walked a quarter of a cell at a time, or in longer steps when
+ * the road is too long for the points the search holds, so its far end is
+ * searched too; the pieces between the points stand for the curve.
+ */
 static bool roadPassesNear(const GameMap* map, const MapRoad* road, float x, float y, float reach) {
     static CurvePoint points[MAP_MAX_ROAD_POINTS];
     static CurvePoint samples[ROAD_SEARCH_POINTS];
     uint32_t count = roadPoints(map, road, points, MAP_MAX_ROAD_POINTS);
-    uint32_t sampled = roadCurveSample(points, count, 0.25F, samples, ROAD_SEARCH_POINTS);
-    for (uint32_t number = 0; number < sampled; number++) {
-        if (hypotf(samples[number].x - x, samples[number].y - y) <= reach) {
+    float spacing = fmaxf(0.25F, roadCurveLength(points, count) / (ROAD_SEARCH_POINTS - 2));
+    uint32_t sampled = roadCurveSample(points, count, spacing, samples, ROAD_SEARCH_POINTS);
+    for (uint32_t number = 1; number < sampled; number++) {
+        if (distanceToPiece(samples[number - 1], samples[number], x, y) <= reach) {
             return true;
         }
     }
