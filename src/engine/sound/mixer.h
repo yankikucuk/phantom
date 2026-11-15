@@ -98,6 +98,13 @@ typedef struct Mixer {
     Listener listener;
     /* The music that plays, or NULL; the mixer owns it. */
     MusicStream* music;
+    /*
+     * The music that fades out while the new music fades in, or NULL, and
+     * how far the crossfade has come of its length, in frames.
+     */
+    MusicStream* fadingMusic;
+    uint32_t fadeLength;
+    uint32_t fadePosition;
     /* The stream that plays, if its function is set; its owner keeps it. */
     MixerStream stream;
     /* The number of frames rendered so far, the mixer's clock. */
@@ -121,8 +128,17 @@ bool mixerPlay(Mixer* mixer, const SoundStart* start);
 /* Plays a stream from now on, or stops the stream when its function is NULL. */
 void mixerSetStream(Mixer* mixer, MixerStream stream);
 
-/* Replaces the music, which the mixer then owns, or stops it when the stream is NULL. */
+/* Replaces the music at once, which the mixer then owns, or stops it when the stream is NULL. */
 void mixerSetMusic(Mixer* mixer, MusicStream* music);
+
+/*
+ * Crossfades from the music that plays to the new one over the frames: the
+ * old fades out while the new fades in, along curves that keep the loudness
+ * even, and the old closes when the crossfade ends. Without music playing,
+ * or with no frames, the new music starts at once. A crossfade that was
+ * still under way ends at once, its old music closed.
+ */
+void mixerFadeToMusic(Mixer* mixer, MusicStream* music, uint32_t frames);
 
 /*
  * Adds the next frames of every sound and the music into the buffer, as

@@ -490,3 +490,15 @@ opponents out, since the replay holds their commands, and goes on with the
 recorded commands, checking every stored hash. A replay and a saved game
 both bring a start, so loading one into the other is refused. Replays of
 the earlier versions play as before.
+
+### F3. Music crossfades
+
+Core (`engine/sound/mixer.c`). `mixerFadeToMusic` keeps the piece that
+plays as the fading one and lets the new piece in over the given frames,
+the new along a sine and the old along a cosine of the same quarter turn,
+so their powers add to one and the loudness holds through the change; the
+old stream closes when the crossfade ends, and a second change during a
+crossfade ends the first at once. Without music playing the new piece
+starts at once, and `mixerSetMusic` still changes at once. The toolkit's
+game audio crossfades over two seconds whenever the music changes, as a
+mission's `playMusic` asks.

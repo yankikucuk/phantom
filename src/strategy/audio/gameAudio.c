@@ -14,6 +14,8 @@ enum {
     QUEUED_FRAMES = SOUND_RATE * 60 / 1000,
     /* Frames are mixed in blocks of ten milliseconds. */
     BLOCK_FRAMES = SOUND_RATE / 100,
+    /* A new piece of music crossfades from the one before over this many seconds. */
+    MUSIC_CROSSFADE_SECONDS = 2,
 };
 
 /*
@@ -327,7 +329,8 @@ bool gameAudioPlayMusic(GameAudio* audio, const char* name) {
             fprintf(stderr, "phantom: %s\n", error);
             return false;
         }
-        mixerSetMusic(&audio->mixer, stream);
+        /* A piece that takes over from another crossfades into it, as missions change music. */
+        mixerFadeToMusic(&audio->mixer, stream, MUSIC_CROSSFADE_SECONDS * SOUND_RATE);
         return true;
     }
     return false;

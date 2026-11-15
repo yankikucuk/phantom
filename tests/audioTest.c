@@ -140,6 +140,44 @@ static void testMusic(void) {
     CHECK(strstr(error, "48 kHz") != NULL);
 }
 
+/* Returns the loudest sample of the next frames that the mixer renders. */
+static float renderedPeak(Mixer* mixer, uint32_t frames) {
+    float* buffer = malloc(sizeof(float) * 2 * frames);
+    CHECK(buffer != NULL);
+    mixerRender(mixer, buffer, frames);
+    float peak = peakOf(buffer, (size_t)2 * frames);
+    free(buffer);
+    return peak;
+}
+
+/*
+ * A crossfade starts with the old piece at its full level and ends with the
+ * new one alone, after which the old piece is closed; without music playing,
+ * the new piece starts at once.
+ */
+static void testCrossfade(void) {
+    char error[SOUND_ERROR_CAPACITY];
+    Mixer* mixer = malloc(sizeof *mixer);
+    CHECK(mixer != NULL);
+    mixerCreate(mixer);
+    MusicStream* reference = musicStreamOpen(FLAC_TONE, error, sizeof error);
+    CHECK(reference != NULL);
+    mixerSetMusic(mixer, reference);
+    float tonePeak = renderedPeak(mixer, TENTH_OF_A_SECOND);
+    mixerSetMusic(mixer, NULL);
+
+    mixerFadeToMusic(mixer, musicStreamOpen(FLAC_TONE, error, sizeof error), SOUND_RATE / 5);
+    CHECK(mixer->music != NULL && mixer->fadingMusic == NULL);
+    mixerFadeToMusic(mixer, musicStreamOpen(OPUS_PATH, error, sizeof error), SOUND_RATE / 5);
+    CHECK(mixer->fadingMusic != NULL);
+    CHECK(near(renderedPeak(mixer, SOUND_RATE / 100), tonePeak, 0.1F));
+    renderedPeak(mixer, SOUND_RATE / 5);
+    CHECK(mixer->fadingMusic == NULL);
+    CHECK(near(renderedPeak(mixer, TENTH_OF_A_SECOND), 0.3F, 0.05F));
+    mixerDestroy(mixer);
+    free(mixer);
+}
+
 /* A sound of the given length whose every sample holds the value. */
 static Sound constantSound(uint32_t frameCount, float value) {
     Sound sound = {malloc(sizeof(float) * frameCount), frameCount, 1};
@@ -244,6 +282,7 @@ int main(void) {
     testWavResampling();
     testOpus();
     testMusic();
+    testCrossfade();
     testPanning();
     Mixer* mixer = malloc(sizeof *mixer);
     CHECK(mixer != NULL);

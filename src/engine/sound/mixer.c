@@ -27,7 +27,9 @@ void mixerCreate(Mixer* mixer) {
 
 void mixerDestroy(Mixer* mixer) {
     musicStreamClose(mixer->music);
+    musicStreamClose(mixer->fadingMusic);
     mixer->music = NULL;
+    mixer->fadingMusic = NULL;
     mixer->voiceCount = 0;
 }
 
@@ -37,7 +39,21 @@ void mixerSetStream(Mixer* mixer, MixerStream stream) {
 
 void mixerSetMusic(Mixer* mixer, MusicStream* music) {
     musicStreamClose(mixer->music);
+    musicStreamClose(mixer->fadingMusic);
     mixer->music = music;
+    mixer->fadingMusic = NULL;
+}
+
+void mixerFadeToMusic(Mixer* mixer, MusicStream* music, uint32_t frames) {
+    if (mixer->music == NULL || frames == 0) {
+        mixerSetMusic(mixer, music);
+        return;
+    }
+    musicStreamClose(mixer->fadingMusic);
+    mixer->fadingMusic = mixer->music;
+    mixer->music = music;
+    mixer->fadeLength = frames;
+    mixer->fadePosition = 0;
 }
 
 void mixerPlacedGains(const Listener* listener, float x, float y, float* left, float* right) {
@@ -176,15 +192,52 @@ static void addVoice(const Mixer* mixer, const MixerVoice* voice, float* frames,
     }
 }
 
-static void addMusic(Mixer* mixer, float* frames, uint32_t frameCount) {
+/*
+ * Returns the gain of the music fading in at the frame of a crossfade; the
+ * music fading out takes the other half of the quarter turn, so the sum of
+ * their powers stays one.
+ */
+static float fadeInGain(uint32_t position, uint32_t length) {
+    float share = length > 0 ? (float)position / (float)length : 1.0F;
+    return sinf(fminf(share, 1.0F) * QUARTER_TURN);
+}
+
+/*
+ * Adds a music stream's next frames with the gain of each frame, which a
+ * crossfade gives: rising for the music that fades in, falling for the
+ * other; outside a crossfade every frame has full gain.
+ */
+static void addMusicStream(MusicStream* music, float* frames, uint32_t frameCount, float volume,
+                           const Mixer* mixer, bool fadingIn) {
     float block[MUSIC_BLOCK * MIXER_CHANNELS];
-    float volume = mixer->volumes[SOUND_MUSIC];
     for (uint32_t done = 0; done < frameCount; done += MUSIC_BLOCK) {
         uint32_t count = frameCount - done < MUSIC_BLOCK ? frameCount - done : MUSIC_BLOCK;
-        musicStreamRead(mixer->music, block, count);
-        for (uint32_t sample = 0; sample < count * MIXER_CHANNELS; sample++) {
-            frames[done * MIXER_CHANNELS + sample] += block[sample] * volume;
+        musicStreamRead(music, block, count);
+        for (uint32_t frame = 0; frame < count; frame++) {
+            float gain = 1.0F;
+            if (mixer->fadingMusic != NULL) {
+                float in = fadeInGain(mixer->fadePosition + done + frame, mixer->fadeLength);
+                gain = fadingIn ? in : cosf(asinf(in));
+            }
+            for (uint32_t channel = 0; channel < MIXER_CHANNELS; channel++) {
+                uint32_t sample = frame * MIXER_CHANNELS + channel;
+                frames[done * MIXER_CHANNELS + sample] += block[sample] * volume * gain;
+            }
         }
+    }
+}
+
+static void addMusic(Mixer* mixer, float* frames, uint32_t frameCount) {
+    float volume = mixer->volumes[SOUND_MUSIC];
+    addMusicStream(mixer->music, frames, frameCount, volume, mixer, true);
+    if (mixer->fadingMusic == NULL) {
+        return;
+    }
+    addMusicStream(mixer->fadingMusic, frames, frameCount, volume, mixer, false);
+    mixer->fadePosition += frameCount;
+    if (mixer->fadePosition >= mixer->fadeLength) {
+        musicStreamClose(mixer->fadingMusic);
+        mixer->fadingMusic = NULL;
     }
 }
 
