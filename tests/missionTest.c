@@ -269,6 +269,34 @@ static void testEvents(void) {
     closeStage(stage);
 }
 
+static const char* const WIDE_AREA_SCRIPT =
+    "function mission.onStart()\n"
+    "    mission.watchArea('wide', 10, 10, 2147483647, 2147483647)\n"
+    "end\n"
+    "function mission.onUnitEntersArea(area, unit)\n"
+    "    local largest = 9223372036854775807\n"
+    "    assert(#world.unitsInArea(1, 1, largest, largest, 0) == 1)\n"
+    "    mission.setObjective(area, unit.type)\n"
+    "end\n";
+
+/*
+ * An area as wide as an area may be reaches beyond the map's far edge, so
+ * a unit inside the map beyond its corner enters it, although the corner
+ * plus the size does not fit 32 bits; a rectangle that world.unitsInArea
+ * searches holds it too, although its corner plus its size does not fit
+ * 64 bits.
+ */
+static void testWideArea(void) {
+    Stage* stage = openStage(WIDE_AREA_SCRIPT);
+    worldSpawn(&stage->world, TEST_DUMMY, 1, testCellCentre(20, 20), 0);
+    step(stage, 1);
+    checkNoErrors(stage);
+    uint8_t state = 0;
+    const char* text = objectiveText(stage, "wide", &state);
+    CHECK(text != NULL && strcmp(text, "dummy") == 0);
+    closeStage(stage);
+}
+
 static const char* const QUERY_SCRIPT =
     "function mission.onStart()\n"
     "    local ids = world.createUnits(2, 'dummy', 20, 20, 3, 90)\n"
@@ -725,6 +753,7 @@ int main(void) {
     testSandbox();
     testBudgetAndMemory();
     testEvents();
+    testWideArea();
     testQueriesAndActions();
     testCreateBuildings();
     testRandomNumbers();

@@ -402,6 +402,16 @@ static void hand(MissionVisitor visitor, const MissionUnit* unit) {
     }
 }
 
+/*
+ * Tells whether the coordinate lies in the span from the start over the
+ * size. The distance from the start is taken unsigned, because the start
+ * plus the size, as a script may give them, can overflow 64 bits.
+ */
+static bool spanHolds(int64_t start, int64_t size, int64_t coordinate) {
+    return coordinate >= start && size > 0 &&
+           (uint64_t)coordinate - (uint64_t)start < (uint64_t)size;
+}
+
 const char* missionUnitsInRectangle(const Mission* mission, int64_t x, int64_t y, int64_t width,
                                     int64_t height, int64_t player, MissionVisitor visitor) {
     if (player != 0 && !isPlayer(mission, player)) {
@@ -416,7 +426,7 @@ const char* missionUnitsInRectangle(const Mission* mission, int64_t x, int64_t y
         }
         int64_t cellX = fixedFloor(world->positions[index].x);
         int64_t cellY = fixedFloor(world->positions[index].y);
-        if (cellX >= x && cellX < x + width && cellY >= y && cellY < y + height) {
+        if (spanHolds(x, width, cellX) && spanHolds(y, height, cellY)) {
             MissionUnit unit = missionDescribe(mission, index);
             hand(visitor, &unit);
         }

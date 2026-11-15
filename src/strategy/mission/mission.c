@@ -234,8 +234,13 @@ void missionStart(Mission* mission) {
     dispatch(mission, (HandlerCall){.mission = mission, .kind = HANDLER_START});
 }
 
+/*
+ * Tells whether the cell lies in the area. The far edges are summed in 64
+ * bits, because an area may be as wide as INT32_MAX cells from any corner.
+ */
 static bool areaHolds(const MissionArea* area, int32_t x, int32_t y) {
-    return x >= area->x && x < area->x + area->width && y >= area->y && y < area->y + area->height;
+    return x >= area->x && x < (int64_t)area->x + area->width && y >= area->y &&
+           y < (int64_t)area->y + area->height;
 }
 
 static void setInside(MissionArea* area, uint32_t index, bool inside) {
