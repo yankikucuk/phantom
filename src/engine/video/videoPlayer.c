@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static const double NANOSECONDS_PER_SECOND = 1e9;
 
@@ -24,6 +25,7 @@ struct VideoPlayer {
     bool soundEnded;
     /* The time that the caller reported, which sets the clock without sound. */
     double reportedTime;
+    bool paused;
 };
 
 static void takeNextPicture(VideoPlayer* player) {
@@ -48,7 +50,15 @@ VideoPlayer* videoPlayerOpen(Platform* platform, const char* videoPath, const ch
     player->info = videoDecoderInfo(player->decoder);
     player->soundEnded = !player->info.hasSound;
     if (platform != NULL) {
-        player->picture = graphicsCreateVideo(platform, player->info.width, player->info.height);
+        GraphicsVideoFormat format = {
+            .width = player->info.width,
+            .height = player->info.height,
+            .bitDepth = player->info.bitDepth,
+            .fullRange = player->info.fullRange,
+            .hasAlpha = player->info.hasAlpha,
+            .alphaFullRange = player->info.alphaFullRange,
+        };
+        player->picture = graphicsCreateVideo(platform, &format);
         if (player->picture == NULL) {
             snprintf(error, errorCapacity, "%s: the pictures cannot go to the graphics card",
                      videoPath);
@@ -77,9 +87,17 @@ void videoPlayerClose(VideoPlayer* player) {
     free(player);
 }
 
+/*
+ * Gives the mixer the video's sound. A paused video gives silence and keeps
+ * its sound and its clock where they are.
+ */
 static uint32_t readSound(void* owner, float* frames, uint32_t frameCount) {
     VideoPlayer* player = owner;
     player->soundPlays = true;
+    if (player->paused) {
+        memset(frames, 0, sizeof(float) * 2 * frameCount);
+        return frameCount;
+    }
     uint32_t read = videoDecoderReadSound(player->decoder, frames, frameCount);
     player->soundFramesTaken += read;
     player->soundEnded = read < frameCount;
@@ -99,6 +117,9 @@ double videoPlayerTime(const VideoPlayer* player) {
 }
 
 void videoPlayerAdvance(VideoPlayer* player, double seconds) {
+    if (player->paused) {
+        return;
+    }
     /* Once the sound has ended, the reported time carries on from where the sound left off. */
     if (player->soundPlays && !player->soundEnded) {
         player->reportedTime = videoPlayerTime(player);
@@ -142,4 +163,37 @@ const char* videoPlayerSubtitle(const VideoPlayer* player) {
 
 uint32_t videoPlayerPicturesShown(const VideoPlayer* player) {
     return player->picturesShown;
+}
+
+double videoPlayerDuration(const VideoPlayer* player) {
+    return (double)player->info.duration / NANOSECONDS_PER_SECOND;
+}
+
+bool videoPlayerTransparent(const VideoPlayer* player) {
+    return player->info.hasAlpha;
+}
+
+void videoPlayerSetPaused(VideoPlayer* player, bool paused) {
+    player->paused = paused;
+}
+
+bool videoPlayerPaused(const VideoPlayer* player) {
+    return player->paused;
+}
+
+bool videoPlayerSeek(VideoPlayer* player, double seconds) {
+    double duration = videoPlayerDuration(player);
+    double target = seconds > 0.0 ? seconds : 0.0;
+    if (duration > 0.0 && target > duration) {
+        target = duration;
+    }
+    if (!videoDecoderSeek(player->decoder, (uint64_t)(target * NANOSECONDS_PER_SECOND))) {
+        return false;
+    }
+    /* The clock starts at the target, as if the sound before it had been taken already. */
+    player->reportedTime = target;
+    player->soundFramesTaken = (uint64_t)(target * VIDEO_SOUND_RATE);
+    player->soundEnded = !player->info.hasSound;
+    takeNextPicture(player);
+    return true;
 }

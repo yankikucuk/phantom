@@ -13,6 +13,8 @@ build itself never runs them.
 | `blender/modelKit.py` | The helpers that the model scripts of a game build their models with |
 | `video/makeTestVideo.sh` | Renders the test video of the proving ground in Blender and encodes it into WebM with ffmpeg |
 | `video/renderTestVideo.py` | The Blender script that films the test models for the test video |
+| `video/makeFormatTestVideos.sh` | Synthesizes the 10-bit and the transparent test videos with ffmpeg |
+| `video/muxAlphaWebm.py` | Joins a colour and an opacity WebM into one transparent WebM, the opacity in BlockAdditional 1 |
 | `terrain/makeTestDecals.py` | Draws the test decals of the proving ground (road, crater, tracks) as PNG files with the standard library alone |
 | `docs/makeReference.py` | Writes `docs/reference/c.md` and `docs/reference/lua.md` from the public headers and the Lua interfaces; `--check` fails when they are stale, as the test `referenceCheck` runs it |
 | `linux/testInDocker.sh` | Builds Phantom and runs its tests on Linux in a Debian container (`linux/Dockerfile`), with the repository mounted read-only and the build kept in a Docker volume; the tests that draw run on Mesa's lavapipe, or skip with `--no-gpu`; extra arguments go to ctest |
@@ -96,3 +98,13 @@ encodes them with the test music into `tests/game/data/videos/tour.webm`
 Opus sound, as `docs/decisions/cinematicVideo.md` decides. It needs
 Blender and an ffmpeg with the encoders libsvtav1 and libopus, and it takes
 a few minutes. The subtitles beside the videos are written by hand.
+
+`video/makeFormatTestVideos.sh` synthesizes two small videos of two
+seconds with ffmpeg's lavfi sources into `tests/fixtures/videos`:
+`deepColor.webm`, whose 10-bit pictures geq draws straight in
+`yuv420p10le` with a tone beside them, and `transparent.webm`, test bars
+whose opacity is a moving disc with a soft edge. No encoder writes the
+opacity of AV1 into WebM, so the script encodes the opacity as a second
+stream and `video/muxAlphaWebm.py` joins the two, as
+`docs/decisions/tenthMilestoneVideo.md` describes. Both need an ffmpeg
+with libsvtav1 and libopus; the muxer needs only Python.

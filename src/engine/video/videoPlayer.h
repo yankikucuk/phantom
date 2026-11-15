@@ -17,7 +17,9 @@
  * two stay together even when frames take long. A video without sound,
  * or whose sound is not played, follows the time that the caller reports.
  *
- * Videos lie outside the simulation, so nothing here changes the game.
+ * A video can be paused and can seek to a time, through the cues of its
+ * file. Videos lie outside the simulation, so nothing here changes the
+ * game.
  */
 typedef struct VideoPlayer VideoPlayer;
 
@@ -66,3 +68,30 @@ uint32_t videoPlayerPicturesShown(const VideoPlayer* player);
 
 /* Returns the time of the video now, in seconds. */
 double videoPlayerTime(const VideoPlayer* player);
+
+/* Returns the length of the video in seconds, or zero when the file does not say. */
+double videoPlayerDuration(const VideoPlayer* player);
+
+/* Tells whether the video's pictures carry an opacity, so the interface draws no frame behind. */
+bool videoPlayerTransparent(const VideoPlayer* player);
+
+/*
+ * Pauses the video or lets it go on. While it is paused, its clock and
+ * its picture stand still and its stream gives silence without using up
+ * the sound, so it goes on from the same place.
+ */
+void videoPlayerSetPaused(VideoPlayer* player, bool paused);
+
+/* Tells whether the video is paused. */
+bool videoPlayerPaused(const VideoPlayer* player);
+
+/*
+ * Goes to the time in seconds, kept within the video: the decoder finds
+ * the key picture before it through the file's cues and decodes on to the
+ * time (videoDecoderSeek), and the clock, the picture and the sound start
+ * again from there. The sound that the mixer queued for the sound card
+ * before the seek is still heard, for the latency that the clock already
+ * leaves out. It returns false when the video cannot seek, because its
+ * file has no cues; the video then plays on where it was.
+ */
+bool videoPlayerSeek(VideoPlayer* player, double seconds);

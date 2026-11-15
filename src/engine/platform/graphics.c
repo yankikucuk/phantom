@@ -17,6 +17,18 @@
  * render pass clears the target, draws the terrain and then the quads.
  */
 
+/*
+ * The four planes of a video: brightness at full size, two colour
+ * differences at half and the opacity at full size, or of one sample in an
+ * opaque video, whose shader ignores it.
+ */
+enum {
+    VIDEO_PLANES = 4,
+    VIDEO_OPACITY_PLANE = 3,
+    /* The largest sample of the sixteen-bit textures that hold more than 8 bits. */
+    SIXTEEN_BIT_MAXIMUM = 65535,
+};
+
 struct GraphicsTexture {
     SDL_GPUTexture* texture;
     Uint32 width;
@@ -260,7 +272,7 @@ bool graphicsStart(Platform* platform) {
     platform->flatNormals = createPixel(platform, 128, 128, 255, 255);
     platform->noGlow = createPixel(platform, 0, 0, 0, 0);
     platform->videoPipeline =
-        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, 3, 0);
+        createQuadPipeline(platform, &VIDEO_VERTEX_SHADER, &VIDEO_FRAGMENT_SHADER, VIDEO_PLANES, 1);
     platform->textPipeline =
         createQuadPipeline(platform, &TEXT_VERTEX_SHADER, &TEXT_FRAGMENT_SHADER, 1, 0);
     platform->terrainPipeline = createTerrainPipeline(platform);
@@ -539,35 +551,72 @@ void graphicsDestroyTexture(Platform* platform, GraphicsTexture* texture) {
 }
 
 /* Creates a buffer of the given usage and fills it. */
-/* The three planes of a video: brightness at full size and two colour differences at half. */
-enum {
-    VIDEO_PLANES = 3,
-};
+/*
+ * How the video shader turns a sampled texel into a code value and the
+ * code values into brightness, colour differences and opacity from 0 to 1,
+ * pushed as the fragment stage's uniform. Each range is the span of code
+ * values from black to white, or from the lowest to the highest
+ * difference, and the opacity counts only when alphaUsed is 1. The layout
+ * is two float4 of the shader's VideoLevels.
+ */
+typedef struct VideoLevelsUniform {
+    float codeScale;
+    float lumaBlack;
+    float lumaRange;
+    float chromaMiddle;
+    float chromaRange;
+    float alphaBlack;
+    float alphaRange;
+    float alphaUsed;
+} VideoLevelsUniform;
 
 struct GraphicsVideo {
     SDL_GPUTexture* planes[VIDEO_PLANES];
     Uint32 widths[VIDEO_PLANES];
     Uint32 heights[VIDEO_PLANES];
+    Uint32 bytesPerSample;
+    bool hasAlpha;
+    VideoLevelsUniform levels;
     /* The upload buffer holds one picture, its planes one after another without gaps. */
     SDL_GPUTransferBuffer* upload;
     Uint32 uploadSize;
 };
 
-GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t height) {
-    if (width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0) {
-        return NULL;
-    }
-    GraphicsVideo* video = calloc(1, sizeof *video);
-    if (video == NULL) {
-        return NULL;
+/* Works out the levels of the shader for the format, as GraphicsVideoFormat describes them. */
+static VideoLevelsUniform videoLevels(const GraphicsVideoFormat* format) {
+    float step = (float)(1U << (format->bitDepth - 8));
+    float maximum = (float)((1U << format->bitDepth) - 1);
+    VideoLevelsUniform levels = {
+        .codeScale = format->bitDepth > 8 ? (float)SIXTEEN_BIT_MAXIMUM : 255.0F,
+        .lumaBlack = format->fullRange ? 0.0F : 16.0F * step,
+        .lumaRange = format->fullRange ? maximum : 219.0F * step,
+        .chromaMiddle = 128.0F * step,
+        .chromaRange = format->fullRange ? maximum : 224.0F * step,
+        .alphaBlack = format->alphaFullRange ? 0.0F : 16.0F * step,
+        .alphaRange = format->alphaFullRange ? maximum : 219.0F * step,
+        .alphaUsed = format->hasAlpha ? 1.0F : 0.0F,
+    };
+    return levels;
+}
+
+static bool createVideoPlanes(Platform* platform, GraphicsVideo* video,
+                              const GraphicsVideoFormat* format) {
+    SDL_GPUTextureFormat textureFormat = video->bytesPerSample == 2
+                                             ? SDL_GPU_TEXTUREFORMAT_R16_UNORM
+                                             : SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    if (!SDL_GPUTextureSupportsFormat(platform->device, textureFormat, SDL_GPU_TEXTURETYPE_2D,
+                                      SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+        return false;
     }
     bool created = true;
     for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
-        video->widths[plane] = plane == 0 ? width : width / 2;
-        video->heights[plane] = plane == 0 ? height : height / 2;
+        bool half = plane == 1 || plane == 2;
+        bool single = plane == VIDEO_OPACITY_PLANE && !format->hasAlpha;
+        video->widths[plane] = single ? 1 : (half ? format->width / 2 : format->width);
+        video->heights[plane] = single ? 1 : (half ? format->height / 2 : format->height);
         SDL_GPUTextureCreateInfo info = {
             .type = SDL_GPU_TEXTURETYPE_2D,
-            .format = SDL_GPU_TEXTUREFORMAT_R8_UNORM,
+            .format = textureFormat,
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
             .width = video->widths[plane],
             .height = video->heights[plane],
@@ -576,8 +625,25 @@ GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t 
         };
         video->planes[plane] = SDL_CreateGPUTexture(platform->device, &info);
         created &= video->planes[plane] != NULL;
-        video->uploadSize += video->widths[plane] * video->heights[plane];
+        video->uploadSize += video->widths[plane] * video->heights[plane] * video->bytesPerSample;
     }
+    return created;
+}
+
+GraphicsVideo* graphicsCreateVideo(Platform* platform, const GraphicsVideoFormat* format) {
+    bool depthKnown = format->bitDepth == 8 || format->bitDepth == 10 || format->bitDepth == 12;
+    if (format->width == 0 || format->height == 0 || format->width % 2 != 0 ||
+        format->height % 2 != 0 || !depthKnown) {
+        return NULL;
+    }
+    GraphicsVideo* video = calloc(1, sizeof *video);
+    if (video == NULL) {
+        return NULL;
+    }
+    video->bytesPerSample = format->bitDepth > 8 ? 2 : 1;
+    video->hasAlpha = format->hasAlpha;
+    video->levels = videoLevels(format);
+    bool created = createVideoPlanes(platform, video, format);
     SDL_GPUTransferBufferCreateInfo uploadInfo = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                                                   .size = video->uploadSize};
     video->upload = created ? SDL_CreateGPUTransferBuffer(platform->device, &uploadInfo) : NULL;
@@ -589,8 +655,38 @@ GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t 
     return video;
 }
 
-bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[3],
-                         const ptrdiff_t strides[3]) {
+/*
+ * Copies the planes into the mapped upload buffer, row by row without the
+ * gaps of the strides, and writes where each begins. The single sample of
+ * an opaque video's opacity is written full. It returns how many planes it
+ * copied: a transparent video whose opacity is missing copies three.
+ */
+static uint32_t copyVideoPlanes(const GraphicsVideo* video, uint8_t* mapped,
+                                const uint8_t* const planes[4], const ptrdiff_t strides[4],
+                                Uint32 offsets[VIDEO_PLANES]) {
+    Uint32 offset = 0;
+    uint32_t copied = 0;
+    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+        offsets[plane] = offset;
+        Uint32 rowBytes = video->widths[plane] * video->bytesPerSample;
+        if (plane == VIDEO_OPACITY_PLANE && !video->hasAlpha) {
+            memset(mapped + offset, 0xFF, rowBytes);
+        } else if (planes[plane] == NULL) {
+            break;
+        } else {
+            for (Uint32 row = 0; row < video->heights[plane]; row++) {
+                memcpy(mapped + offset + (size_t)row * rowBytes,
+                       planes[plane] + (ptrdiff_t)row * strides[plane], rowBytes);
+            }
+        }
+        offset += rowBytes * video->heights[plane];
+        copied++;
+    }
+    return copied;
+}
+
+bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[4],
+                         const ptrdiff_t strides[4]) {
     /* Cycling lets the card keep reading the last picture while this one is written. */
     uint8_t* mapped = SDL_MapGPUTransferBuffer(platform->device, video->upload, true);
     SDL_GPUCommandBuffer* commands =
@@ -603,18 +699,10 @@ bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t
         return false;
     }
     Uint32 offsets[VIDEO_PLANES];
-    Uint32 offset = 0;
-    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
-        offsets[plane] = offset;
-        for (Uint32 row = 0; row < video->heights[plane]; row++) {
-            memcpy(mapped + offset, planes[plane] + (ptrdiff_t)row * strides[plane],
-                   video->widths[plane]);
-            offset += video->widths[plane];
-        }
-    }
+    uint32_t copied = copyVideoPlanes(video, mapped, planes, strides, offsets);
     SDL_UnmapGPUTransferBuffer(platform->device, video->upload);
     SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(commands);
-    for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+    for (uint32_t plane = 0; plane < copied; plane++) {
         SDL_GPUTextureTransferInfo source = {.transfer_buffer = video->upload,
                                              .offset = offsets[plane]};
         SDL_GPUTextureRegion destination = {.texture = video->planes[plane],
@@ -1226,11 +1314,11 @@ static SDL_GPUGraphicsPipeline* pipelineOf(const Platform* platform, const Graph
 static void bindRunTextures(SDL_GPURenderPass* pass, const Platform* platform,
                             const GraphicsDraw* draw) {
     if (draw->video != NULL) {
-        SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES] = {
-            {draw->video->planes[0], platform->spriteSampler},
-            {draw->video->planes[1], platform->spriteSampler},
-            {draw->video->planes[2], platform->spriteSampler},
-        };
+        SDL_GPUTextureSamplerBinding samplers[VIDEO_PLANES];
+        for (uint32_t plane = 0; plane < VIDEO_PLANES; plane++) {
+            samplers[plane] =
+                (SDL_GPUTextureSamplerBinding){draw->video->planes[plane], platform->spriteSampler};
+        }
         SDL_BindGPUFragmentSamplers(pass, 0, samplers, VIDEO_PLANES);
     } else if (draw->coverage != NULL) {
         SDL_GPUTextureSamplerBinding glyphs = {draw->coverage->texture, platform->spriteSampler};
@@ -1285,6 +1373,11 @@ static void drawQuads(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
             pushedLit = (int)isLit;
         }
         bindRunTextures(pass, platform, draw);
+        if (draw->video != NULL) {
+            /* The video shader scales the samples of 8-bit and 10-bit pictures to full range. */
+            SDL_PushGPUFragmentUniformData(commands, 0, &draw->video->levels,
+                                           sizeof draw->video->levels);
+        }
         SDL_DrawGPUIndexedPrimitives(pass, draw->quadCount * INDICES_PER_QUAD, 1,
                                      draw->firstQuad * INDICES_PER_QUAD, 0, 0);
     }

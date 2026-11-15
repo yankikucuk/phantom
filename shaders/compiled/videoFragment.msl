@@ -8,6 +8,12 @@ struct type_WindowTransform
     float4x4 windowToClip;
 };
 
+struct type_VideoLevels
+{
+    float4 levels;
+    float4 opacityLevels;
+};
+
 struct fragmentMain_out
 {
     float4 out_var_SV_Target0 [[color(0)]];
@@ -19,13 +25,14 @@ struct fragmentMain_in
     float4 in_var_TEXCOORD1 [[user(locn1)]];
 };
 
-fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], texture2d<float> brightnessTexture [[texture(0)]], texture2d<float> blueDifferenceTexture [[texture(1)]], texture2d<float> redDifferenceTexture [[texture(2)]], sampler brightnessSampler [[sampler(0)]], sampler blueDifferenceSampler [[sampler(1)]], sampler redDifferenceSampler [[sampler(2)]])
+fragment fragmentMain_out fragmentMain(fragmentMain_in in [[stage_in]], constant type_VideoLevels& VideoLevels [[buffer(0)]], texture2d<float> brightnessTexture [[texture(0)]], texture2d<float> blueDifferenceTexture [[texture(1)]], texture2d<float> redDifferenceTexture [[texture(2)]], texture2d<float> opacityTexture [[texture(3)]], sampler brightnessSampler [[sampler(0)]], sampler blueDifferenceSampler [[sampler(1)]], sampler redDifferenceSampler [[sampler(2)]], sampler opacitySampler [[sampler(3)]])
 {
     fragmentMain_out out = {};
-    float _63 = (brightnessTexture.sample(brightnessSampler, in.in_var_TEXCOORD0).x - 0.062745101749897003173828125) * 1.16438353061676025390625;
-    float _64 = blueDifferenceTexture.sample(blueDifferenceSampler, in.in_var_TEXCOORD0).x - 0.501960813999176025390625;
-    float _65 = redDifferenceTexture.sample(redDifferenceSampler, in.in_var_TEXCOORD0).x - 0.501960813999176025390625;
-    out.out_var_SV_Target0 = float4(fast::clamp(float3(_63 + (_65 * 1.7927410602569580078125), (_63 - (_64 * 0.21322096884250640869140625)) - (_65 * 0.532881677150726318359375), _63 + (_64 * 2.1124017238616943359375)), float3(0.0), float3(1.0)) * in.in_var_TEXCOORD1.xyz, 1.0) * in.in_var_TEXCOORD1.w;
+    float _84 = ((brightnessTexture.sample(brightnessSampler, in.in_var_TEXCOORD0).x * VideoLevels.levels.x) - VideoLevels.levels.y) / VideoLevels.levels.z;
+    float _90 = ((blueDifferenceTexture.sample(blueDifferenceSampler, in.in_var_TEXCOORD0).x * VideoLevels.levels.x) - VideoLevels.levels.w) / VideoLevels.opacityLevels.x;
+    float _92 = ((redDifferenceTexture.sample(redDifferenceSampler, in.in_var_TEXCOORD0).x * VideoLevels.levels.x) - VideoLevels.levels.w) / VideoLevels.opacityLevels.x;
+    float _111 = mix(1.0, fast::clamp(((opacityTexture.sample(opacitySampler, in.in_var_TEXCOORD0).x * VideoLevels.levels.x) - VideoLevels.opacityLevels.y) / VideoLevels.opacityLevels.z, 0.0, 1.0), VideoLevels.opacityLevels.w);
+    out.out_var_SV_Target0 = float4((fast::clamp(float3(_84 + (1.574800014495849609375 * _92), (_84 - (0.1872999966144561767578125 * _90)) - (0.468100011348724365234375 * _92), _84 + (1.85559999942779541015625 * _90)), float3(0.0), float3(1.0)) * in.in_var_TEXCOORD1.xyz) * _111, _111) * in.in_var_TEXCOORD1.w;
     return out;
 }
 

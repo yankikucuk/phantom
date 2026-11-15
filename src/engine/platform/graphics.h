@@ -197,27 +197,47 @@ typedef struct GraphicsVertex {
 } GraphicsVertex;
 
 /*
- * The picture of a video on the graphics card: three single-channel
- * textures of brightness and colour differences, at full and at half size,
- * which the video shader turns into colours. A video keeps its textures
- * and is updated with every new picture.
+ * The picture of a video on the graphics card: single-channel textures of
+ * brightness and colour differences, at full and at half size, and of
+ * opacity at full size for a transparent video, which the video shader
+ * turns into premultiplied colours. A video keeps its textures and is
+ * updated with every new picture.
  */
 typedef struct GraphicsVideo GraphicsVideo;
 
 /*
- * Creates the textures of a video of the given size, whose width and
- * height must be even. It returns NULL when that fails. The caller owns
- * the result and releases it with graphicsDestroyVideo.
+ * The shape of a video's pictures. Samples of more than 8 bits take two
+ * bytes, the value in the low bits, as dav1d writes them. A limited range
+ * runs from 16 to 235 for brightness and opacity and from 16 to 240 for
+ * the colour differences, scaled up for more bits; a full range uses
+ * every value.
  */
-GraphicsVideo* graphicsCreateVideo(Platform* platform, uint32_t width, uint32_t height);
+typedef struct GraphicsVideoFormat {
+    uint32_t width;
+    uint32_t height;
+    uint32_t bitDepth;
+    bool fullRange;
+    bool hasAlpha;
+    bool alphaFullRange;
+} GraphicsVideoFormat;
 
 /*
- * Uploads a picture of the video's size: the three planes with the bytes
- * from one row to the next of each. It returns false when the upload
- * fails.
+ * Creates the textures of a video of the given format, whose width and
+ * height must be even and whose bit depth is 8, 10 or 12. It returns NULL
+ * when that fails. The caller owns the result and releases it with
+ * graphicsDestroyVideo.
  */
-bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[3],
-                         const ptrdiff_t strides[3]);
+GraphicsVideo* graphicsCreateVideo(Platform* platform, const GraphicsVideoFormat* format);
+
+/*
+ * Uploads a picture of the video's format: the planes of brightness, of
+ * the two colour differences and of opacity, each with the bytes from one
+ * row to the next. An opaque video ignores the opacity, and a transparent
+ * one keeps its last opacity when the plane is NULL. It returns false
+ * when the upload fails.
+ */
+bool graphicsUpdateVideo(Platform* platform, GraphicsVideo* video, const uint8_t* const planes[4],
+                         const ptrdiff_t strides[4]);
 
 /* Releases a video's textures. */
 void graphicsDestroyVideo(Platform* platform, GraphicsVideo* video);
