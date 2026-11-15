@@ -524,7 +524,9 @@ bool sidebarTooltip(const Sidebar* sidebar, const InterfaceView* view, uint8_t p
         buttonTooltip(view, player, (uint16_t)hit.value, text, capacity);
         return true;
     case SIDEBAR_TAB:
-        snprintf(text, capacity, "%s. Tab opens the other tab.", TAB_NAMES[hit.value]);
+        /* The key may be bound to another, so the tooltip names the one that opens the tab. */
+        snprintf(text, capacity, "%s. %s opens the other tab.", TAB_NAMES[hit.value],
+                 platformKeyName(interfaceKey(view->keys, INTERFACE_ACTION_NEXT_TAB)));
         return true;
     case SIDEBAR_SELL: {
         int percent = (int)((int64_t)view->definitions->rules.sellShare * 100 / FIXED_ONE);
