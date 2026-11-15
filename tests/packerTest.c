@@ -232,9 +232,75 @@ static void testPackageLayout(void) {
     spriteIndexRelease(&index);
 }
 
+/* Writes one layer of a synthetic frame of the given size, covered entirely. */
+static void writeCoveredLayer(const char* stem, const char* layer, int size) {
+    GraphicsImage image = {calloc((size_t)size * (size_t)size, 4), size, size};
+    CHECK(image.pixels != NULL);
+    memset(image.pixels, 255, (size_t)size * (size_t)size * 4);
+    char path[512];
+    snprintf(path, sizeof path, "%s%s.png", stem, layer);
+    CHECK(graphicsSaveImage(path, &image));
+    graphicsFreeImage(&image);
+}
+
+/*
+ * Writes the front view of a crate with one facing, whose layout has the
+ * given size and whose mask has its own, and expects the package to be
+ * refused with the reason rather than read past a layer's pixels.
+ */
+static void expectRefused(const char* folder, int size, int maskSize, const char* reason) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/crate/front/box/idle", folder);
+    CHECK(packageMakeFolders(path));
+    snprintf(path, sizeof path, "%s/crate/front/layout.txt", folder);
+    FILE* layout = fopen(path, "w");
+    CHECK(layout != NULL);
+    fprintf(layout, "size %d %d\nanchor 0 0\nbounds 0 0 0 1 1\n", size, size);
+    fclose(layout);
+    char stem[512];
+    snprintf(stem, sizeof stem, "%s/crate/front/box/idle/facing0Frame0", folder);
+    writeCoveredLayer(stem, "Color", size);
+    writeCoveredLayer(stem, "Mask", maskSize);
+    writeCoveredLayer(stem, "Normal", size);
+    writeCoveredLayer(stem, "Emissive", size);
+    writeCoveredLayer(stem, "Shadow", size);
+    Recipe recipe = {.name = "crate", .model = "crate.py", .facingCount = 1, .partCount = 1};
+    recipe.parts[0] = (RecipePart){.name = "box", .animationCount = 1};
+    recipe.parts[0].animations[0] = (RecipeAnimation){.name = "idle", .frameCount = 1};
+    char output[512];
+    snprintf(output, sizeof output, "%s/out", folder);
+    PackageSettings settings = {
+        .framesFolder = folder,
+        .outputFolder = output,
+        .gameTitle = "the packer test",
+        .view = {.projection = VIEW_FRONT, .pitchDegrees = 45, .pixelsPerCell = 32},
+        .sprites = {4, 3},
+        .pageWidth = 256,
+        .pageHeightLimit = 256,
+        .views = PACKAGE_FRONT_VIEW,
+    };
+    char error[256] = "";
+    bool packed = packageSprites(&settings, &recipe, 1, error, sizeof error);
+    if (packed || strstr(error, reason) == NULL) {
+        fprintf(stderr, "expected \"%s\", got \"%s\"\n", reason, packed ? "packed" : error);
+    }
+    CHECK(!packed && strstr(error, reason) != NULL);
+}
+
+/*
+ * A render whose size is not a multiple of the alignment would have its
+ * trimmed frame rounded past its pixels, and a layer of another size than
+ * the colour layer would be read past its own; both are refused.
+ */
+static void testMalformedFrames(void) {
+    expectRefused(PHANTOM_TEST_OUTPUT "/packerUnaligned", 30, 30, "not aligned");
+    expectRefused(PHANTOM_TEST_OUTPUT "/packerUneven", 64, 32, "size");
+}
+
 int main(void) {
     testRandomRectangles();
     testPackageIsDeterministic();
     testPackageLayout();
+    testMalformedFrames();
     return EXIT_SUCCESS;
 }

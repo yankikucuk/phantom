@@ -219,9 +219,11 @@ static bool readLayout(ViewPackage* package, const Recipe* recipe, RenderLayout*
     fclose(file);
     *layout = (RenderLayout){(uint32_t)size[0], (uint32_t)size[1], (int32_t)anchor[0],
                              (int32_t)anchor[1]};
-    if (!valid || anchor[0] % (long)package->alignment != 0 ||
-        anchor[1] % (long)package->alignment != 0) {
-        return fail(package, "%s is malformed or its anchor is not aligned", path);
+    /* The trim rounds a frame out to the alignment, which must stay within the render. */
+    long alignment = (long)package->alignment;
+    if (!valid || anchor[0] % alignment != 0 || anchor[1] % alignment != 0 ||
+        size[0] % alignment != 0 || size[1] % alignment != 0) {
+        return fail(package, "%s is malformed or its size or anchor is not aligned", path);
     }
     return true;
 }
@@ -446,6 +448,14 @@ static bool fillPage(ViewPackage* package, uint32_t page, GraphicsImage layers[L
             const char* suffix = frame->isShadow ? "Shadow" : LAYER_SUFFIXES[layer];
             if (!loadLayer(package, frame, suffix, &source)) {
                 return false;
+            }
+            /* The frame was trimmed on the colour layer, whose size is the layout's. */
+            const RenderLayout* layout = &package->layouts[frame->sprite];
+            if ((uint32_t)source.width != layout->width ||
+                (uint32_t)source.height != layout->height) {
+                graphicsFreeImage(&source);
+                return fail(package, "the frame %s%s.png has another size than its layout",
+                            frame->stem, suffix);
             }
             copyFrame(&source, frame, place, &layers[layer]);
             graphicsFreeImage(&source);
