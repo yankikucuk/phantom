@@ -228,6 +228,28 @@ static void startGame(uint16_t port) {
     }
 }
 
+/*
+ * Each machine writes the dump of its last turns: the same turns and
+ * commands, the players' orders among them, and hashes that differ once
+ * the second machine's world drifted.
+ */
+static void checkDumps(void) {
+    char* texts[PLAYERS];
+    for (uint32_t number = 0; number < PLAYERS; number++) {
+        char path[256];
+        snprintf(path, sizeof path, "%s/desyncDump%u.txt", PHANTOM_TEST_OUTPUT, number);
+        CHECK(multiplayerWriteDesyncDump(&machines[number].client, machines[number].match, path));
+        texts[number] = readText(path);
+        CHECK(texts[number] != NULL);
+        CHECK(strstr(texts[number], "Phantom desync dump") != NULL);
+        CHECK(strstr(texts[number], ", hash after it 0x") != NULL);
+        CHECK(strstr(texts[number], "    player ") != NULL);
+    }
+    CHECK(strcmp(texts[0], texts[1]) != 0);
+    free(texts[0]);
+    free(texts[1]);
+}
+
 static void endMachine(Machine* machine) {
     opponentDestroy(machine->autopilot);
     matchEnd(machine->match);
@@ -293,6 +315,7 @@ int main(void) {
     CHECK(netServerDesyncCount(server) > 0);
     CHECK(machines[0].client.desynced && machines[1].client.desynced);
     CHECK(machines[0].client.desyncTurn >= netTurnOf(AGREEING_TICKS));
+    checkDumps();
 
     /* The second player leaves; the first plays on against a computer opponent in that slot. */
     uint8_t leaverSlot = machines[1].client.slot;

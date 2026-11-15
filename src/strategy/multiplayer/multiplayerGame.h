@@ -89,3 +89,13 @@ bool multiplayerSave(const NetClient* client, Match* match, const char* path, ch
  */
 bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint8_t* takenOver, uint32_t* turn,
                           uint8_t** bytes, uint32_t* size, char* error, size_t errorCapacity);
+
+/*
+ * Writes a text file that tells what this machine ran in the last turns
+ * before the machines disagreed: for every turn it remembers, the hash it
+ * reported after the turn and every command of the turn, decoded. Laid
+ * beside the other machines' dumps, it shows the first turn whose hashes
+ * differ and what was given in it. It returns false when the file cannot
+ * be written.
+ */
+bool multiplayerWriteDesyncDump(const NetClient* client, const Match* match, const char* path);

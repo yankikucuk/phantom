@@ -183,6 +183,9 @@ bool multiplayerDecodeCommand(const NetCommand* encoded, uint32_t turn, Command*
 /* Puts the commands of the turn that the tick starts into the match's queue. */
 static bool queueTurn(NetClient* client, Match* match, uint32_t tick) {
     const NetTurn* turn = netLockstepTurnStartingAt(&client->lockstep, tick);
+    if (turn != NULL) {
+        netClientRecordTurn(client, turn);
+    }
     for (uint32_t number = 0; turn != NULL && number < turn->count; number++) {
         Command command;
         if (!multiplayerDecodeCommand(&turn->commands[number], turn->turn, &command) ||
@@ -334,4 +337,61 @@ MultiplayerStep multiplayerStep(NetClient* client, Match* match,
         netClientSendHash(client, netTurnOf(tick), worldHash(&match->world));
     }
     return MULTIPLAYER_RAN;
+}
+
+static const char* const COMMAND_NAMES[] = {
+    "?",    "move",   "attack", "produce", "cancel",  "place",
+    "sell", "repair", "rally",  "ability", "primary",
+};
+
+/* Writes one command of a turn as a line: its player, sequence, kind, entities and target. */
+static void dumpCommand(FILE* file, const NetCommand* encoded, uint32_t turn) {
+    Command command;
+    if (!multiplayerDecodeCommand(encoded, turn, &command)) {
+        fprintf(file, "    player %u: %u bytes that are no command\n", encoded->player + 1,
+                encoded->size);
+        return;
+    }
+    const char* name = command.type < sizeof COMMAND_NAMES / sizeof COMMAND_NAMES[0]
+                           ? COMMAND_NAMES[command.type]
+                           : "?";
+    fprintf(file,
+            "    player %u, sequence %u: %s, flags %u, parameter %u, target entity %u, "
+            "target cell (%.2f, %.2f), entities",
+            command.player + 1, command.sequence, name, command.flags, command.parameter,
+            command.targetEntity.value, (double)command.targetPosition.x / FIXED_ONE,
+            (double)command.targetPosition.y / FIXED_ONE);
+    for (uint16_t number = 0; number < command.entityCount; number++) {
+        fprintf(file, " %u", command.entities[number].value);
+    }
+    fprintf(file, "\n");
+}
+
+bool multiplayerWriteDesyncDump(const NetClient* client, const Match* match, const char* path) {
+    FILE* file = fopen(path, "w");
+    if (file == NULL) {
+        return false;
+    }
+    fprintf(file, "Phantom desync dump\n");
+    fprintf(file, "engine %s, player %u (%s), the relay found the machines disagree at turn %u\n",
+            netEngineVersion(), client->slot + 1, client->name, client->desyncTurn);
+    fprintf(file, "this machine stands at tick %u with the state hash 0x%016llx\n\n",
+            match->world.tick, (unsigned long long)worldHash(&match->world));
+    NetTurn* turn = malloc(sizeof *turn);
+    uint32_t last = netTurnOf(match->world.tick);
+    uint32_t first = last >= NET_CLIENT_HISTORY_TURNS ? last - NET_CLIENT_HISTORY_TURNS + 1 : 0;
+    for (uint32_t number = first; turn != NULL && number <= last; number++) {
+        uint64_t hash = 0;
+        if (!netClientRecordedTurn(client, number, turn, &hash)) {
+            continue;
+        }
+        fprintf(file, "turn %u, ticks %u to %u, hash after it 0x%016llx, %u commands\n", number,
+                netFirstTickOf(number), netFirstTickOf(number) + NET_TURN_TICKS - 1,
+                (unsigned long long)hash, turn->count);
+        for (uint32_t command = 0; command < turn->count; command++) {
+            dumpCommand(file, &turn->commands[command], number);
+        }
+    }
+    free(turn);
+    return fclose(file) == 0;
 }

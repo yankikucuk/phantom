@@ -15,8 +15,11 @@ bool netClientCreate(NetClient* client, const char* host, uint16_t port, const c
     snprintf(client->name, sizeof client->name, "%s", name);
     client->definitionsHash = definitionsHash;
     client->message = calloc(1, sizeof *client->message);
-    if (client->message == NULL || !netLockstepCreate(&client->lockstep)) {
+    client->history = calloc(NET_CLIENT_HISTORY_TURNS, sizeof *client->history);
+    if (client->message == NULL || client->history == NULL ||
+        !netLockstepCreate(&client->lockstep)) {
         free(client->message);
+        free(client->history);
         return false;
     }
     if (!netTransportStartup()) {
@@ -27,8 +30,10 @@ bool netClientCreate(NetClient* client, const char* host, uint16_t port, const c
     if (client->transport == NULL) {
         netTransportShutdown();
         free(client->message);
+        free(client->history);
         netLockstepDestroy(&client->lockstep);
         client->message = NULL;
+        client->history = NULL;
         return false;
     }
     client->state = NET_CLIENT_CONNECTING;
@@ -43,6 +48,11 @@ void netClientDestroy(NetClient* client) {
     netLockstepDestroy(&client->lockstep);
     free(client->message);
     free(client->startState);
+    for (uint32_t number = 0; client->history != NULL && number < NET_CLIENT_HISTORY_TURNS;
+         number++) {
+        byteWriterRelease(&client->history[number].encoded);
+    }
+    free(client->history);
     memset(client, 0, sizeof *client);
 }
 
@@ -255,7 +265,39 @@ const NetChatLine* netClientChatLine(const NetClient* client, uint32_t number) {
     return &client->chat[number % NET_CLIENT_CHAT_LINES];
 }
 
+void netClientRecordTurn(NetClient* client, const NetTurn* turn) {
+    NetTurnRecord* record = &client->history[turn->turn % NET_CLIENT_HISTORY_TURNS];
+    NetMessage* message = client->message;
+    memset(message, 0, sizeof *message);
+    message->kind = NET_TURN;
+    message->commands = *turn;
+    /* The record's buffer is reused, so a long game remembers its last turns without growing. */
+    record->encoded.size = 0;
+    record->encoded.failed = false;
+    record->turn = turn->turn;
+    record->hashed = false;
+    record->hash = 0;
+    (void)netEncode(message, &record->encoded);
+}
+
+bool netClientRecordedTurn(const NetClient* client, uint32_t number, NetTurn* turn,
+                           uint64_t* hash) {
+    const NetTurnRecord* record = &client->history[number % NET_CLIENT_HISTORY_TURNS];
+    if (record->turn != number || record->encoded.size == 0 || record->encoded.failed ||
+        !netDecode(record->encoded.bytes, record->encoded.size, client->message)) {
+        return false;
+    }
+    *turn = client->message->commands;
+    *hash = record->hashed ? record->hash : 0;
+    return true;
+}
+
 void netClientSendHash(NetClient* client, uint32_t turn, uint64_t hash) {
+    NetTurnRecord* record = &client->history[turn % NET_CLIENT_HISTORY_TURNS];
+    if (record->turn == turn) {
+        record->hashed = true;
+        record->hash = hash;
+    }
     memset(client->message, 0, sizeof *client->message);
     client->message->kind = NET_TURN_HASH;
     client->message->turn = turn;

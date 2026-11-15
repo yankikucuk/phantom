@@ -1078,6 +1078,13 @@ static void reportNetwork(Match* match, Screen* screen) {
         snprintf(name, sizeof name, "desync turn %u player %u", client->desyncTurn,
                  screen->localPlayer + 1);
         saveScreen(match, screen, name, "The machines disagree; this machine's state was saved");
+        /* Beside the state lies the dump of the last turns, to lay beside the other machines'. */
+        char dumpPath[PATH_CAPACITY];
+        if (screen->saveFolder[0] != '\0' &&
+            snprintf(dumpPath, sizeof dumpPath, "%s%s.txt", screen->saveFolder, name) <
+                (int)sizeof dumpPath) {
+            (void)multiplayerWriteDesyncDump(client, match, dumpPath);
+        }
     }
     while (screen->replacementsShown < client->replacementCount) {
         const NetReplacement* leaver = &client->replacements[screen->replacementsShown++];

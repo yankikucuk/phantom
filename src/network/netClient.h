@@ -29,7 +29,22 @@ enum {
     NET_CLIENT_MAX_REPLACEMENTS = NET_MAX_SLOTS,
     /* The client keeps the last this many lines of chat. */
     NET_CLIENT_CHAT_LINES = 16,
+    /* The client remembers this many of the last turns it ran, for a dump when machines disagree.
+     */
+    NET_CLIENT_HISTORY_TURNS = 64,
 };
+
+/*
+ * A turn that this machine ran, kept for a dump: the whole turn as the
+ * relay sent it, encoded as a message, and the state hash this machine
+ * reported after it, once it has.
+ */
+typedef struct NetTurnRecord {
+    uint32_t turn;
+    bool hashed;
+    uint64_t hash;
+    ByteWriter encoded;
+} NetTurnRecord;
 
 /* A line of chat as the relay handed it out, with the slot of the player who wrote it. */
 typedef struct NetChatLine {
@@ -97,6 +112,8 @@ typedef struct NetClient {
      */
     uint32_t chatCount;
     NetChatLine chat[NET_CLIENT_CHAT_LINES];
+    /* The last turns this machine ran, by their number modulo NET_CLIENT_HISTORY_TURNS. */
+    NetTurnRecord* history;
     /* The message being read or written, kept here because a turn is large. */
     NetMessage* message;
 } NetClient;
@@ -150,6 +167,16 @@ void netClientSendCaughtUp(NetClient* client, uint32_t turn);
  * too; a line longer than a message holds is cut. Empty lines are not sent.
  */
 void netClientSendChat(NetClient* client, const char* text);
+
+/* Remembers a whole turn that the match is about to run, for a dump when machines disagree. */
+void netClientRecordTurn(NetClient* client, const NetTurn* turn);
+
+/*
+ * Reads back the remembered turn of the number into the turn and writes
+ * the hash this machine reported after it; it returns false for a turn no
+ * longer or not yet remembered. The hash is zero when it was not reported.
+ */
+bool netClientRecordedTurn(const NetClient* client, uint32_t number, NetTurn* turn, uint64_t* hash);
 
 /* Returns the chat line of the number, counted from 0 as chatCount counts, or NULL when gone. */
 const NetChatLine* netClientChatLine(const NetClient* client, uint32_t number);

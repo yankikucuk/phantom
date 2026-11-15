@@ -18,6 +18,19 @@ enum {
     PATH_CAPACITY = 1024,
 };
 
+/* Writes the dump of the last turns beside the multiplayer files, and says where. */
+static void writeDump(const MultiplayerSession* session, const Match* match) {
+    char path[PATH_CAPACITY];
+    multiplayerFilePath(session, "desync", path, sizeof path);
+    size_t length = strlen(path);
+    if (length > 4 && strcmp(path + length - 4, ".phs") == 0) {
+        snprintf(path + length - 4, 5, ".txt");
+    }
+    if (multiplayerWriteDesyncDump(&session->client, match, path)) {
+        printf("multiplayer: the last turns were written to %s\n", path);
+    }
+}
+
 /* The run gives up when the game makes no progress for this long, in nanoseconds. */
 static const uint64_t PATIENCE = 60ULL * 1000000000ULL;
 
@@ -229,6 +242,9 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
                worldHash(&match->world));
         printf("multiplayer: player %u, %s\n", session.client.slot + 1,
                session.client.desynced ? "the machines disagreed" : "the machines agreed");
+        if (session.client.desynced) {
+            writeDump(&session, match);
+        }
         if (session.client.joined) {
             printf("multiplayer: joined the running game\n");
         } else if (session.client.startTurn > 0) {

@@ -430,3 +430,17 @@ address of the one chosen. Beacons use ENet's plain sockets apart from
 the game's connections and are not trusted: joining still goes through
 the relay, which checks the engine, the definitions and the map. When
 another program holds the port, the list simply stays empty.
+
+### E4. A dump of the last turns when machines disagree
+
+The network keeps what it needs (`netClientRecordTurn`): the last 64
+whole turns that the machine ran, each encoded as the relay's message in a
+buffer reused from turn to turn, and the state hash the machine reported
+after each. When the relay finds the machines disagreeing, every machine
+saves its state as before and now also writes a text dump beside it
+(`multiplayerWriteDesyncDump`, the toolkit's, which decodes the
+commands): the engine's build, the player, the turn of the disagreement,
+then every remembered turn with its ticks, its hash and each command's
+player, sequence, kind, flags, parameter, target and entities. Laid side
+by side, the machines' dumps show the first turn whose hashes differ and
+what was ordered in it. A headless run prints where its dump went.
