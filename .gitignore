@@ -1,17 +1,7 @@
 build/
 .DS_Store
 
-# The art tool packs normal and emissive atlas pages beside the colour and
-# mask pages, but the engine does not draw them yet, so they stay out of the
-# repository until it does (docs/decisions/thirdMilestoneSecondPart.md).
-tests/game/data/sprites/*/normalPage*.png
-tests/game/data/sprites/*/emissivePage*.png
-
 # The packaging tool writes a game's Opus files from its sound masters into
 # packed/. They are made again from the masters at release, so they stay
 # out of the repository (docs/decisions/fifthMilestoneSecondPart.md).
 tests/game/data/packed/
-
-# The same pages of the mods that the tests use.
-tests/fixtures/mods/*/sprites/*/normalPage*.png
-tests/fixtures/mods/*/sprites/*/emissivePage*.png
