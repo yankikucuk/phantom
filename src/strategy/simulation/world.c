@@ -74,9 +74,20 @@ static size_t bytesPerEntity(void) {
            sizeof(Projectile);
 }
 
-/* Returns the bytes of the list of resource fields, which has a fixed capacity. */
-static size_t resourceFieldBytes(void) {
-    return WORLD_MAX_RESOURCE_CELLS * (sizeof(uint32_t) + sizeof(uint8_t) + 2 * sizeof(uint16_t));
+/* Returns the number of squares of the fields' index along an edge of the given length. */
+static uint32_t bucketsAlong(uint32_t cells) {
+    return (cells + WORLD_FIELD_BUCKET_EDGE - 1) / WORLD_FIELD_BUCKET_EDGE;
+}
+
+/*
+ * Returns the bytes of the list of resource fields and of its index. Any
+ * cell of the map may hold resources, so the list has room for every cell.
+ */
+static size_t resourceFieldBytes(uint32_t width, uint32_t height) {
+    size_t cellCount = (size_t)width * height;
+    size_t bucketCount = (size_t)bucketsAlong(width) * bucketsAlong(height);
+    return cellCount * (2 * sizeof(uint32_t) + sizeof(uint8_t) + 2 * sizeof(uint16_t)) +
+           (bucketCount + 1) * sizeof(uint32_t) + cellCount / 8 + 1;
 }
 
 static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, uint32_t height,
@@ -89,7 +100,7 @@ static size_t arenaCapacity(const GameDefinitions* definitions, uint32_t width, 
            sizeof(Fixed) * (size_t)cellCount + routeFinderMemory(cellCount) +
            clusterMapMemory(width, height, definitions->movementClassCount) +
            routePlannerMemory(cellCount, clusterCount) + flowFieldsMemory(cellCount, clusterCount) +
-           sizeof(int32_t) * neighbourCellCount + resourceFieldBytes() +
+           sizeof(int32_t) * neighbourCellCount + resourceFieldBytes(width, height) +
            (size_t)WORLD_MAX_ENTITIES * definitions->componentLayout.stateStride +
            SPARE_ALIGNMENTS * alignof(max_align_t);
 }
@@ -167,17 +178,25 @@ static bool createCellHeights(World* world, uint32_t cellCount) {
     return world->cellHeights != NULL;
 }
 
-static bool createResourceFields(World* world) {
+static bool createResourceFields(World* world, uint32_t width, uint32_t height) {
     ResourceFields* fields = &world->resources;
-    fields->cells = arenaAllocate(&world->arena, sizeof(uint32_t) * WORLD_MAX_RESOURCE_CELLS,
-                                  alignof(uint32_t));
-    fields->types = arenaAllocate(&world->arena, WORLD_MAX_RESOURCE_CELLS, 1);
-    fields->amounts = arenaAllocate(&world->arena, sizeof(uint16_t) * WORLD_MAX_RESOURCE_CELLS,
-                                    alignof(uint16_t));
-    fields->capacities = arenaAllocate(&world->arena, sizeof(uint16_t) * WORLD_MAX_RESOURCE_CELLS,
-                                       alignof(uint16_t));
+    Arena* arena = &world->arena;
+    uint32_t capacity = width * height;
+    fields->room = capacity;
+    fields->bucketColumns = bucketsAlong(width);
+    fields->bucketRows = bucketsAlong(height);
+    size_t bucketCount = (size_t)fields->bucketColumns * fields->bucketRows;
+    fields->cells = arenaAllocate(arena, sizeof(uint32_t) * capacity, alignof(uint32_t));
+    fields->types = arenaAllocate(arena, capacity, 1);
+    fields->amounts = arenaAllocate(arena, sizeof(uint16_t) * capacity, alignof(uint16_t));
+    fields->capacities = arenaAllocate(arena, sizeof(uint16_t) * capacity, alignof(uint16_t));
+    fields->bucketStarts =
+        arenaAllocate(arena, sizeof(uint32_t) * (bucketCount + 1), alignof(uint32_t));
+    fields->bucketFields = arenaAllocate(arena, sizeof(uint32_t) * capacity, alignof(uint32_t));
+    fields->claimMarks = arenaAllocate(arena, capacity / 8 + 1, 1);
     return fields->cells != NULL && fields->types != NULL && fields->amounts != NULL &&
-           fields->capacities != NULL;
+           fields->capacities != NULL && fields->bucketStarts != NULL &&
+           fields->bucketFields != NULL && fields->claimMarks != NULL;
 }
 
 /* Every player starts with the starting stock of every resource. */
@@ -193,7 +212,8 @@ static void startEconomies(World* world) {
 bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t width, uint32_t height,
                  const uint8_t* terrain, uint32_t playerCount, uint64_t seed) {
     *world = (World){0};
-    if (width == 0 || height == 0 || playerCount == 0 || playerCount > WORLD_MAX_PLAYERS) {
+    if (width == 0 || height == 0 || width > WORLD_MAX_EDGE || height > WORLD_MAX_EDGE ||
+        playerCount == 0 || playerCount > WORLD_MAX_PLAYERS) {
         return false;
     }
     uint32_t cellCount = width * height;
@@ -207,7 +227,7 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
     bool created =
         poolCreate(&world->entities, &world->arena, sizeof(EntityRecord), WORLD_MAX_ENTITIES) &&
         createEntityArrays(world) && createNeighbourGrid(world, width, height) &&
-        createResourceFields(world) && createVisibility(world, cellCount) &&
+        createResourceFields(world, width, height) && createVisibility(world, cellCount) &&
         createCellHeights(world, cellCount) && createGameStates(world) &&
         gridCreate(&world->grid, &world->arena, definitions, width, height, terrain) &&
         routeFinderCreate(&world->routeFinder, &world->arena, cellCount) &&
@@ -227,13 +247,6 @@ bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t widt
 
 bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts) {
     uint32_t cellCount = world->grid.width * world->grid.height;
-    uint32_t count = 0;
-    for (uint32_t cell = 0; cell < cellCount; cell++) {
-        count += amounts[cell] > 0;
-    }
-    if (count > WORLD_MAX_RESOURCE_CELLS) {
-        return false;
-    }
     ResourceFields* fields = &world->resources;
     fields->count = 0;
     for (uint32_t cell = 0; cell < cellCount; cell++) {
@@ -245,6 +258,7 @@ bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amoun
             fields->count++;
         }
     }
+    indexResourceFields(world);
     return true;
 }
 

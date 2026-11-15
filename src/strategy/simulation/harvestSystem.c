@@ -1,13 +1,16 @@
 #include "strategy/simulation/systems.h"
 
+#include <string.h>
+
 /*
  * The harvest system runs the round of every harvester. A harvester looks
  * for the field nearest to its search point that holds its resource,
  * drives there and gathers until it is full or the field is empty, then
  * drives to the nearest refinery of its owner that takes the resource,
  * unloads, which credits the owner, and sets out for its last field
- * again. Fields are found by walking the list of resource cells, which
- * happens only when a harvester changes its task, never on every tick.
+ * again. Fields are found through the index of the fields, square by
+ * square outward from the harvester, which happens only when a harvester
+ * changes its task, never on every tick.
  * Routes come from the route system like those of any other unit.
  *
  * Harvesters spread over a field: a harvester takes the nearest cell that
@@ -41,18 +44,44 @@ static int64_t squaredDistance(WorldPosition from, WorldPosition to) {
     return deltaX * deltaX + deltaY * deltaY;
 }
 
-/* The fields that harvesters head for or gather from, one bit per field. */
-typedef struct FieldClaims {
-    uint8_t bits[WORLD_MAX_RESOURCE_CELLS / 8];
-} FieldClaims;
-
-static bool isClaimed(const FieldClaims* claims, int32_t field) {
-    return (claims->bits[field / 8] & (1U << (field % 8))) != 0;
+void indexResourceFields(World* world) {
+    ResourceFields* fields = &world->resources;
+    uint32_t bucketCount = fields->bucketColumns * fields->bucketRows;
+    memset(fields->bucketStarts, 0, sizeof(uint32_t) * (bucketCount + 1));
+    uint32_t width = world->grid.width;
+    for (uint32_t slot = 0; slot < fields->count; slot++) {
+        uint32_t x = fields->cells[slot] % width / WORLD_FIELD_BUCKET_EDGE;
+        uint32_t y = fields->cells[slot] / width / WORLD_FIELD_BUCKET_EDGE;
+        fields->bucketStarts[y * fields->bucketColumns + x + 1]++;
+    }
+    for (uint32_t bucket = 0; bucket < bucketCount; bucket++) {
+        fields->bucketStarts[bucket + 1] += fields->bucketStarts[bucket];
+    }
+    /* The ends serve as cursors while the fields are filled in, and then start the next squares. */
+    for (uint32_t slot = 0; slot < fields->count; slot++) {
+        uint32_t x = fields->cells[slot] % width / WORLD_FIELD_BUCKET_EDGE;
+        uint32_t y = fields->cells[slot] / width / WORLD_FIELD_BUCKET_EDGE;
+        uint32_t bucket = y * fields->bucketColumns + x;
+        fields->bucketFields[fields->bucketStarts[bucket]++] = slot;
+    }
+    for (uint32_t bucket = bucketCount; bucket > 0; bucket--) {
+        fields->bucketStarts[bucket] = fields->bucketStarts[bucket - 1];
+    }
+    fields->bucketStarts[0] = 0;
 }
 
-/* Marks the fields that every harvester but the one in the slot heads for or gathers from. */
-static void claimFields(const World* world, uint32_t index, FieldClaims* claims) {
-    *claims = (FieldClaims){0};
+static bool isClaimed(const ResourceFields* fields, uint32_t field) {
+    return (fields->claimMarks[field / 8] & (1U << (field % 8))) != 0;
+}
+
+/*
+ * Sets or clears the claim marks of the fields that every harvester but
+ * the one in the slot heads for or gathers from. The marks are set before
+ * a search and cleared after it, which costs a walk over the entities
+ * rather than over every field.
+ */
+static void markClaims(World* world, uint32_t index, bool claimed) {
+    uint8_t* marks = world->resources.claimMarks;
     for (uint32_t other = 0; other < WORLD_MAX_ENTITIES; other++) {
         const EntityRecord* record = entityAtIndex(world, other);
         if (other == index || record == NULL || !(record->components & COMPONENT_HARVESTER)) {
@@ -62,7 +91,71 @@ static void claimFields(const World* world, uint32_t index, FieldClaims* claims)
         bool claiming =
             harvester->state == HARVESTER_TO_FIELD || harvester->state == HARVESTER_GATHERING;
         if (claiming && harvester->field >= 0) {
-            claims->bits[harvester->field / 8] |= (uint8_t)(1U << (harvester->field % 8));
+            uint32_t field = (uint32_t)harvester->field;
+            uint8_t bit = (uint8_t)(1U << (field % 8));
+            marks[field / 8] =
+                claimed ? (uint8_t)(marks[field / 8] | bit) : (uint8_t)(marks[field / 8] & ~bit);
+        }
+    }
+}
+
+/*
+ * The best fields of a search so far: the nearest unclaimed one and the
+ * nearest claimed one. A field beats another when it lies nearer, or as
+ * near and earlier in the list, which is the order in which a walk over
+ * the whole list would have met them, so the choice is the same however
+ * the index is walked.
+ */
+typedef struct FieldChoice {
+    int32_t best[2];
+    int64_t distance[2];
+} FieldChoice;
+
+/* Weighs the fields of one square of the index for the harvester. */
+static void weighBucket(const World* world, uint32_t index, uint8_t resource, WorldPosition point,
+                        uint32_t bucket, FieldChoice* choice) {
+    const ResourceFields* fields = &world->resources;
+    for (uint32_t entry = fields->bucketStarts[bucket]; entry < fields->bucketStarts[bucket + 1];
+         entry++) {
+        uint32_t slot = fields->bucketFields[entry];
+        if (fields->amounts[slot] == 0 || fields->types[slot] != resource ||
+            !canEnter(world, index, fields->cells[slot])) {
+            continue;
+        }
+        int64_t distance = squaredDistance(point, fieldCentre(world, (int32_t)slot));
+        uint32_t claimed = isClaimed(fields, slot);
+        bool nearer =
+            distance < choice->distance[claimed] ||
+            (distance == choice->distance[claimed] && (int32_t)slot < choice->best[claimed]);
+        if (nearer) {
+            choice->best[claimed] = (int32_t)slot;
+            choice->distance[claimed] = distance;
+        }
+    }
+}
+
+/* Returns the square of the index along one axis that holds the coordinate, kept on the map. */
+static int32_t bucketAlong(Fixed coordinate, uint32_t buckets) {
+    int32_t bucket = fixedFloor(coordinate) / WORLD_FIELD_BUCKET_EDGE;
+    if (bucket < 0) {
+        return 0;
+    }
+    return bucket >= (int32_t)buckets ? (int32_t)buckets - 1 : bucket;
+}
+
+/* Weighs the squares of the index that lie in the ring at the distance around the centre. */
+static void weighRing(const World* world, uint32_t index, uint8_t resource, WorldPosition point,
+                      int32_t centreX, int32_t centreY, int32_t ring, FieldChoice* choice) {
+    const ResourceFields* fields = &world->resources;
+    for (int32_t y = centreY - ring; y <= centreY + ring; y++) {
+        bool edgeRow = y == centreY - ring || y == centreY + ring;
+        int32_t step = edgeRow || ring == 0 ? 1 : 2 * ring;
+        for (int32_t x = centreX - ring; x <= centreX + ring; x += step) {
+            if (x >= 0 && y >= 0 && x < (int32_t)fields->bucketColumns &&
+                y < (int32_t)fields->bucketRows) {
+                uint32_t bucket = (uint32_t)y * fields->bucketColumns + (uint32_t)x;
+                weighBucket(world, index, resource, point, bucket, choice);
+            }
         }
     }
 }
@@ -71,28 +164,30 @@ static void claimFields(const World* world, uint32_t index, FieldClaims* claims)
  * Finds the field of the harvester's resource nearest to the point, which
  * the harvester can drive onto and which is not empty, preferring the
  * fields that no other harvester has claimed. Ties go to the field that
- * comes first in the list, so the choice is deterministic.
+ * comes first in the list, so the choice is deterministic. The squares of
+ * the index are weighed in rings around the point's square; every field of
+ * a ring lies at least (ring - 1) squares away, so the search ends once
+ * that distance exceeds the nearest unclaimed field found. Only when every
+ * field is claimed does it weigh all of them, as the whole list was before.
  */
-static int32_t nearestField(const World* world, uint32_t index, WorldPosition point) {
+static int32_t nearestField(World* world, uint32_t index, WorldPosition point) {
     const ResourceFields* fields = &world->resources;
     uint8_t resource = typeOf(world, index)->harvester.resource;
-    FieldClaims claims;
-    claimFields(world, index, &claims);
-    int32_t best[2] = {-1, -1};
-    int64_t bestDistance[2] = {INT64_MAX, INT64_MAX};
-    for (uint32_t slot = 0; slot < fields->count; slot++) {
-        if (fields->amounts[slot] == 0 || fields->types[slot] != resource ||
-            !canEnter(world, index, fields->cells[slot])) {
-            continue;
+    markClaims(world, index, true);
+    FieldChoice choice = {{-1, -1}, {INT64_MAX, INT64_MAX}};
+    int32_t centreX = bucketAlong(point.x, fields->bucketColumns);
+    int32_t centreY = bucketAlong(point.y, fields->bucketRows);
+    uint32_t rings =
+        fields->bucketColumns > fields->bucketRows ? fields->bucketColumns : fields->bucketRows;
+    for (int32_t ring = 0; ring < (int32_t)rings; ring++) {
+        int64_t gap = ring > 0 ? (int64_t)(ring - 1) * WORLD_FIELD_BUCKET_EDGE * FIXED_ONE : 0;
+        if (choice.best[0] >= 0 && gap * gap > choice.distance[0]) {
+            break;
         }
-        int64_t distance = squaredDistance(point, fieldCentre(world, (int32_t)slot));
-        uint32_t claimed = isClaimed(&claims, (int32_t)slot);
-        if (distance < bestDistance[claimed]) {
-            best[claimed] = (int32_t)slot;
-            bestDistance[claimed] = distance;
-        }
+        weighRing(world, index, resource, point, centreX, centreY, ring, &choice);
     }
-    return best[0] >= 0 ? best[0] : best[1];
+    markClaims(world, index, false);
+    return choice.best[0] >= 0 ? choice.best[0] : choice.best[1];
 }
 
 static bool acceptsResource(const World* world, uint32_t refinery, uint8_t resource) {

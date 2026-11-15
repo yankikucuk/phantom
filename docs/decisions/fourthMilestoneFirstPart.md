@@ -249,15 +249,17 @@ left for later:
 
 - Power only slows production. Defences that stop without power and power
   plants that make less when damaged are not modelled. (Defences that stop
-  without power came in the second part; damaged power plants are still
-  open.)
+  without power came in the second part; damaged power plants make less
+  since the tenth milestone, when a game turns it on; see
+  tenthMilestoneSimulation.md.)
 - Harvesters do not spread over the cells of a field, and a field is found
   by walking the whole list of fields, which is fast for 16384 fields but
   would need a spatial index for larger ones. (Harvesters spread since the
-  ninth milestone, B3; the spatial index is still open.)
+  ninth milestone, B3; the spatial index came in the tenth milestone,
+  tenthMilestoneSimulation.md.)
 - Fields do not grow back, and a map holds at most 16384 cells with
-  resources. (Fields regrow since the ninth milestone, B3; the limit of
-  16384 cells is still open.)
+  resources. (Fields regrow since the ninth milestone, B3; since the tenth
+  milestone every cell of a map may hold resources.)
 - The interface queues in the factory with the shortest queue rather than
   a primary factory that the player chooses, and it has no keyboard
   shortcuts for the sidebar. (The primary factory came in the second part,

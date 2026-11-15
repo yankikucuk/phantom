@@ -442,7 +442,7 @@ static bool readEconomy(World* world, ByteReader* reader) {
     }
     ResourceFields* fields = &world->resources;
     uint64_t count = byteReadNumber(reader, 4);
-    if (reader->broken || count > WORLD_MAX_RESOURCE_CELLS) {
+    if (reader->broken || count > fields->room) {
         return false;
     }
     fields->count = (uint32_t)count;
@@ -456,6 +456,7 @@ static bool readEconomy(World* world, ByteReader* reader) {
             return false;
         }
     }
+    indexResourceFields(world);
     return !reader->broken;
 }
 

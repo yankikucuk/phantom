@@ -63,6 +63,7 @@ values.
   that the owner wanted paintable on its own.
 - **Resource brush.** It fills cells with an amount of a resource, or
   empties them, and keeps to the limit of 16384 resource cells per map.
+  (Since the tenth milestone every cell may hold resources.)
 - **Placing.** Units and buildings are placed for a player with a facing;
   a building's footprint snaps to whole cells, and nothing is placed where
   it would not fit inside the map. The nearest unit within reach can be

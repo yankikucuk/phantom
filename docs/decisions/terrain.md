@@ -58,7 +58,9 @@ layer concerned, and the renderer shows the change.
 ## Size and units
 
 A map can be at most 1024 by 1024 cells, and each map chooses its own
-size within that limit.
+size within that limit. (The tenth milestone set the largest supported
+map at 512 by 512 cells, which the map loader enforces; see
+tenthMilestoneSimulation.md.)
 
 One world unit equals one cell. With this choice, Q16.16 positions can
 describe maps of up to 32,768 cells in each direction, with a precision

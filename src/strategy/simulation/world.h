@@ -32,12 +32,16 @@
 enum {
     WORLD_MAX_ENTITIES = 4096,
     WORLD_MAX_PLAYERS = 8,
+    /* A map has at most this many cells along each edge; tenthMilestoneSimulation.md says why. */
+    WORLD_MAX_EDGE = 512,
     /* One tick applies at most this many commands. */
     WORLD_MAX_COMMANDS_PER_TICK = 64,
     /* A route keeps this many waypoints, and a longer one is continued later. */
     WORLD_MAX_WAYPOINTS = 32,
-    /* At most this many cells of a map hold resources. */
-    WORLD_MAX_RESOURCE_CELLS = 16384,
+    /* Every cell of the largest map may hold resources. */
+    WORLD_MAX_RESOURCE_CELLS = WORLD_MAX_EDGE * WORLD_MAX_EDGE,
+    /* The index of the resource fields groups them in squares of this many cells along an edge. */
+    WORLD_FIELD_BUCKET_EDGE = 16,
     /* Production advances by this many steps per tick at full speed. */
     WORLD_PROGRESS_PER_TICK = 1024,
     /* A tick records at most this many events, and later ones are only counted. */
@@ -183,13 +187,29 @@ typedef struct PlayerEconomy {
  * its position in this list. The capacity of a field is the amount that
  * the map gave it, up to which a resource that regrows fills it again; it
  * follows from the map, so a saved game does not hold it.
+ *
+ * The index finds the fields near a point without walking the whole list:
+ * the map is cut into squares of WORLD_FIELD_BUCKET_EDGE cells, and the
+ * fields of each square lie together in bucketFields, in the order of the
+ * list, from bucketStarts[square] up to bucketStarts[square + 1]. The
+ * fields never move, so the index follows from their cells; it is built
+ * when the fields are set or restored and never saved. The claim marks
+ * are the harvest system's scratch bits, one per field, clear between
+ * searches.
  */
 typedef struct ResourceFields {
     uint32_t count;
+    /* The list has room for this many fields, one for every cell of the map. */
+    uint32_t room;
     uint32_t* cells;
     uint8_t* types;
     uint16_t* amounts;
     uint16_t* capacities;
+    uint32_t bucketColumns;
+    uint32_t bucketRows;
+    uint32_t* bucketStarts;
+    uint32_t* bucketFields;
+    uint8_t* claimMarks;
 } ResourceFields;
 
 /*
@@ -437,8 +457,8 @@ typedef struct World {
  * Creates a world for the map described by its size and its terrain
  * classes, row by row from the southern edge, for the given number of
  * players. The definitions are copied. It returns false when memory runs
- * out or the arguments are out of range, and nothing needs to be
- * destroyed in that case.
+ * out or the arguments are out of range, such as an edge longer than
+ * WORLD_MAX_EDGE, and nothing needs to be destroyed in that case.
  */
 bool worldCreate(World* world, const GameDefinitions* definitions, uint32_t width, uint32_t height,
                  const uint8_t* terrain, uint32_t playerCount, uint64_t seed);
@@ -449,8 +469,8 @@ void worldDestroy(World* world);
 /*
  * Puts the resources of the map into the cells before the first tick. The
  * arrays hold the resource type and the amount of every cell, in the order
- * of the cells, where an amount of zero means none. It returns false and
- * changes nothing when more than WORLD_MAX_RESOURCE_CELLS cells hold any.
+ * of the cells, where an amount of zero means none. Every cell may hold
+ * resources, and the index of the fields is built from them.
  */
 bool worldSetResources(World* world, const uint8_t* types, const uint16_t* amounts);
 

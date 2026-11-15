@@ -45,6 +45,14 @@ phantomTest(terrainShadowTest phantomTerrain)
 phantomTest(roadCurveTest phantomTerrain)
 phantomTest(blockTextureTest phantomPack)
 phantomTest(largeMapTest phantomSimulation)
+# The largest map is written as a package into a copy of the test game's
+# data and played from there, as a game plays its maps.
+phantomTest(largestMapTest phantomMatch miniz)
+add_test(NAME largestMapCopy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/game/data"
+            "${CMAKE_CURRENT_BINARY_DIR}/largestGame")
+set_tests_properties(largestMapCopy PROPERTIES FIXTURES_SETUP largestGame)
+set_tests_properties(largestMapTest PROPERTIES FIXTURES_REQUIRED largestGame)
 phantomTest(commandsTest phantomSimulation)
 phantomTest(combatTest phantomSimulation)
 phantomTest(projectileTest phantomSimulation)

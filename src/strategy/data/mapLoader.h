@@ -4,6 +4,7 @@
 #include "engine/core/fixedPoint.h"
 #include "engine/terrain/terrainWeights.h"
 #include "strategy/simulation/definitions.h"
+#include "strategy/simulation/world.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,14 +22,19 @@
  */
 
 enum {
-    MAP_MAX_EDGE = 1024,
+    /*
+     * A map has at most this many cells along each edge, the largest map
+     * that the simulation takes (WORLD_MAX_EDGE); tenthMilestoneSimulation.md
+     * records what such a map costs.
+     */
+    MAP_MAX_EDGE = WORLD_MAX_EDGE,
     MAP_MAX_PLAYERS = 8,
     MAP_MAX_START_UNITS = 512,
     MAP_NAME_CAPACITY = 64,
     /* The name of a map's mission has at most 31 bytes, like the names in missions. */
     MAP_MISSION_CAPACITY = 32,
-    /* A map holds resources in at most this many cells, and a cell at most this many units. */
-    MAP_MAX_RESOURCE_CELLS = 16384,
+    /* Every cell of a map may hold resources, and a cell at most this many units. */
+    MAP_MAX_RESOURCE_CELLS = WORLD_MAX_RESOURCE_CELLS,
     MAP_MAX_CELL_RESOURCES = 65535,
     /* A map names at most this many areas for its mission. */
     MAP_MAX_AREAS = 64,

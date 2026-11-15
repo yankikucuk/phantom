@@ -82,7 +82,8 @@ hold no logic, so balancing a game needs no new build.
   health is of its maximum, so damaged plants give less.
 - `maps/<name>/map.lua`: the map; `phantomEdit` edits maps and writes
   them as `.phx` packages. A map that names `mission = "name"` is played
-  as that mission.
+  as that mission. A map has at most 512 cells along each edge, and any
+  of its cells may hold resources.
 - `audio.lua`: the sounds of the entity types and of the game, the
   pieces of music by name and, optionally, `battleMusic`, which makes
   the music follow the battle around the player. Its `levels` go from

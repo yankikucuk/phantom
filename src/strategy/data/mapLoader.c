@@ -438,13 +438,31 @@ bool mapCreateEmpty(GameMap* map, uint32_t width, uint32_t height) {
     return created;
 }
 
+/*
+ * Reads the width and the height of the map. A size beyond the largest
+ * that the engine supports gets a reason of its own, which names the
+ * limit, rather than the reason of any number out of range.
+ */
+static bool readSize(Loader* loader, int64_t* width, int64_t* height) {
+    if (!loaderInteger(loader, "map", "width", 1, INT32_MAX, width) ||
+        !loaderInteger(loader, "map", "height", 1, INT32_MAX, height)) {
+        return false;
+    }
+    if (*width > MAP_MAX_EDGE || *height > MAP_MAX_EDGE) {
+        return loaderFail(loader,
+                          "map: a map has at most %d cells along each edge, but this one has "
+                          "%lld by %lld",
+                          MAP_MAX_EDGE, (long long)*width, (long long)*height);
+    }
+    return true;
+}
+
 bool mapReadDescription(Loader* loader, const GameDefinitions* definitions, GameMap* map) {
     int64_t width = 0;
     int64_t height = 0;
     bool valid = loaderText(loader, "map", "title", map->title, sizeof map->title) &&
                  loaderOptionalText(loader, "map", "mission", map->mission, sizeof map->mission) &&
-                 loaderInteger(loader, "map", "width", 1, MAP_MAX_EDGE, &width) &&
-                 loaderInteger(loader, "map", "height", 1, MAP_MAX_EDGE, &height) &&
+                 readSize(loader, &width, &height) &&
                  loaderText(loader, "map", "terrainSet", map->terrainSet, sizeof map->terrainSet) &&
                  readWeightsPerCell(loader, map);
     if (valid && !mapCreateEmpty(map, (uint32_t)width, (uint32_t)height)) {

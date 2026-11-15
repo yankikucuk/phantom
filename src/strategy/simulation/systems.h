@@ -17,6 +17,12 @@ void applyCommands(World* world);
  */
 void applyBuildCommand(World* world, const Command* command);
 
+/*
+ * Builds the index of the resource fields from their cells, as world.h
+ * describes it. It runs whenever the list of fields is set or restored.
+ */
+void indexResourceFields(World* world);
+
 /* Works on the route requests and the flow fields within the route budget of a tick. */
 void findRoutes(World* world);
 

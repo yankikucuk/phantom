@@ -276,8 +276,9 @@ parts were left for later:
   milestone, B1.)
 - The memory of the cluster tables and the per-cell arrays should be
   tuned for maps of 1024 by 1024 cells, where it would grow to about
-  four times the figure above, more with more movement classes. (Still
-  open.)
+  four times the figure above, more with more movement classes. (The
+  tenth milestone set the largest map at 512 by 512 cells and measured
+  what it costs; tenthMilestoneSimulation.md.)
 - The GPU tests skip themselves without a graphics card, so they do not
   yet run in the Linux container, and the DXIL shaders have so far only
   been built, not run on Windows. (The Linux container now runs every
