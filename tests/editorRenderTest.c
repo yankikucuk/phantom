@@ -28,6 +28,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/editor/editorDocument.h"
 #include "strategy/render/renderer.h"
+#include "testContent.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -138,8 +139,8 @@ int main(void) {
     CHECK(definitions != NULL &&
           definitionsLoad(PHANTOM_GAME_FOLDER, definitions, error, sizeof error));
     TerrainSet set;
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, "highland", definitions, &set, error,
-                                    sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), "highland", definitions, &set,
+                                    error, sizeof error));
     EditorDocument document;
     CHECK(editorCreate(&document, definitions, &set, MAP_EDGE, MAP_EDGE, error, sizeof error));
 
@@ -155,7 +156,7 @@ int main(void) {
         return SKIPPED;
     }
     Renderer* refreshed = rendererCreate(platform, definitions, &definitions->view, &document.map,
-                                         &set, PHANTOM_GAME_FOLDER);
+                                         &set, testContent(PHANTOM_GAME_FOLDER));
     CHECK(refreshed != NULL);
     EditorRegion region;
     (void)editorTakeTerrainChange(&document, &region);
@@ -177,7 +178,7 @@ int main(void) {
     drawInto(platform, refreshed, &camera, &document, false, &after);
 
     Renderer* fresh = rendererCreate(platform, definitions, &definitions->view, &document.map, &set,
-                                     PHANTOM_GAME_FOLDER);
+                                     testContent(PHANTOM_GAME_FOLDER));
     CHECK(fresh != NULL);
     GraphicsImage expected;
     drawInto(platform, fresh, &camera, &document, false, &expected);

@@ -28,6 +28,7 @@ target_link_libraries(phantomScript PUBLIC phantomCore PRIVATE lua phantomWarnin
 # Reading Lua tables into C values, the player's settings, and the
 # definitions of the view and the fonts that every layer above shares.
 add_library(phantomEngineData STATIC
+    data/content.c
     data/loader.c
     data/settings.c
     data/view.c)

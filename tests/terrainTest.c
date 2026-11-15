@@ -11,6 +11,7 @@
 #include "engine/terrain/terrainWeights.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapLoader.h"
+#include "testContent.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -27,7 +28,7 @@ static void loadFixture(Fixture* fixture) {
     CHECK(mapLoad(PHANTOM_GAME_FOLDER, "crossing", &fixture->definitions, &fixture->map, error,
                   sizeof error));
     bool loaded =
-        definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, fixture->map.terrainSet,
+        definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), fixture->map.terrainSet,
                                   &fixture->definitions, &fixture->set, error, sizeof error);
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
@@ -62,8 +63,8 @@ static void testUnsafeName(void) {
     loadFixture(&fixture);
     char error[256];
     TerrainSet set;
-    CHECK(!definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, "../highland", &fixture.definitions, &set,
-                                     error, sizeof error));
+    CHECK(!definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), "../highland",
+                                     &fixture.definitions, &set, error, sizeof error));
     CHECK(strstr(error, "letters and digits") != NULL);
     mapRelease(&fixture.map);
 }

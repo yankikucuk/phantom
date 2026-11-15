@@ -123,9 +123,17 @@ mod = {
     definitions = { "tanks.lua" },     -- run after the game's files, in the same state
     maps = { "dunes" },                -- maps/dunes/ or maps/dunes.phx
     opponents = { "rusher" },          -- opponents/rusher.lua
-    behaviours = { "regeneration.lua" } -- behaviours/regeneration.lua
+    behaviours = { "regeneration.lua" }, -- behaviours/regeneration.lua
+    assets = { "textures", "terrain", "sprites" } -- files or folders
 }
 ```
+
+A mod's assets, such as textures, terrain sets, sounds, music, fonts,
+videos and sprites, are found before the game's: a mod adds new ones and
+replaces the game's of the same path, and its files may also name the
+game's. `phantomArt render --mod <folder>` and `phantomArt pack --mod
+<folder>` render the models that the mod brings into its own sprites, and
+`phantomEdit --mod <folder>` edits the mod's maps with its terrain sets.
 
 Scripts run in the engine's deterministic sandbox: a `mission.lua`
 beside a map adds a scripted mission, a Lua opponent plays like the C

@@ -21,6 +21,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/match/match.h"
 #include "strategy/render/renderer.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -110,10 +111,10 @@ static bool drawFrame(const Match* match, const WorldSnapshot* snapshot, const C
     }
     TerrainSet set;
     char error[256];
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
-                                    &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
     Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,
-                                        PHANTOM_GAME_FOLDER);
+                                        testContent(PHANTOM_GAME_FOLDER));
     CHECK(renderer != NULL);
     RenderOverlay overlay = {0};
     RenderScene scene = {

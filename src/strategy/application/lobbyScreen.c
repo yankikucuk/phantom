@@ -56,7 +56,8 @@ static void showMap(LobbyStage* stage, Platform* platform, const char* gameFolde
         fprintf(stderr, "phantom: %s\n", error);
         return;
     }
-    if (!definitionsLoadTerrainSet(gameFolder, map.terrainSet, stage->definitions, &set, error,
+    ContentFolders content = modsContent(stage->definitions->mods, gameFolder);
+    if (!definitionsLoadTerrainSet(&content, map.terrainSet, stage->definitions, &set, error,
                                    sizeof error)) {
         fprintf(stderr, "phantom: %s\n", error);
         mapRelease(&map);
@@ -66,7 +67,7 @@ static void showMap(LobbyStage* stage, Platform* platform, const char* gameFolde
     stage->map = map;
     stage->mapLoaded = true;
     stage->renderer = rendererCreate(platform, stage->definitions, &stage->definitions->view,
-                                     &stage->map, &set, gameFolder);
+                                     &stage->map, &set, &content);
     cameraCreate(&stage->camera, &stage->definitions->view, (float)map.width, (float)map.height);
 }
 

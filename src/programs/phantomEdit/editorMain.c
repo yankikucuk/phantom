@@ -13,11 +13,14 @@
  * Run with --convert, it writes the folder of a map into a .phx package
  * without opening a window, as the test game's packages are made:
  *
- *   phantomEdit [--game <folder>] [--terrain <set>] [<map name> | <path.phx>]
- *   phantomEdit [--game <folder>] --convert <map name> <path.phx>
+ *   phantomEdit [--game <folder>] [--mod <folder>] [--terrain <set>] [<map name> | <path.phx>]
+ *   phantomEdit [--game <folder>] [--mod <folder>] --convert <map name> <path.phx>
  *
  * The game folder defaults to the current folder. A new map needs the
  * terrain set that --terrain names, unless a map is open, whose set it keeps.
+ * With --mod the editor works in a mod's folder: the mod's definitions,
+ * terrain sets, textures and props join the game's, and its maps are
+ * opened, converted and saved in the mod's maps folder.
  */
 
 #include "engine/platform/fileDialog.h"
@@ -25,10 +28,12 @@
 #include "engine/render/camera.h"
 #include "engine/terrain/terrainSet.h"
 #include "engine/ui/widgets.h"
+#include "phantom/game.h"
 #include "programs/phantomEdit/editorScene.h"
 #include "programs/phantomEdit/editorTools.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapPackage.h"
+#include "strategy/data/mods.h"
 #include "strategy/editor/editorDocument.h"
 #include "strategy/render/renderer.h"
 
@@ -63,6 +68,15 @@ static const Color AREA_LABEL = {200, 230, 255, 255};
 
 typedef struct Options {
     const char* gameFolder;
+    /*
+     * The folder of a mod to work in, or NULL: its definitions, terrain
+     * sets, textures and props join the game's, and its maps are opened,
+     * converted and saved in its maps folder.
+     */
+    const char* mod;
+    /* The folders that assets are found in, and the mods they come from. */
+    ContentFolders content;
+    const ModSet* mods;
     /* The terrain set of a new map, or NULL when the command line names none. */
     const char* terrainSet;
     /* A map name of the game, or the path of a package when it ends in .phx. */
@@ -125,8 +139,10 @@ static bool endsWith(const char* text, const char* ending) {
 }
 
 static void printUsage(void) {
-    fprintf(stderr, "usage: phantomEdit [--game <folder>] [--terrain <set>] [<map> | <file.phx>]\n"
-                    "       phantomEdit [--game <folder>] --convert <map> <file.phx>\n");
+    fprintf(stderr,
+            "usage: phantomEdit [--game <folder>] [--mod <folder>] [--terrain <set>]\n"
+            "                   [<map> | <file.phx>]\n"
+            "       phantomEdit [--game <folder>] [--mod <folder>] --convert <map> <file.phx>\n");
 }
 
 static bool readOptions(int argumentCount, char** arguments, Options* options) {
@@ -136,6 +152,8 @@ static bool readOptions(int argumentCount, char** arguments, Options* options) {
         bool hasValue = index + 1 < argumentCount;
         if (strcmp(argument, "--game") == 0 && hasValue) {
             options->gameFolder = arguments[++index];
+        } else if (strcmp(argument, "--mod") == 0 && hasValue) {
+            options->mod = arguments[++index];
         } else if (strcmp(argument, "--terrain") == 0 && hasValue) {
             options->terrainSet = arguments[++index];
         } else if (strcmp(argument, "--convert") == 0 && index + 2 < argumentCount) {
@@ -152,10 +170,37 @@ static bool readOptions(int argumentCount, char** arguments, Options* options) {
     return true;
 }
 
-static GameDefinitions* loadDefinitions(const char* gameFolder) {
+/* Returns the folder that maps are opened from and saved to: the mod's, or else the game's. */
+static const char* workFolder(const Options* options) {
+    return options->mod != NULL ? options->mod : options->gameFolder;
+}
+
+/*
+ * Loads the mod to work in, if one is given, with every part open, since
+ * the editor makes mods rather than playing a game, and lists the content
+ * folders of the game and the mod.
+ */
+static bool loadMod(Options* options) {
+    static ModSet mods;
+    char error[ERROR_CAPACITY];
+    const char* paths[] = {options->mod};
+    uint32_t allParts = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS | PHANTOM_MOD_MISSIONS |
+                        PHANTOM_MOD_OPPONENTS | PHANTOM_MOD_BEHAVIOURS;
+    if (options->mod != NULL &&
+        !modsLoad(&mods, paths, 1, options->mod, allParts, error, sizeof error)) {
+        fprintf(stderr, "phantomEdit: %s\n", error);
+        return false;
+    }
+    options->mods = options->mod != NULL ? &mods : NULL;
+    options->content = modsContent(options->mods, options->gameFolder);
+    return true;
+}
+
+static GameDefinitions* loadDefinitions(const Options* options) {
     GameDefinitions* definitions = malloc(sizeof *definitions);
     char error[ERROR_CAPACITY];
-    if (definitions == NULL || !definitionsLoad(gameFolder, definitions, error, sizeof error)) {
+    if (definitions == NULL || !definitionsLoadForGame(options->gameFolder, NULL, options->mods,
+                                                       definitions, error, sizeof error)) {
         fprintf(stderr, "phantomEdit: %s\n", definitions == NULL ? "out of memory" : error);
         free(definitions);
         return NULL;
@@ -166,7 +211,7 @@ static GameDefinitions* loadDefinitions(const char* gameFolder) {
 /* Writes the folder of a map into a package, with its mission's script when it has one. */
 static int convertMap(const Options* options, const GameDefinitions* definitions) {
     char folder[PATH_CAPACITY];
-    snprintf(folder, sizeof folder, "%s/maps/%s", options->gameFolder, options->convertName);
+    snprintf(folder, sizeof folder, "%s/maps/%s", workFolder(options), options->convertName);
     GameMap map;
     char error[ERROR_CAPACITY];
     if (!mapLoadFolder(folder, definitions, &map, error, sizeof error)) {
@@ -206,9 +251,8 @@ static const char* fileNameOf(const Editor* editor) {
 static bool showDocument(Editor* editor, EditorDocument* document, const char* path,
                          char* missionText) {
     ViewDefinition view = editor->definitions->view;
-    Renderer* renderer =
-        rendererCreate(editor->platform, editor->definitions, &view, &document->map, &document->set,
-                       editor->options->gameFolder);
+    Renderer* renderer = rendererCreate(editor->platform, editor->definitions, &view,
+                                        &document->map, &document->set, &editor->options->content);
     if (renderer == NULL) {
         editorClose(document);
         free(missionText);
@@ -249,7 +293,7 @@ static bool loadDocument(Editor* editor, const char* source, EditorDocument* doc
         return false;
     }
     TerrainSet set;
-    if (!definitionsLoadTerrainSet(editor->options->gameFolder, map.terrainSet, editor->definitions,
+    if (!definitionsLoadTerrainSet(&editor->options->content, map.terrainSet, editor->definitions,
                                    &set, error, errorCapacity)) {
         mapRelease(&map);
         return false;
@@ -257,8 +301,11 @@ static bool loadDocument(Editor* editor, const char* source, EditorDocument* doc
     if (!editorAdopt(document, editor->definitions, &set, &map, error, errorCapacity)) {
         return false;
     }
-    *missionText = isPackage ? mapPackageReadFile(source, "mission.lua")
-                             : mapReadFile(editor->options->gameFolder, source, "mission.lua");
+    *missionText =
+        isPackage
+            ? mapPackageReadFile(source, "mission.lua")
+            : mapReadFile(modsMapSource(editor->options->mods, editor->options->gameFolder, source),
+                          source, "mission.lua");
     return true;
 }
 
@@ -297,7 +344,7 @@ static void newMap(Editor* editor) {
     } else if (editor->options->terrainSet == NULL) {
         editorToolsSay(&editor->tools, "start the editor with --terrain <set> to make a new map");
         return;
-    } else if (!definitionsLoadTerrainSet(editor->options->gameFolder, editor->options->terrainSet,
+    } else if (!definitionsLoadTerrainSet(&editor->options->content, editor->options->terrainSet,
                                           editor->definitions, &set, error, sizeof error)) {
         editorToolsSay(&editor->tools, "%s", error);
         return;
@@ -328,7 +375,7 @@ static void saveMap(Editor* editor, const char* path) {
 
 static void askForFile(Editor* editor, PendingDialog dialog) {
     char start[PATH_CAPACITY];
-    snprintf(start, sizeof start, "%s/maps/", editor->options->gameFolder);
+    snprintf(start, sizeof start, "%s/maps/", workFolder(editor->options));
     if (dialog == PENDING_SAVE && editor->path[0] != '\0') {
         snprintf(start, sizeof start, "%s", editor->path);
     }
@@ -840,7 +887,7 @@ static int runEditor(const Options* options, GameDefinitions* definitions) {
     editor->snapshot = malloc(sizeof *editor->snapshot);
     editorToolsCreate(&editor->tools);
     char error[ERROR_CAPACITY];
-    if (!propSetLoad(options->gameFolder, &editor->props, error, sizeof error)) {
+    if (!propSetLoad(&options->content, &editor->props, error, sizeof error)) {
         fprintf(stderr, "phantomEdit: %s; no props are offered\n", error);
         editor->props = (PropSet){0};
     }
@@ -872,7 +919,10 @@ int main(int argumentCount, char** arguments) {
     if (!readOptions(argumentCount, arguments, &options)) {
         return EXIT_FAILURE;
     }
-    GameDefinitions* definitions = loadDefinitions(options.gameFolder);
+    if (!loadMod(&options)) {
+        return EXIT_FAILURE;
+    }
+    GameDefinitions* definitions = loadDefinitions(&options);
     if (definitions == NULL) {
         return EXIT_FAILURE;
     }

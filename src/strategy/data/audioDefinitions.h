@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/data/content.h"
+
 #include "strategy/simulation/definitions.h"
 
 #include <stdbool.h>
@@ -10,7 +12,8 @@
  * Which sound the audio plays for what, read from a game's audio.lua. The
  * simulation never sees these definitions: they only change what the
  * player hears, so they stay out of the definitions hash, like the fonts.
- * Paths are relative to the game folder and may not leave it.
+ * Paths are relative to a game folder and may not leave it; they are found
+ * in the content folders, so a mod may bring or replace sounds.
  */
 
 enum {
@@ -68,10 +71,9 @@ const char* audioEntitySoundName(EntitySound sound);
 const char* audioGameSoundName(GameSound sound);
 
 /*
- * Reads the game's audio.lua. A game without the file has no sounds,
- * which is no error. It returns false and writes the reason when the file
- * is malformed, names an entity type that the definitions lack or a path
- * that leaves the game folder.
+ * Reads the game's audio.lua, or the one of the last mod that brings one. A game without the file
+ * has no sounds, which is no error. It returns false and writes the reason when the file is
+ * malformed, names an entity type that the definitions lack or a path that leaves the game folder.
  */
-bool audioDefinitionsLoad(const char* gameFolder, const GameDefinitions* definitions,
+bool audioDefinitionsLoad(const ContentFolders* content, const GameDefinitions* definitions,
                           AudioDefinitions* audio, char* error, size_t errorCapacity);

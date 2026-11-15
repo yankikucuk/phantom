@@ -17,6 +17,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/match/match.h"
 #include "strategy/render/renderer.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -75,10 +76,10 @@ int main(void) {
     CHECK(matchStart(match, &settings));
     TerrainSet set;
     char error[256];
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
-                                    &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
     Renderer* renderer = rendererCreate(platform, &match->definitions, &match->definitions.view,
-                                        &match->map, &set, PHANTOM_GAME_FOLDER);
+                                        &match->map, &set, testContent(PHANTOM_GAME_FOLDER));
     CHECK(renderer != NULL);
     GraphicsVideo* video = graphicsCreateVideo(platform, picture.width, picture.height);
     CHECK(video != NULL);

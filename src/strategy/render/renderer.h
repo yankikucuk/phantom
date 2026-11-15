@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/handle.h"
+#include "engine/data/content.h"
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/render/fonts.h"
@@ -134,16 +135,16 @@ typedef struct Renderer Renderer;
 
 /*
  * Creates a renderer for one map, seen in the given view. It loads the
- * textures of the terrain set from the game folder, generates the material
- * weights from the map's cells and uploads both, it loads the sprites that
- * phantomArt packed for the view, if the game has them, and the fonts that
- * the game names. It returns
- * NULL and prints the reason when that fails. The caller owns the renderer
- * and releases it with rendererDestroy before the platform.
+ * textures of the terrain set from the content folders (content.h),
+ * generates the material weights from the map's cells and uploads both,
+ * and loads the sprites that phantomArt packed for the view, the game's
+ * and every mod's, and the fonts that the game names. It returns NULL and
+ * prints the reason when that fails. The caller owns the renderer and
+ * releases it with rendererDestroy before the platform.
  */
 Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
-                         const TerrainSet* terrainSet, const char* gameFolder);
+                         const TerrainSet* terrainSet, const ContentFolders* content);
 
 /*
  * Returns the height of the ground of a GameMap at a world place, as the

@@ -92,7 +92,7 @@ typedef struct DrawnEntity {
     uint32_t order;
     /* An enemy building drawn where it was last seen, which the local player does not see now. */
     bool ghost;
-    /* The number of the entity's sprite in the sheet, or -1 when it is drawn as a placeholder. */
+    /* The entity's sprite in the sheets, or -1 when it is drawn as a placeholder. */
     int32_t sprite;
     float x;
     float y;
@@ -114,8 +114,15 @@ struct Renderer {
     Platform* platform;
     /* The map of the frame being drawn, whose heights the marks on the ground follow. */
     const GameMap* ground;
-    SpriteSheet sheet;
-    /* The sprite of every entity type in the sheet, or -1 for the placeholder. */
+    /*
+     * The sprite sheets of the view: the game's and every mod's that has
+     * one, as decision 59 of the project decides. A sprite is named by the
+     * number of its sheet in the upper sixteen bits and its number in the
+     * sheet in the lower ones; spriteSheetOf and spriteIndexOf read them.
+     */
+    SpriteSheet sheets[CONTENT_MAX_FOLDERS];
+    uint32_t sheetCount;
+    /* The sprite of every entity type in the sheets, or -1 for the placeholder. */
     int32_t spriteOfType[DEFINITIONS_MAX_ENTITY_TYPES];
     /* The sprite of the projectile that every entity type fires, or -1 for a dot. */
     int32_t spriteOfProjectile[DEFINITIONS_MAX_ENTITY_TYPES];
@@ -179,9 +186,9 @@ static float angleToRadians(Angle angle) {
 }
 
 /* Loads the game's props; their sprites are matched once the sheet is loaded. */
-static bool loadProps(Renderer* renderer, const char* gameFolder) {
+static bool loadProps(Renderer* renderer, const ContentFolders* content) {
     char error[PATH_CAPACITY];
-    if (!propSetLoad(gameFolder, &renderer->props, error, sizeof error)) {
+    if (!propSetLoad(content, &renderer->props, error, sizeof error)) {
         fprintf(stderr, "phantom: %s\n", error);
         return false;
     }
@@ -203,10 +210,10 @@ static bool prepareMinimap(Renderer* renderer, const GameMap* map) {
 
 /* Uploads the ground of the map through the engine's ground renderer. */
 static bool uploadGround(Renderer* renderer, const GameMap* map, const TerrainSet* set,
-                         const char* gameFolder) {
+                         const ContentFolders* content) {
     TerrainCells cells = mapTerrainCells(map);
     renderer->groundRenderer =
-        groundRendererCreate(renderer->platform, &cells, map->cornerHeights, set, gameFolder);
+        groundRendererCreate(renderer->platform, &cells, map->cornerHeights, set, content);
     return renderer->groundRenderer != NULL;
 }
 
@@ -225,9 +232,36 @@ static bool uploadAtlas(Renderer* renderer) {
  * Finds the sprite of every entity type in the sheet. A type whose sprite
  * is missing keeps its placeholder, and the renderer says so once.
  */
-/* Returns the sheet's sprite of the name, or -1 with a warning when the sheet lacks it. */
+enum {
+    /* A sprite's number in its sheet lies in the lower sixteen bits of its name in the sheets. */
+    SPRITE_SHEET_SHIFT = 16,
+    SPRITE_NUMBER_MASK = 0xFFFF,
+};
+
+static const SpriteSheet* spriteSheetOf(const Renderer* renderer, int32_t sprite) {
+    return &renderer->sheets[(uint32_t)sprite >> SPRITE_SHEET_SHIFT];
+}
+
+static const SpriteIndex* spriteIndexOf(const Renderer* renderer, int32_t sprite) {
+    return &spriteSheetOf(renderer, sprite)->index;
+}
+
+static const Sprite* spriteOf(const Renderer* renderer, int32_t sprite) {
+    return &spriteIndexOf(renderer, sprite)->sprites[(uint32_t)sprite & SPRITE_NUMBER_MASK];
+}
+
+/*
+ * Returns the sprite of the name from the last sheet that holds it, so a
+ * mod's sprite replaces the game's, or -1 with a warning when none does.
+ */
 static int32_t findSprite(const Renderer* renderer, const char* name, const char* fallback) {
-    int32_t sprite = renderer->sheet.loaded ? spriteIndexFind(&renderer->sheet.index, name) : -1;
+    int32_t sprite = -1;
+    for (uint32_t sheet = renderer->sheetCount; sheet > 0 && sprite < 0; sheet--) {
+        int32_t found = spriteIndexFind(&renderer->sheets[sheet - 1].index, name);
+        if (found >= 0) {
+            sprite = (int32_t)((sheet - 1) << SPRITE_SHEET_SHIFT) | found;
+        }
+    }
     if (sprite < 0) {
         fprintf(stderr, "phantom: the sprite %s is missing, so %s is drawn\n", name, fallback);
     }
@@ -287,8 +321,8 @@ static bool listFields(Renderer* renderer, const GameMap* map) {
  * because the sampler clamps every coordinate to it.
  */
 static bool loadFonts(Renderer* renderer, const GameDefinitions* definitions,
-                      const char* gameFolder) {
-    renderer->panels = panelRendererCreate(renderer->platform, definitions->fonts, gameFolder);
+                      const ContentFolders* content) {
+    renderer->panels = panelRendererCreate(renderer->platform, definitions->fonts, content);
     uint8_t nothing[4] = {0, 0, 0, 0};
     GraphicsImage mask = {nothing, 1, 1};
     renderer->blankMask = graphicsCreateTexture(renderer->platform, &mask);
@@ -315,9 +349,51 @@ static void matchCraters(Renderer* renderer, const GameDefinitions* definitions)
     }
 }
 
+/* Tells whether two sheets were packed alike, at the same cell size and scales. */
+static bool sameScales(const SpriteIndex* first, const SpriteIndex* second) {
+    if (first->pixelsPerCell != second->pixelsPerCell || first->scaleCount != second->scaleCount) {
+        return false;
+    }
+    for (uint32_t level = 0; level < first->scaleCount; level++) {
+        if (first->scales[level] != second->scales[level]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Loads the sprite sheet of the view from every content folder that has
+ * one, the game's first. A mod's sheet packed at other scales than the
+ * first sheet is left out with a warning. It returns false only when a
+ * sheet is broken.
+ */
+static bool loadSheets(Renderer* renderer, const ContentFolders* content,
+                       const ViewDefinition* view) {
+    for (uint32_t folder = 0; folder < content->count; folder++) {
+        SpriteSheet* sheet = &renderer->sheets[renderer->sheetCount];
+        if (!spriteSheetLoad(sheet, renderer->platform, content->folders[folder], view)) {
+            return false;
+        }
+        if (!sheet->loaded) {
+            continue;
+        }
+        if (renderer->sheetCount > 0 && !sameScales(&renderer->sheets[0].index, &sheet->index)) {
+            fprintf(
+                stderr,
+                "phantom: the sprites of %s were packed at other scales, so they are left out\n",
+                content->folders[folder]);
+            spriteSheetRelease(sheet, renderer->platform);
+            continue;
+        }
+        renderer->sheetCount++;
+    }
+    return true;
+}
+
 Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
                          const ViewDefinition* view, const GameMap* map,
-                         const TerrainSet* terrainSet, const char* gameFolder) {
+                         const TerrainSet* terrainSet, const ContentFolders* content) {
     Renderer* renderer = calloc(1, sizeof *renderer);
     if (renderer == NULL) {
         return NULL;
@@ -330,10 +406,9 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     bool ready = renderer->drawn != NULL && renderer->ghosts != NULL &&
                  renderer->viewOfSlot != NULL &&
                  spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) && listFields(renderer, map) &&
-                 uploadAtlas(renderer) && uploadGround(renderer, map, terrainSet, gameFolder) &&
-                 prepareMinimap(renderer, map) &&
-                 spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
-                 loadFonts(renderer, definitions, gameFolder) && loadProps(renderer, gameFolder);
+                 uploadAtlas(renderer) && uploadGround(renderer, map, terrainSet, content) &&
+                 prepareMinimap(renderer, map) && loadSheets(renderer, content, view) &&
+                 loadFonts(renderer, definitions, content) && loadProps(renderer, content);
     if (ready) {
         matchSprites(renderer, definitions);
         matchCraters(renderer, definitions);
@@ -347,7 +422,9 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
 }
 
 void rendererDestroy(Renderer* renderer) {
-    spriteSheetRelease(&renderer->sheet, renderer->platform);
+    for (uint32_t sheet = 0; sheet < renderer->sheetCount; sheet++) {
+        spriteSheetRelease(&renderer->sheets[sheet], renderer->platform);
+    }
     groundRendererDestroy(renderer->groundRenderer);
     graphicsDestroyTexture(renderer->platform, renderer->atlasColors);
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
@@ -439,8 +516,8 @@ static ScreenPoint spriteAnchor(const Renderer* renderer, const DrawnEntity* ent
 
 /* Sets the enclosing rectangle from the selection bounds of the sprite's facing. */
 static void encloseSprite(const Renderer* renderer, DrawnEntity* entity) {
-    const SpriteIndex* index = &renderer->sheet.index;
-    const Sprite* sprite = &index->sprites[entity->sprite];
+    const SpriteIndex* index = spriteIndexOf(renderer, entity->sprite);
+    const Sprite* sprite = spriteOf(renderer, entity->sprite);
     uint32_t facing = spriteFacingIndex(entity->facingAngle, sprite->facingCount);
     const SpriteBounds* box = &index->bounds[sprite->firstBounds + facing];
     ScreenPoint anchor = spriteAnchor(renderer, entity);
@@ -772,12 +849,11 @@ static const SpriteImage* frameImage(const SpriteIndex* index, const Sprite* spr
  * Adds a quad that shows an image of the sprite sheet with its anchor on
  * the given point, at the given screen size of one pixel of the index.
  */
-static void addScaledImage(Renderer* renderer, const SpriteImage* image, ScreenPoint anchor,
-                           float scale, Color tint, Color owner) {
+static void addScaledImage(Renderer* renderer, const SpriteSheet* sheet, const SpriteImage* image,
+                           ScreenPoint anchor, float scale, Color tint, Color owner) {
     if (image->width == 0 || image->height == 0) {
         return;
     }
-    const SpriteSheet* sheet = &renderer->sheet;
     spriteBatchUseTextures(&renderer->batch, sheet->colors[renderer->level][image->page],
                            sheet->masks[renderer->level][image->page]);
     float pageWidth = (float)sheet->index.pageWidths[image->page];
@@ -801,14 +877,15 @@ static bool isMoving(const DrawnEntity* entity) {
 /* The shadow belongs to the first part, which is rendered with the whole model casting it. */
 static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
                              const DrawnEntity* entity) {
-    const SpriteIndex* index = &renderer->sheet.index;
-    const Sprite* sprite = &index->sprites[entity->sprite];
+    const SpriteSheet* sheet = spriteSheetOf(renderer, entity->sprite);
+    const SpriteIndex* index = &sheet->index;
+    const Sprite* sprite = spriteOf(renderer, entity->sprite);
     const SpritePart* base = &index->parts[sprite->firstPart];
     const SpriteAnimation* animation = pickAnimation(index, base, isMoving(entity));
     if (animation->hasShadows) {
         uint32_t frame = animationFrame(animation, scene, entity);
         addScaledImage(
-            renderer, frameImage(index, sprite, animation, entity->facingAngle, frame, true),
+            renderer, sheet, frameImage(index, sprite, animation, entity->facingAngle, frame, true),
             spriteAnchor(renderer, entity), renderer->spriteScale * entity->scale, WHITE, WHITE);
     }
 }
@@ -818,8 +895,9 @@ static void drawSpriteShadow(Renderer* renderer, const RenderScene* scene,
  * A building that has stopped for the lack of power is drawn darker.
  */
 static void drawSprite(Renderer* renderer, const RenderScene* scene, const DrawnEntity* entity) {
-    const SpriteIndex* index = &renderer->sheet.index;
-    const Sprite* sprite = &index->sprites[entity->sprite];
+    const SpriteSheet* sheet = spriteSheetOf(renderer, entity->sprite);
+    const SpriteIndex* index = &sheet->index;
+    const Sprite* sprite = spriteOf(renderer, entity->sprite);
     /* A prop belongs to no player, so its sprite keeps its own colours. */
     Color owner = entity->view != NULL ? playerColor(scene->map, entity->view->owner) : WHITE;
     Color tint = entity->view != NULL && entity->view->unpowered ? UNPOWERED_TINT : WHITE;
@@ -829,8 +907,8 @@ static void drawSprite(Renderer* renderer, const RenderScene* scene, const Drawn
         const SpriteAnimation* animation = pickAnimation(index, part, isMoving(entity));
         Angle angle = part->turns ? entity->turretAngle : entity->facingAngle;
         uint32_t frame = animationFrame(animation, scene, entity);
-        addScaledImage(renderer, frameImage(index, sprite, animation, angle, frame, false), anchor,
-                       renderer->spriteScale * entity->scale, tint, owner);
+        addScaledImage(renderer, sheet, frameImage(index, sprite, animation, angle, frame, false),
+                       anchor, renderer->spriteScale * entity->scale, tint, owner);
     }
 }
 
@@ -953,18 +1031,19 @@ static void drawFog(Renderer* renderer, const Camera* camera, const RenderScene*
  */
 static void drawProjectileSprite(Renderer* renderer, int32_t spriteNumber, ScreenPoint place,
                                  ScreenPoint ground, Angle heading, Color owner) {
-    const SpriteIndex* index = &renderer->sheet.index;
-    const Sprite* sprite = &index->sprites[spriteNumber];
+    const SpriteSheet* sheet = spriteSheetOf(renderer, spriteNumber);
+    const SpriteIndex* index = &sheet->index;
+    const Sprite* sprite = spriteOf(renderer, spriteNumber);
     const SpritePart* base = &index->parts[sprite->firstPart];
     const SpriteAnimation* shadowed = pickAnimation(index, base, false);
     if (shadowed->hasShadows) {
-        addScaledImage(renderer, frameImage(index, sprite, shadowed, heading, 0, true),
+        addScaledImage(renderer, sheet, frameImage(index, sprite, shadowed, heading, 0, true),
                        onWholePixel(renderer, ground), renderer->spriteScale, WHITE, WHITE);
     }
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         const SpriteAnimation* animation = pickAnimation(index, part, false);
-        addScaledImage(renderer, frameImage(index, sprite, animation, heading, 0, false),
+        addScaledImage(renderer, sheet, frameImage(index, sprite, animation, heading, 0, false),
                        onWholePixel(renderer, place), renderer->spriteScale, WHITE, owner);
     }
     usePlaceholderAtlas(renderer);
@@ -1516,8 +1595,9 @@ static void drawUnpoweredMarks(Renderer* renderer) {
  */
 static void drawSpriteIcon(Renderer* renderer, int32_t spriteNumber, const PanelItem* item,
                            Color owner) {
-    const SpriteIndex* index = &renderer->sheet.index;
-    const Sprite* sprite = &index->sprites[spriteNumber];
+    const SpriteSheet* sheet = spriteSheetOf(renderer, spriteNumber);
+    const SpriteIndex* index = &sheet->index;
+    const Sprite* sprite = spriteOf(renderer, spriteNumber);
     const SpriteBounds* box =
         &index->bounds[sprite->firstBounds + spriteFacingIndex(ICON_FACING, sprite->facingCount)];
     float boxWidth = fmaxf((float)(box->right - box->left), 1.0F);
@@ -1530,7 +1610,7 @@ static void drawSpriteIcon(Renderer* renderer, int32_t spriteNumber, const Panel
     for (uint32_t number = 0; number < sprite->partCount; number++) {
         const SpritePart* part = &index->parts[sprite->firstPart + number];
         const SpriteAnimation* animation = pickAnimation(index, part, false);
-        addScaledImage(renderer, frameImage(index, sprite, animation, ICON_FACING, 0, false),
+        addScaledImage(renderer, sheet, frameImage(index, sprite, animation, ICON_FACING, 0, false),
                        anchor, scale, item->color, owner);
     }
 }
@@ -1729,12 +1809,13 @@ static void drawPanel(Renderer* renderer, const Camera* camera, const RenderScen
  */
 static void chooseSpriteLevel(Renderer* renderer, const Camera* camera) {
     renderer->density = platformPixelDensity(renderer->platform);
-    if (!renderer->sheet.loaded) {
+    if (renderer->sheetCount == 0) {
         return;
     }
-    const SpriteIndex* index = &renderer->sheet.index;
+    /* Every sheet has the scales of the first, so the first chooses the level of all. */
+    const SpriteIndex* index = &renderer->sheets[0].index;
     float cellRatio = camera->pixelsPerCell / (float)index->pixelsPerCell;
-    renderer->level = spriteSheetPickLevel(&renderer->sheet, cellRatio * renderer->density);
+    renderer->level = spriteSheetPickLevel(&renderer->sheets[0], cellRatio * renderer->density);
     renderer->spriteScale = cellRatio / (float)index->scales[0];
 }
 

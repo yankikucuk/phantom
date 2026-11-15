@@ -821,9 +821,9 @@ TerrainClassNames definitionsTerrainClassNames(const GameDefinitions* definition
     return classes;
 }
 
-bool definitionsLoadTerrainSet(const char* gameFolder, const char* name,
+bool definitionsLoadTerrainSet(const ContentFolders* content, const char* name,
                                const GameDefinitions* definitions, TerrainSet* set, char* error,
                                size_t errorCapacity) {
     TerrainClassNames classes = definitionsTerrainClassNames(definitions);
-    return terrainSetLoad(gameFolder, name, &classes, set, error, errorCapacity);
+    return terrainSetLoad(content, name, &classes, set, error, errorCapacity);
 }

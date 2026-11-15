@@ -59,7 +59,8 @@ static void premultiplyAlpha(GraphicsImage* image) {
 }
 
 /* Loads the texture of every decal of the terrain set, and the mask that decals use. */
-static bool loadDecals(GroundRenderer* ground, const TerrainSet* set, const char* gameFolder) {
+static bool loadDecals(GroundRenderer* ground, const TerrainSet* set,
+                       const ContentFolders* content) {
     uint8_t blank[4] = {0, 0, 0, 0};
     GraphicsImage plain = {blank, 1, 1};
     ground->plainMask = graphicsCreateTexture(ground->platform, &plain);
@@ -68,7 +69,7 @@ static bool loadDecals(GroundRenderer* ground, const TerrainSet* set, const char
     }
     for (uint32_t decal = 0; decal < set->decalCount; decal++) {
         char path[PATH_CAPACITY];
-        snprintf(path, sizeof path, "%s/%s", gameFolder, set->decals[decal].texture);
+        contentPath(content, set->decals[decal].texture, path, sizeof path);
         GraphicsImage image;
         if (!graphicsLoadImage(path, &image)) {
             fprintf(stderr, "phantom: the decal %s cannot be read\n", path);
@@ -87,11 +88,11 @@ static bool loadDecals(GroundRenderer* ground, const TerrainSet* set, const char
 }
 
 /* Loads the image of every material. All of them must have the same size. */
-static bool loadMaterialImages(const TerrainSet* set, const char* gameFolder,
+static bool loadMaterialImages(const TerrainSet* set, const ContentFolders* content,
                                GraphicsImage* images) {
     for (uint32_t material = 0; material < set->materialCount; material++) {
         char path[PATH_CAPACITY];
-        snprintf(path, sizeof path, "%s/%s", gameFolder, set->materials[material].texture);
+        contentPath(content, set->materials[material].texture, path, sizeof path);
         if (!graphicsLoadImage(path, &images[material])) {
             fprintf(stderr, "phantom: the material %s cannot be read\n", path);
             return false;
@@ -181,12 +182,12 @@ static bool mixCellColours(GroundRenderer* ground, const TerrainSet* set,
 /* Uploads the terrain. The images, weights and heights are only needed until then. */
 static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
                           const Fixed* cornerHeights, const TerrainSet* set,
-                          const char* gameFolder) {
+                          const ContentFolders* content) {
     GraphicsImage images[TERRAIN_SET_MAX_MATERIALS] = {0};
     TerrainWeights weights = {0};
     GraphicsCellRegion whole = {0, 0, cells->width, cells->height};
     float* heights = convertHeights(cornerHeights, cells->width, whole);
-    bool ready = heights != NULL && loadMaterialImages(set, gameFolder, images) &&
+    bool ready = heights != NULL && loadMaterialImages(set, content, images) &&
                  terrainWeightsOfCells(cells, set, &weights) &&
                  mixCellColours(ground, set, images, &weights);
     if (ready) {
@@ -216,7 +217,7 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
 
 GroundRenderer* groundRendererCreate(Platform* platform, const TerrainCells* cells,
                                      const Fixed* cornerHeights, const TerrainSet* set,
-                                     const char* gameFolder) {
+                                     const ContentFolders* content) {
     GroundRenderer* ground = calloc(1, sizeof *ground);
     if (ground == NULL) {
         return NULL;
@@ -224,8 +225,8 @@ GroundRenderer* groundRendererCreate(Platform* platform, const TerrainCells* cel
     ground->platform = platform;
     ground->width = cells->width;
     ground->height = cells->height;
-    if (!uploadTerrain(ground, cells, cornerHeights, set, gameFolder) ||
-        !loadDecals(ground, set, gameFolder)) {
+    if (!uploadTerrain(ground, cells, cornerHeights, set, content) ||
+        !loadDecals(ground, set, content)) {
         groundRendererDestroy(ground);
         return NULL;
     }

@@ -5,6 +5,7 @@
 
 #include <miniz.h>
 
+#include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,7 +128,8 @@ static bool readManifest(const char* folder, Mod* mod, Requirements* requirement
                  readList(&loader, "definitions", mod->definitions, &mod->definitionCount) &&
                  readList(&loader, "maps", mod->maps, &mod->mapCount) &&
                  readList(&loader, "opponents", mod->opponents, &mod->opponentCount) &&
-                 readList(&loader, "behaviours", mod->behaviours, &mod->behaviourCount);
+                 readList(&loader, "behaviours", mod->behaviours, &mod->behaviourCount) &&
+                 readList(&loader, "assets", mod->assets, &mod->assetCount);
     loaderEnd(&loader);
     return valid;
 }
@@ -148,6 +150,12 @@ static bool checkEntries(const Mod* mod, char* error, size_t errorCapacity) {
         if (!staysInside(mod->behaviours[number])) {
             return fail(error, errorCapacity, "mod %s: the file %s leaves the mod's folder",
                         mod->name, mod->behaviours[number]);
+        }
+    }
+    for (uint32_t number = 0; number < mod->assetCount; number++) {
+        if (!staysInside(mod->assets[number])) {
+            return fail(error, errorCapacity, "mod %s: the asset %s leaves the mod's folder",
+                        mod->name, mod->assets[number]);
         }
     }
     for (uint32_t number = 0; number < mod->mapCount; number++) {
@@ -216,7 +224,11 @@ static bool hashMap(StateHash* hash, Mod* mod, const char* name) {
            hashFile(hash, mod->folder, file, false);
 }
 
-/* Hashes everything the mod brings and finds the parts it changes; false names a missing file. */
+/*
+ * Hashes everything the mod brings that changes the game, finds the parts
+ * it changes and checks that its assets are there; false names a missing
+ * file.
+ */
 static bool examine(Mod* mod, char* error, size_t errorCapacity) {
     StateHash hash = stateHashBegin();
     bool found = hashFile(&hash, mod->folder, "mod.lua", true);
@@ -235,6 +247,12 @@ static bool examine(Mod* mod, char* error, size_t errorCapacity) {
     }
     for (uint32_t number = 0; found && number < mod->mapCount; number++) {
         found = hashMap(&hash, mod, mod->maps[number]);
+    }
+    for (uint32_t number = 0; found && number < mod->assetCount; number++) {
+        char path[MOD_PATH_CAPACITY * 2];
+        snprintf(path, sizeof path, "%s/%s", mod->folder, mod->assets[number]);
+        struct stat status;
+        found = stat(path, &status) == 0;
     }
     if (!found) {
         return fail(error, errorCapacity, "mod %s: a file that mod.lua lists is missing in %s",
@@ -445,6 +463,14 @@ void modsOpponentPath(const ModSet* mods, const char* gameFolder, const char* na
     snprintf(path, capacity, "%s/opponents/%s.lua", gameFolder, name);
 }
 
+ContentFolders modsContent(const ModSet* mods, const char* gameFolder) {
+    ContentFolders content = contentOfGame(gameFolder);
+    for (uint32_t number = 0; mods != NULL && number < mods->count; number++) {
+        content.folders[content.count++] = mods->mods[number].folder;
+    }
+    return content;
+}
+
 void modsHash(StateHash* hash, const ModSet* mods) {
     stateHashUint32(hash, mods->count);
     for (uint32_t number = 0; number < mods->count; number++) {
@@ -466,6 +492,35 @@ static bool addFile(mz_zip_archive* zip, const char* folder, const char* name, b
     }
     bool added = mz_zip_writer_add_mem(zip, name, bytes, size, MZ_BEST_COMPRESSION);
     free(bytes);
+    return added;
+}
+
+/* Adds a file of the mod, or every file below a folder of it, to the zip. */
+static bool addAsset(mz_zip_archive* zip, const char* folder, const char* relative) {
+    char path[MOD_PATH_CAPACITY * 2];
+    snprintf(path, sizeof path, "%s/%s", folder, relative);
+    struct stat status;
+    if (stat(path, &status) != 0) {
+        return false;
+    }
+    if (!S_ISDIR(status.st_mode)) {
+        return addFile(zip, folder, relative, true);
+    }
+    DIR* directory = opendir(path);
+    if (directory == NULL) {
+        return false;
+    }
+    bool added = true;
+    for (struct dirent* entry = readdir(directory); entry != NULL && added;
+         entry = readdir(directory)) {
+        if (entry->d_name[0] == '.') {
+            continue;
+        }
+        char inside[MOD_PATH_CAPACITY * 2];
+        snprintf(inside, sizeof inside, "%s/%s", relative, entry->d_name);
+        added = addAsset(zip, folder, inside);
+    }
+    closedir(directory);
     return added;
 }
 
@@ -499,6 +554,9 @@ bool modsPack(const char* folder, const char* path, char* error, size_t errorCap
             snprintf(file, sizeof file, "maps/%s%s", mod.maps[number], parts[part]);
             packed = addFile(&zip, folder, file, false);
         }
+    }
+    for (uint32_t number = 0; packed && number < mod.assetCount; number++) {
+        packed = addAsset(&zip, folder, mod.assets[number]);
     }
     packed = packed && mz_zip_writer_finalize_archive(&zip);
     mz_zip_writer_end(&zip);

@@ -168,9 +168,10 @@ static bool readMusic(Loader* loader, AudioDefinitions* audio) {
     return valid;
 }
 
-bool audioDefinitionsLoad(const char* gameFolder, const GameDefinitions* definitions,
+bool audioDefinitionsLoad(const ContentFolders* content, const GameDefinitions* definitions,
                           AudioDefinitions* audio, char* error, size_t errorCapacity) {
     memset(audio, 0, sizeof *audio);
+    const char* gameFolder = contentFolderOf(content, "audio.lua");
     char path[PATH_CAPACITY];
     snprintf(path, sizeof path, "%s/audio.lua", gameFolder);
     FILE* file = fopen(path, "rb");

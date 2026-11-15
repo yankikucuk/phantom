@@ -10,6 +10,7 @@
 #include "strategy/audio/gameAudio.h"
 #include "check.h"
 #include "scriptedGame.h"
+#include "testContent.h"
 #include "testFiles.h"
 
 #include <math.h>
@@ -42,14 +43,14 @@ static GameAudio* createProvingAudio(const GameDefinitions* definitions) {
     AudioDefinitions* audioDefinitions = malloc(sizeof *audioDefinitions);
     CHECK(audioDefinitions != NULL);
     char error[256];
-    bool loaded = audioDefinitionsLoad(PHANTOM_GAME_FOLDER, definitions, audioDefinitions, error,
-                                       sizeof error);
+    bool loaded = audioDefinitionsLoad(testContent(PHANTOM_GAME_FOLDER), definitions,
+                                       audioDefinitions, error, sizeof error);
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
     }
     CHECK(loaded && audioDefinitions->musicCount == 1);
-    GameAudio* audio =
-        gameAudioCreate(PHANTOM_GAME_FOLDER, audioDefinitions, 0, false, error, sizeof error);
+    GameAudio* audio = gameAudioCreate(testContent(PHANTOM_GAME_FOLDER), audioDefinitions, 0, false,
+                                       error, sizeof error);
     if (audio == NULL) {
         fprintf(stderr, "%s\n", error);
     }
@@ -139,7 +140,8 @@ static void expectAudioRefusal(const GameDefinitions* definitions, const char* t
     AudioDefinitions* audio = malloc(sizeof *audio);
     CHECK(audio != NULL);
     char error[256];
-    bool loaded = audioDefinitionsLoad(folder, definitions, audio, error, sizeof error);
+    bool loaded =
+        audioDefinitionsLoad(testContent(folder), definitions, audio, error, sizeof error);
     if (loaded || strstr(error, reason) == NULL) {
         fprintf(stderr, "expected \"%s\", got \"%s\"\n", reason, loaded ? "success" : error);
     }

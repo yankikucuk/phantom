@@ -25,6 +25,7 @@
 #include "strategy/match/match.h"
 #include "strategy/render/renderer.h"
 #include "strategy/simulation/world.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -91,12 +92,12 @@ static bool drawFrame(const Match* match, ViewProjection projection, const Rende
     }
     TerrainSet set;
     char error[256];
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
-                                    &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
     ViewDefinition view = match->definitions.view;
     view.projection = projection;
     Renderer* renderer = rendererCreate(platform, &match->definitions, &view, &match->map, &set,
-                                        PHANTOM_GAME_FOLDER);
+                                        testContent(PHANTOM_GAME_FOLDER));
     CHECK(renderer != NULL);
     static WorldSnapshot snapshot;
     worldPublish(&match->world, &snapshot);
@@ -292,10 +293,10 @@ static bool drawAfterLanding(const Match* match, bool seen, Camera* camera, Grap
     }
     TerrainSet set;
     char error[256];
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
-                                    &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
     Renderer* renderer = rendererCreate(platform, &match->definitions, &match->definitions.view,
-                                        &match->map, &set, PHANTOM_GAME_FOLDER);
+                                        &match->map, &set, testContent(PHANTOM_GAME_FOLDER));
     CHECK(renderer != NULL);
     int32_t tank = definitionsFindEntityType(&match->definitions, "tank");
     CHECK(tank >= 0);

@@ -4,8 +4,8 @@
  * Lua mission and a mod's Lua opponent play in matches, mods load only in
  * the order of their requirements and only where the game opens their
  * parts, a manifest that lists a missing file is refused, a packed .phm
- * unpacks into the same mod, and a mod's Lua behaviours act on the world
- * and go through saved games.
+ * unpacks into the same mod, a mod's Lua behaviours act on the world and
+ * go through saved games, and a mod's assets are found before the game's.
  */
 
 #include "strategy/data/mods.h"
@@ -25,6 +25,13 @@ static const uint32_t ALL_PARTS = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS |
                                   PHANTOM_MOD_BEHAVIOURS;
 
 static ModSet mods;
+
+/* The content folders of the game alone, without any mod. */
+static const ContentFolders* testContentOfGame(void) {
+    static ContentFolders content;
+    content = contentOfGame(PHANTOM_GAME_FOLDER);
+    return &content;
+}
 
 /* Loads the mods of the paths with every part open, and checks that it works. */
 static void loadAll(const char* const* paths, uint32_t count) {
@@ -226,7 +233,51 @@ static void testBehaviours(void) {
     CHECK(refused(regeneration, 1, PHANTOM_MOD_DEFINITIONS, "changes behaviours"));
 }
 
+/*
+ * The desertLook mod brings assets: its own files come from its folder,
+ * the game's from the game's, and its terrain set paints with both. A
+ * packed .phm carries the assets too.
+ */
+static void testAssets(void) {
+    const char* const desert[] = {MODS "/desertLook"};
+    loadAll(desert, 1);
+    CHECK(mods.mods[0].assetCount == 4);
+    ContentFolders content = modsContent(&mods, PHANTOM_GAME_FOLDER);
+    CHECK(content.count == 2);
+    CHECK(strcmp(contentFolderOf(&content, "textures/sand.png"), mods.mods[0].folder) == 0);
+    CHECK(strcmp(contentFolderOf(&content, "textures/grassyGround.png"), PHANTOM_GAME_FOLDER) == 0);
+    CHECK(strcmp(contentFolderOf(&content, "sprites/front/index.lua"), mods.mods[0].folder) == 0);
+    char path[CONTENT_PATH_CAPACITY];
+    CHECK(contentPath(&content, "textures/missing.png", path, sizeof path));
+    CHECK(strcmp(path, PHANTOM_GAME_FOLDER "/textures/missing.png") == 0);
+
+    static GameDefinitions definitions;
+    char error[512];
+    CHECK(definitionsLoadForGame(PHANTOM_GAME_FOLDER, NULL, &mods, &definitions, error,
+                                 sizeof error));
+    CHECK(definitionsFindEntityType(&definitions, "sandRover") >= 0);
+    TerrainSet set;
+    CHECK(definitionsLoadTerrainSet(&content, "desert", &definitions, &set, error, sizeof error));
+    CHECK(strcmp(set.materials[0].texture, "textures/sand.png") == 0);
+    CHECK(!definitionsLoadTerrainSet(testContentOfGame(), "desert", &definitions, &set, error,
+                                     sizeof error));
+
+    const char* file = PHANTOM_TEST_OUTPUT "/desertLook.phm";
+    CHECK(modsPack(MODS "/desertLook", file, error, sizeof error));
+    const char* const packed[] = {file};
+    loadAll(packed, 1);
+    content = modsContent(&mods, PHANTOM_GAME_FOLDER);
+    CHECK(strcmp(contentFolderOf(&content, "sprites/front/colorPage1Scale1.png"),
+                 mods.mods[0].folder) == 0);
+    CHECK(strcmp(contentFolderOf(&content, "terrain/desert.lua"), mods.mods[0].folder) == 0);
+
+    /* An asset that the manifest lists must be there. */
+    const char* const missing[] = {MODS "/missingAsset"};
+    CHECK(refused(missing, 1, ALL_PARTS, "a file that mod.lua lists is missing"));
+}
+
 int main(void) {
+    testAssets();
     testBehaviours();
     testDefinitionsChange();
     testPermissions();

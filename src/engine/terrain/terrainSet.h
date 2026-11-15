@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/fixedPoint.h"
+#include "engine/data/content.h"
 #include "engine/data/names.h"
 
 #include <stdbool.h>
@@ -67,14 +68,14 @@ typedef struct TerrainSet {
 
 /*
  * Loads the terrain set with the given name from terrain/<name>.lua in the
- * game folder, numbering each material's class by its place among the
- * class names. Every class of the names needs a material,
- * and the first material of a class is the one that stands for it. It
- * returns false and writes the reason into the error buffer when the file
- * is missing or malformed.
+ * content folders, the last that holds it (content.h), numbering each material's class by its place
+ * among the class names. Every class of the names needs a material, and the first material of a
+ * class is the one that stands for it. It returns false and writes the reason into the error buffer
+ * when the file is missing or malformed.
  */
-bool terrainSetLoad(const char* gameFolder, const char* name, const TerrainClassNames* classes,
-                    TerrainSet* set, char* error, size_t errorCapacity);
+bool terrainSetLoad(const ContentFolders* content, const char* name,
+                    const TerrainClassNames* classes, TerrainSet* set, char* error,
+                    size_t errorCapacity);
 
 /* Returns the decal of the name, or -1 when the set has none of that name. */
 int32_t terrainSetFindDecal(const TerrainSet* set, const char* name);

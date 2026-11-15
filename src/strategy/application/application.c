@@ -79,6 +79,8 @@ typedef struct Settings {
     /* The mods of --mod, folders or .phm files, in their load order. */
     const char* modPaths[MODS_MAX];
     uint32_t modCount;
+    /* The folders of the game and its mods, where every asset is found. */
+    ContentFolders content;
     MatchSettings match;
 } Settings;
 
@@ -346,14 +348,14 @@ static ViewDefinition chosenView(const Match* match, const Settings* settings) {
 static Renderer* createRenderer(Platform* platform, const Match* match, const Settings* settings) {
     TerrainSet terrainSet;
     char error[MATCH_ERROR_CAPACITY];
-    if (!definitionsLoadTerrainSet(settings->match.gameFolder, match->map.terrainSet,
-                                   &match->definitions, &terrainSet, error, sizeof error)) {
+    if (!definitionsLoadTerrainSet(&settings->content, match->map.terrainSet, &match->definitions,
+                                   &terrainSet, error, sizeof error)) {
         fprintf(stderr, "phantom: %s\n", error);
         return NULL;
     }
     ViewDefinition view = chosenView(match, settings);
     return rendererCreate(platform, &match->definitions, &view, &match->map, &terrainSet,
-                          settings->match.gameFolder);
+                          &settings->content);
 }
 
 /* Draws one frame of the scene offscreen and writes it to the file. */
@@ -592,11 +594,16 @@ static void startVideo(Screen* screen, const char* stem, bool cutscene) {
     }
 }
 
-/* Starts a video of the game's videos folder by its name. */
-static void startNamedVideo(Screen* screen, const char* gameFolder, const char* name,
+/*
+ * Starts a video of the videos folder by its name, from the last mod that
+ * brings it or else the game, where its subtitles lie beside it.
+ */
+static void startNamedVideo(Screen* screen, const ContentFolders* content, const char* name,
                             bool cutscene) {
-    char stem[PATH_CAPACITY];
-    snprintf(stem, sizeof stem, "%s/videos/%s", gameFolder, name);
+    char file[PATH_CAPACITY];
+    snprintf(file, sizeof file, "videos/%s.webm", name);
+    char stem[PATH_CAPACITY * 2];
+    snprintf(stem, sizeof stem, "%s/videos/%s", contentFolderOf(content, file), name);
     startVideo(screen, stem, cutscene);
 }
 
@@ -614,7 +621,7 @@ static void startCommandLineVideo(Screen* screen, const char* path) {
 }
 
 /* Starts the videos that the mission asked for since it was last looked at. */
-static void startMissionVideos(const Match* match, Screen* screen, const char* gameFolder) {
+static void startMissionVideos(const Match* match, Screen* screen, const ContentFolders* content) {
     const MissionStatus* status = matchMissionStatus(match);
     if (status == NULL) {
         return;
@@ -623,14 +630,14 @@ static void startMissionVideos(const Match* match, Screen* screen, const char* g
                                         strcmp(status->cutscene, screen->seenCutscene) != 0)) {
         screen->seenCutsceneTick = status->cutsceneTick;
         snprintf(screen->seenCutscene, sizeof screen->seenCutscene, "%s", status->cutscene);
-        startNamedVideo(screen, gameFolder, status->cutscene, true);
+        startNamedVideo(screen, content, status->cutscene, true);
     }
     if (status->panelVideo[0] != '\0' &&
         (status->panelVideoTick != screen->seenPanelVideoTick ||
          strcmp(status->panelVideo, screen->seenPanelVideo) != 0)) {
         screen->seenPanelVideoTick = status->panelVideoTick;
         snprintf(screen->seenPanelVideo, sizeof screen->seenPanelVideo, "%s", status->panelVideo);
-        startNamedVideo(screen, gameFolder, status->panelVideo, false);
+        startNamedVideo(screen, content, status->panelVideo, false);
     }
 }
 
@@ -998,7 +1005,7 @@ static Match* runMainLoop(Match* match, Screen* screen, const Settings* settings
             if (!advanceTick(match, screen, settings)) {
                 break;
             }
-            startMissionVideos(match, screen, settings->match.gameFolder);
+            startMissionVideos(match, screen, &settings->content);
             accumulator -= tickLength;
             if (screen->cutscene != NULL) {
                 accumulator = 0;
@@ -1036,9 +1043,9 @@ static GameAudio* startAudio(const Match* match, const Settings* settings,
     char error[MATCH_ERROR_CAPACITY] = "there is not enough memory for the sound";
     AudioDefinitions* definitions = malloc(sizeof *definitions);
     GameAudio* audio = NULL;
-    if (definitions != NULL && audioDefinitionsLoad(settings->match.gameFolder, &match->definitions,
+    if (definitions != NULL && audioDefinitionsLoad(&settings->content, &match->definitions,
                                                     definitions, error, sizeof error)) {
-        audio = gameAudioCreate(settings->match.gameFolder, definitions, localPlayer, true, error,
+        audio = gameAudioCreate(&settings->content, definitions, localPlayer, true, error,
                                 sizeof error);
     }
     free(definitions);
@@ -1105,7 +1112,7 @@ static bool beginScreen(Match* match, Screen* screen, const Settings* settings) 
     if (!startFog(match, screen)) {
         return false;
     }
-    startMissionVideos(match, screen, settings->match.gameFolder);
+    startMissionVideos(match, screen, &settings->content);
     return true;
 }
 
@@ -1316,6 +1323,7 @@ int applicationRun(const ApplicationGame* game, int argumentCount, char** argume
     if (!loadMods(game, &settings, &mods)) {
         return EXIT_FAILURE;
     }
+    settings.content = modsContent(settings.match.mods, settings.match.gameFolder);
     bool multiplayer = settings.hostPort != 0 || settings.joinAddress != NULL;
     if (settings.serverPort != 0 && multiplayer) {
         fprintf(stderr, "phantom: a dedicated server neither hosts nor joins as a player\n");

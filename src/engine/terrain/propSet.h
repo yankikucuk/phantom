@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/fixedPoint.h"
+#include "engine/data/content.h"
 #include "engine/data/names.h"
 
 #include <stdbool.h>
@@ -35,7 +36,7 @@ typedef struct PropSet {
  * Loads the props of the game folder; a game without props.lua has none.
  * It returns false and writes the reason when the file is malformed.
  */
-bool propSetLoad(const char* gameFolder, PropSet* set, char* error, size_t errorCapacity);
+bool propSetLoad(const ContentFolders* content, PropSet* set, char* error, size_t errorCapacity);
 
 /* Returns the prop of the name, or -1 when the set has none of that name. */
 int32_t propSetFind(const PropSet* set, const char* name);

@@ -175,8 +175,9 @@ static bool isPlainName(const char* name) {
     return length > 0 && length < DEFINITIONS_NAME_CAPACITY;
 }
 
-bool terrainSetLoad(const char* gameFolder, const char* name, const TerrainClassNames* classes,
-                    TerrainSet* set, char* error, size_t errorCapacity) {
+bool terrainSetLoad(const ContentFolders* content, const char* name,
+                    const TerrainClassNames* classes, TerrainSet* set, char* error,
+                    size_t errorCapacity) {
     *set = (TerrainSet){0};
     if (!isPlainName(name)) {
         snprintf(error, errorCapacity, "the terrain set name %s must be letters and digits", name);
@@ -187,7 +188,8 @@ bool terrainSetLoad(const char* gameFolder, const char* name, const TerrainClass
     snprintf(file, sizeof file, "terrain/%s.lua", name);
     Loader loader;
     bool loaded = loaderBegin(&loader, error, errorCapacity) &&
-                  loaderRun(&loader, gameFolder, file) && readTerrainSet(&loader, classes, set);
+                  loaderRun(&loader, contentFolderOf(content, file), file) &&
+                  readTerrainSet(&loader, classes, set);
     loaderEnd(&loader);
     return loaded;
 }

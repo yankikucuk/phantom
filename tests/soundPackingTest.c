@@ -9,6 +9,7 @@
 #include "engine/pack/soundPacking.h"
 #include "check.h"
 #include "strategy/audio/gameAudio.h"
+#include "testContent.h"
 
 #include "testFiles.h"
 
@@ -69,7 +70,8 @@ int main(void) {
     CHECK(definitions != NULL);
     definitions->game[GAME_SOUND_CLICK].count = 1;
     strcpy(definitions->game[GAME_SOUND_CLICK].paths[0], "assets/tone.flac");
-    GameAudio* audio = gameAudioCreate(GAME, definitions, 0, false, error, sizeof error);
+    GameAudio* audio =
+        gameAudioCreate(testContent(GAME), definitions, 0, false, error, sizeof error);
     if (audio == NULL) {
         fprintf(stderr, "%s\n", error);
     }

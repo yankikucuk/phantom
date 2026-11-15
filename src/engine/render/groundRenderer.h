@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/data/content.h"
+
 #include "engine/core/angle.h"
 #include "engine/core/fixedPoint.h"
 #include "engine/platform/graphics.h"
@@ -26,13 +28,13 @@ typedef struct GroundRenderer GroundRenderer;
  * Uploads the ground of a map: the cells with their classes and painted
  * weights, and the heights of their corners, (width + 1) * (height + 1)
  * of them as terrainHeight.h lays them down. It loads the textures of the
- * set's materials and decals from the game folder. It returns NULL and
+ * set's materials and decals from the content folders. It returns NULL and
  * says why on the standard error when a texture is missing or the
  * graphics card refuses the upload.
  */
 GroundRenderer* groundRendererCreate(Platform* platform, const TerrainCells* cells,
                                      const Fixed* cornerHeights, const TerrainSet* set,
-                                     const char* gameFolder);
+                                     const ContentFolders* content);
 
 void groundRendererDestroy(GroundRenderer* ground);
 

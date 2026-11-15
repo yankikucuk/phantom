@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/data/content.h"
+
 #include "engine/data/fontDefinition.h"
 #include "engine/platform/platform.h"
 #include "engine/render/fonts.h"
@@ -21,12 +23,12 @@ typedef struct PanelRenderer PanelRenderer;
 
 /*
  * Loads the fonts of the roles, one definition per role in the order of
- * FontRole, from the game folder. A game without fonts gets a renderer
+ * FontRole, from the content folders. A game without fonts gets a renderer
  * that writes nothing. It returns NULL and says why on the standard error
  * when a font cannot be read or the graphics card refuses a texture.
  */
 PanelRenderer* panelRendererCreate(Platform* platform, const FontDefinition fonts[FONT_ROLE_COUNT],
-                                   const char* gameFolder);
+                                   const ContentFolders* content);
 
 void panelRendererDestroy(PanelRenderer* panels);
 

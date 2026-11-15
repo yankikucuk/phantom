@@ -29,14 +29,14 @@ static GraphicsTexture* createPixel(Platform* platform, uint8_t red, uint8_t gre
 }
 
 PanelRenderer* panelRendererCreate(Platform* platform, const FontDefinition fonts[FONT_ROLE_COUNT],
-                                   const char* gameFolder) {
+                                   const ContentFolders* content) {
     PanelRenderer* panels = calloc(1, sizeof *panels);
     if (panels == NULL) {
         return NULL;
     }
     panels->platform = platform;
     char error[ERROR_CAPACITY];
-    panels->fonts = fontsLoad(fonts, gameFolder, error, sizeof error);
+    panels->fonts = fontsLoad(fonts, content, error, sizeof error);
     if (panels->fonts == NULL) {
         fprintf(stderr, "phantom: %s\n", error);
         panelRendererDestroy(panels);

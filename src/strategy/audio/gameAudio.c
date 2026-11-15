@@ -43,7 +43,8 @@ typedef struct LoadedChoice {
 } LoadedChoice;
 
 struct GameAudio {
-    char gameFolder[PATH_CAPACITY];
+    /* The folders of the game and its mods, whose names outlive the audio. */
+    ContentFolders content;
     uint8_t localPlayer;
     AudioDefinitions definitions;
     uint32_t soundCount;
@@ -65,22 +66,25 @@ static bool fileExists(const char* path) {
 }
 
 /*
- * Writes the full path of a sound: the master in the game folder, or, when
- * it is missing, the Opus file in packed/ that a released game holds.
+ * Writes the full path of a sound: the master in the content folders, the
+ * last that holds it, or, when none does, the Opus file in packed/ that a
+ * released game or mod holds.
  */
 static void resolvePath(const GameAudio* audio, const char* path, char* full) {
-    snprintf(full, PATH_CAPACITY, "%s/%s", audio->gameFolder, path);
+    contentPath(&audio->content, path, full, PATH_CAPACITY);
     if (fileExists(full)) {
         return;
     }
     char packed[PATH_CAPACITY];
-    snprintf(packed, sizeof packed, "%s/packed/%s", audio->gameFolder, path);
+    snprintf(packed, sizeof packed, "packed/%s", path);
     char* extension = strrchr(packed, '.');
     char* separator = strrchr(packed, '/');
     if (extension != NULL && (separator == NULL || extension > separator)) {
         *extension = '\0';
     }
-    snprintf(full, PATH_CAPACITY, "%s.opus", packed);
+    char opus[PATH_CAPACITY + 8];
+    snprintf(opus, sizeof opus, "%s.opus", packed);
+    contentPath(&audio->content, opus, full, PATH_CAPACITY);
 }
 
 /* Returns the number of the decoded file of the path, decoding it the first time, or -1. */
@@ -136,7 +140,7 @@ static bool loadEverything(GameAudio* audio, char* error, size_t errorCapacity) 
     return true;
 }
 
-GameAudio* gameAudioCreate(const char* gameFolder, const AudioDefinitions* definitions,
+GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions* definitions,
                            uint8_t localPlayer, bool withDevice, char* error,
                            size_t errorCapacity) {
     GameAudio* audio = calloc(1, sizeof *audio);
@@ -144,7 +148,7 @@ GameAudio* gameAudioCreate(const char* gameFolder, const AudioDefinitions* defin
         snprintf(error, errorCapacity, "there is not enough memory for the audio");
         return NULL;
     }
-    snprintf(audio->gameFolder, sizeof audio->gameFolder, "%s", gameFolder);
+    audio->content = *content;
     audio->localPlayer = localPlayer;
     audio->hushedMusicVolume = -1.0F;
     audio->definitions = *definitions;

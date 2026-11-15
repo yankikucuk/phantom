@@ -14,6 +14,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/interface/missionPanel.h"
 #include "strategy/interface/sidebar.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -34,7 +35,8 @@ static Game* loadGame(void) {
     char error[256];
     bool loaded = definitionsLoad(PHANTOM_GAME_FOLDER, &game->definitions, error, sizeof error);
     if (loaded) {
-        game->fonts = fontsLoad(game->definitions.fonts, PHANTOM_GAME_FOLDER, error, sizeof error);
+        game->fonts = fontsLoad(game->definitions.fonts, testContent(PHANTOM_GAME_FOLDER), error,
+                                sizeof error);
     }
     if (!loaded || game->fonts == NULL) {
         fprintf(stderr, "%s\n", error);

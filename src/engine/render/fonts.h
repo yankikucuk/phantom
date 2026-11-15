@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/data/content.h"
+
 #include "engine/data/fontDefinition.h"
 #include "engine/platform/graphics.h"
 
@@ -52,12 +54,13 @@ typedef struct FontLine {
 
 /*
  * Reads the font files of the roles, one definition per role in the order
- * of FontRole, relative to the game folder. A role without a file of its own uses the font of the
- * other role, and a game without any font gets fonts that measure every text as empty and draw
- * nothing. It returns NULL and writes the reason into the error buffer when a file cannot be read
- * or is not a font. The caller owns the result and releases it with fontsDestroy.
+ * of FontRole, relative to a game folder, found in the content folders. A role without a file of
+ * its own uses the font of the other role, and a game without any font gets fonts that measure
+ * every text as empty and draw nothing. It returns NULL and writes the reason into the error buffer
+ * when a file cannot be read or is not a font. The caller owns the result and releases it with
+ * fontsDestroy.
  */
-Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const char* gameFolder,
+Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const ContentFolders* content,
                  char* error, size_t errorCapacity);
 
 /* Releases the fonts, their files and their atlas. */

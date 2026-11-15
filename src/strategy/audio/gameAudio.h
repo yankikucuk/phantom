@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/data/content.h"
+
 #include "engine/data/settings.h"
 #include "engine/sound/mixer.h"
 #include "strategy/data/audioDefinitions.h"
@@ -36,7 +38,8 @@ typedef enum AudioCue {
 
 /*
  * Creates the audio of a game and decodes every sound of the definitions.
- * A sound is read from its path inside the game folder, or, when that file
+ * A sound is read from its path in the content folders, the last mod that
+ * holds it or else the game folder, or, when that file
  * is missing, from the Opus file of the same name in the folder packed/
  * that the packaging tool fills. With a device, the sound card is opened,
  * and a game without one runs silently; without a device, which serves
@@ -44,7 +47,7 @@ typedef enum AudioCue {
  * The first piece of music starts at once. It returns NULL and writes the
  * reason into the error buffer when a sound cannot be read.
  */
-GameAudio* gameAudioCreate(const char* gameFolder, const AudioDefinitions* definitions,
+GameAudio* gameAudioCreate(const ContentFolders* content, const AudioDefinitions* definitions,
                            uint8_t localPlayer, bool withDevice, char* error, size_t errorCapacity);
 
 /* Stops the sound, closes the device and frees every sound. */

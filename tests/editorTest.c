@@ -13,6 +13,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/data/mapPackage.h"
 #include "strategy/editor/editorDocument.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -37,8 +38,8 @@ static TestGame loadGame(void) {
     char error[512];
     CHECK(game.definitions != NULL &&
           definitionsLoad(PHANTOM_GAME_FOLDER, game.definitions, error, sizeof error));
-    bool loaded = definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, "highland", game.definitions,
-                                            &game.set, error, sizeof error);
+    bool loaded = definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), "highland",
+                                            game.definitions, &game.set, error, sizeof error);
     if (!loaded) {
         fprintf(stderr, "%s\n", error);
     }

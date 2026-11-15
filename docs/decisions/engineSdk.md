@@ -191,9 +191,24 @@ files run after the game's in the same loading state, so they change the
 game's tables; its maps and opponents are found from the last mod back to
 the game, after the game's own C opponents. The mods' names, versions and
 the bytes of every file they bring join the definitions hash, so saved
-games, replays and multiplayer need the same mods. A mod cannot yet bring
-assets such as textures, sounds or sprites; a mod's map uses a terrain
-set of the game.
+games, replays and multiplayer need the same mods.
+
+Mods bring assets too (decision 59 of the project). Every asset the
+engine reads, terrain sets with their textures and decals, `props.lua`,
+fonts, sprite sheets, `audio.lua` with its sounds and music, and videos,
+is found through one list of content folders (`engine/data/content.c`):
+the game's folder first, then the mods in their load order, and a file
+comes from the last folder that holds it. A mod thus adds assets and
+replaces the game's of the same path, and its files may name the game's,
+as a mod's terrain set may paint with the game's rock. The renderer loads
+the game's sprite sheet and every mod's sheet of the view, finds a sprite
+from the last mod back to the game, and leaves out a mod's sheet packed at
+other scales. `phantomArt --mod <folder>` renders and packs only the
+sprites whose recipes the mod brings, into the mod's `sprites` folder,
+and `phantomEdit --mod <folder>` edits maps in the mod with its terrain
+sets and props. A mod lists its asset files and folders in `assets`, which
+`phantomPack` packs. Assets change only how the game looks and sounds,
+so they stay out of the definitions hash.
 
 The Lua behaviours of mods came with it (`strategy/behaviour/behaviours.c`).
 A mod's behaviour files run once in one deterministic, sandboxed Lua
@@ -219,7 +234,7 @@ of games.
 
 ## Postponed
 
-- Assets in mods: textures, sounds, sprites and terrain sets.
+Nothing of this decision is left over.
 
 ## Consequences
 

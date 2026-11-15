@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/stateHash.h"
+#include "engine/data/content.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,8 +19,16 @@
  *       definitions = { "tanks.lua" },      -- run after the game's, in the same state
  *       maps = { "dunes" },                 -- maps/<name>/ or maps/<name>.phx
  *       opponents = { "rusher" },           -- opponents/<name>.lua
- *       behaviours = { "regeneration.lua" } -- behaviours/<file>
+ *       behaviours = { "regeneration.lua" }, -- behaviours/<file>
+ *       assets = { "textures", "terrain/desert.lua", "sprites" }
  *   }
+ *
+ * Assets are files or whole folders of the mod, such as textures, terrain
+ * sets, sounds, music, fonts, videos and the sprites that phantomArt packs
+ * for the mod. The engine finds every asset through the content folders,
+ * the game's and the mods' (content.h), so a mod adds assets and replaces
+ * the game's of the same path. They only change how the game looks and
+ * sounds, so they stay out of the mod's hash.
  *
  * A .phm file is such a folder packed as a zip; it is unpacked into a
  * folder of its own before use. The mods load in the order they are
@@ -54,6 +63,8 @@ typedef struct Mod {
     ModEntry opponents[MOD_MAX_ENTRIES];
     uint32_t behaviourCount;
     ModEntry behaviours[MOD_MAX_ENTRIES];
+    uint32_t assetCount;
+    ModEntry assets[MOD_MAX_ENTRIES];
     /* The hash of the manifest and every file that the mod brings. */
     uint64_t hash;
 } Mod;
@@ -84,6 +95,13 @@ const char* modsMapSource(const ModSet* mods, const char* gameFolder, const char
  */
 void modsOpponentPath(const ModSet* mods, const char* gameFolder, const char* name, char* path,
                       size_t capacity);
+
+/*
+ * Returns the content folders of the game and the mods, in their order,
+ * where assets are found (content.h). The mods may be NULL; the folders'
+ * names must outlive the list.
+ */
+ContentFolders modsContent(const ModSet* mods, const char* gameFolder);
 
 /* Adds the mods to a hash: their number and every mod's name, version and hash. */
 void modsHash(StateHash* hash, const ModSet* mods);

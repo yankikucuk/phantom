@@ -10,6 +10,11 @@
  *                     [--tools folder] [--force]
  *   phantomArt pack [--game folder] [--frames folder]
  *
+ * With --mod, the tool works on a mod: the mod's definitions join the
+ * game's, and it renders and packs only the sprites whose recipes lie in
+ * the mod's models folder, into the mod's sprites folder, which the
+ * engine loads beside the game's.
+ *
  * The render command finds every sprite that the game's definitions name,
  * reads its recipe from the models folder and runs Blender without a
  * window on tools/blender/renderSprites.py, which renders the frames into
@@ -21,9 +26,11 @@
 
 #include "engine/art/renderCache.h"
 #include "engine/terrain/propSet.h"
+#include "phantom/game.h"
 #include "strategy/art/recipe.h"
 #include "strategy/art/spritePackage.h"
 #include "strategy/data/definitionsLoader.h"
+#include "strategy/data/mods.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -48,6 +55,11 @@ static const char* const DEFAULT_BLENDER = "blender";
 typedef struct ToolSettings {
     bool render;
     const char* gameFolder;
+    /*
+     * The folder of a mod, or NULL: the tool then renders and packs only
+     * the sprites whose recipes the mod brings, into the mod's sprites.
+     */
+    const char* mod;
     const char* framesFolder;
     const char* blender;
     const char* toolsFolder;
@@ -57,6 +69,8 @@ typedef struct ToolSettings {
 /* Everything the commands share: the settings, the game's view and the recipes of its sprites. */
 typedef struct ArtWork {
     ToolSettings settings;
+    /* The folders of the game and of the mod being worked on, where recipes and props are found. */
+    ContentFolders content;
     GameDefinitions definitions;
     SpriteSettings sprites;
     uint32_t recipeCount;
@@ -65,9 +79,9 @@ typedef struct ArtWork {
 } ArtWork;
 
 static void printUsage(void) {
-    fprintf(stderr, "usage: phantomArt render [--game folder] [--frames folder]\n"
+    fprintf(stderr, "usage: phantomArt render [--game folder] [--mod folder] [--frames folder]\n"
                     "                         [--blender program] [--tools folder] [--force]\n"
-                    "       phantomArt pack [--game folder] [--frames folder]\n");
+                    "       phantomArt pack [--game folder] [--mod folder] [--frames folder]\n");
 }
 
 /* Tells whether a file can be opened for reading. */
@@ -129,6 +143,8 @@ static bool parseSettings(int argumentCount, char** arguments, ToolSettings* set
         }
         if (strcmp(option, "--game") == 0) {
             settings->gameFolder = value;
+        } else if (strcmp(option, "--mod") == 0) {
+            settings->mod = value;
         } else if (strcmp(option, "--frames") == 0) {
             settings->framesFolder = value;
         } else if (strcmp(option, "--blender") == 0 && settings->render) {
@@ -152,17 +168,32 @@ static bool knowsRecipe(const ArtWork* work, const char* name) {
     return false;
 }
 
-/* Loads the recipe of a sprite, unless it is unnamed or loaded already. */
+/* Returns the folder that the sprites are written to: the mod's, or else the game's. */
+static const char* workFolder(const ArtWork* work) {
+    return work->settings.mod != NULL ? work->settings.mod : work->settings.gameFolder;
+}
+
+/*
+ * Loads the recipe of a sprite, unless it is unnamed or loaded already,
+ * from the folder of the work. Working on a mod, a sprite whose recipe the
+ * mod does not bring is the game's, and is left to the game's sheet.
+ */
 static bool addRecipe(ArtWork* work, const char* sprite, char* error, size_t errorCapacity) {
     if (sprite[0] == '\0' || knowsRecipe(work, sprite)) {
+        return true;
+    }
+    char recipeFile[PATH_CAPACITY];
+    snprintf(recipeFile, sizeof recipeFile, "models/%s.lua", sprite);
+    if (work->settings.mod != NULL &&
+        strcmp(contentFolderOf(&work->content, recipeFile), work->settings.mod) != 0) {
         return true;
     }
     if (work->recipeCount == sizeof work->recipes / sizeof work->recipes[0]) {
         snprintf(error, errorCapacity, "the game names too many sprites");
         return false;
     }
-    bool loaded = recipeLoad(work->settings.gameFolder, sprite, &work->recipes[work->recipeCount],
-                             error, errorCapacity);
+    bool loaded = recipeLoad(workFolder(work), sprite, &work->recipes[work->recipeCount], error,
+                             errorCapacity);
     work->recipeCount += loaded;
     return loaded;
 }
@@ -176,9 +207,19 @@ static bool loadWork(ArtWork* work) {
     char error[ERROR_CAPACITY];
     const char* game = work->settings.gameFolder;
     static PropSet props;
-    bool loaded = definitionsLoad(game, &work->definitions, error, sizeof error) &&
-                  spriteSettingsLoad(game, &work->sprites, error, sizeof error) &&
-                  propSetLoad(game, &props, error, sizeof error);
+    static ModSet mods;
+    const char* paths[] = {work->settings.mod};
+    uint32_t allParts = PHANTOM_MOD_DEFINITIONS | PHANTOM_MOD_MAPS | PHANTOM_MOD_MISSIONS |
+                        PHANTOM_MOD_OPPONENTS | PHANTOM_MOD_BEHAVIOURS;
+    bool loaded = work->settings.mod == NULL ||
+                  modsLoad(&mods, paths, 1, work->settings.mod, allParts, error, sizeof error);
+    const ModSet* activeMods = work->settings.mod != NULL ? &mods : NULL;
+    work->content = modsContent(activeMods, game);
+    loaded =
+        loaded &&
+        definitionsLoadForGame(game, NULL, activeMods, &work->definitions, error, sizeof error) &&
+        spriteSettingsLoad(game, &work->sprites, error, sizeof error) &&
+        propSetLoad(&work->content, &props, error, sizeof error);
     for (uint32_t type = 0; loaded && type < work->definitions.entityTypeCount; type++) {
         const EntityDefinition* entityType = &work->definitions.entityTypes[type];
         loaded = addRecipe(work, entityType->sprite, error, sizeof error) &&
@@ -236,7 +277,7 @@ static bool writeJob(const ArtWork* work, const Recipe* recipe, const char* fold
     }
     char path[PATH_CAPACITY];
     fprintf(file, "{\n  \"model\": ");
-    snprintf(path, sizeof path, "%s/models/%s", work->settings.gameFolder, recipe->model);
+    snprintf(path, sizeof path, "%s/models/%s", workFolder(work), recipe->model);
     writeJsonText(file, path);
     fprintf(file, ",\n  \"output\": ");
     writeJsonText(file, folder);
@@ -257,7 +298,7 @@ static bool writeJob(const ArtWork* work, const Recipe* recipe, const char* fold
 
 /* Hashes everything that the frames of a recipe depend on. */
 static bool renderKeyOf(const ArtWork* work, const Recipe* recipe, uint64_t* key) {
-    const char* game = work->settings.gameFolder;
+    const char* game = workFolder(work);
     const char* tools = work->settings.toolsFolder;
     char paths[4][PATH_CAPACITY];
     snprintf(paths[0], PATH_CAPACITY, "%s/models/%s", game, recipe->model);
@@ -353,7 +394,7 @@ static bool packAll(const ArtWork* work) {
         return true;
     }
     char output[PATH_CAPACITY];
-    snprintf(output, sizeof output, "%s/sprites", work->settings.gameFolder);
+    snprintf(output, sizeof output, "%s/sprites", workFolder(work));
     PackageSettings settings = {
         .framesFolder = work->settings.framesFolder,
         .outputFolder = output,

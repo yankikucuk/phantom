@@ -45,10 +45,10 @@ int32_t definitionsFindTerrainClass(const GameDefinitions* definitions, const ch
 TerrainClassNames definitionsTerrainClassNames(const GameDefinitions* definitions);
 
 /*
- * Loads the terrain set of the name from the game folder, matching its
+ * Loads the terrain set of the name from the content folders, matching its
  * materials to the game's terrain classes, as terrainSetLoad does.
  */
-bool definitionsLoadTerrainSet(const char* gameFolder, const char* name,
+bool definitionsLoadTerrainSet(const ContentFolders* content, const char* name,
                                const GameDefinitions* definitions, TerrainSet* set, char* error,
                                size_t errorCapacity);
 

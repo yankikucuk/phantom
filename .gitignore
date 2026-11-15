@@ -11,3 +11,7 @@ tests/game/data/sprites/*/emissivePage*.png
 # packed/. They are made again from the masters at release, so they stay
 # out of the repository (docs/decisions/fifthMilestoneSecondPart.md).
 tests/game/data/packed/
+
+# The same pages of the mods that the tests use.
+tests/fixtures/mods/*/sprites/*/normalPage*.png
+tests/fixtures/mods/*/sprites/*/emissivePage*.png

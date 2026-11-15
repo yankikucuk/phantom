@@ -122,10 +122,10 @@ static unsigned char* readWholeFile(const char* path) {
 }
 
 /* Reads one font file and finds the glyph of every character of the atlas. */
-static bool loadFile(Fonts* fonts, FontFile* file, const char* gameFolder, const char* name,
+static bool loadFile(Fonts* fonts, FontFile* file, const ContentFolders* content, const char* name,
                      char* error, size_t errorCapacity) {
     char path[PATH_CAPACITY];
-    snprintf(path, sizeof path, "%s/%s", gameFolder, name);
+    contentPath(content, name, path, sizeof path);
     file->bytes = readWholeFile(path);
     if (file->bytes == NULL) {
         snprintf(error, errorCapacity, "the font %s cannot be read", path);
@@ -161,7 +161,7 @@ static void assignRoles(Fonts* fonts, const FontDefinition definitions[FONT_ROLE
     }
 }
 
-Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const char* gameFolder,
+Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const ContentFolders* content,
                  char* error, size_t errorCapacity) {
     Fonts* fonts = calloc(1, sizeof *fonts);
     if (fonts == NULL) {
@@ -173,7 +173,7 @@ Fonts* fontsLoad(const FontDefinition definitions[FONT_ROLE_COUNT], const char* 
     for (int32_t role = 0; role < FONT_ROLE_COUNT; role++) {
         const char* name = definitions[role].file;
         if (name[0] != '\0' &&
-            !loadFile(fonts, &fonts->files[role], gameFolder, name, error, errorCapacity)) {
+            !loadFile(fonts, &fonts->files[role], content, name, error, errorCapacity)) {
             fontsDestroy(fonts);
             return NULL;
         }

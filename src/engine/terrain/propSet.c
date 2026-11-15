@@ -45,10 +45,11 @@ static bool readProps(Loader* loader, PropSet* set) {
     return valid;
 }
 
-bool propSetLoad(const char* gameFolder, PropSet* set, char* error, size_t errorCapacity) {
+bool propSetLoad(const ContentFolders* content, PropSet* set, char* error, size_t errorCapacity) {
     *set = (PropSet){0};
+    const char* folder = contentFolderOf(content, "props.lua");
     char path[PATH_CAPACITY];
-    snprintf(path, sizeof path, "%s/props.lua", gameFolder);
+    snprintf(path, sizeof path, "%s/props.lua", folder);
     FILE* file = fopen(path, "rb");
     if (file == NULL) {
         return true;
@@ -56,7 +57,7 @@ bool propSetLoad(const char* gameFolder, PropSet* set, char* error, size_t error
     fclose(file);
     Loader loader;
     bool loaded = loaderBegin(&loader, error, errorCapacity) &&
-                  loaderRun(&loader, gameFolder, "props.lua") && readProps(&loader, set);
+                  loaderRun(&loader, folder, "props.lua") && readProps(&loader, set);
     loaderEnd(&loader);
     return loaded;
 }

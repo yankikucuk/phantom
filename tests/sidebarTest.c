@@ -21,6 +21,7 @@
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/interface/interface.h"
 #include "strategy/interface/placement.h"
+#include "testContent.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -70,10 +71,10 @@ static bool openStage(Stage* stage, const Match* match, ViewProjection projectio
     }
     TerrainSet set;
     char error[256];
-    CHECK(definitionsLoadTerrainSet(PHANTOM_GAME_FOLDER, match->map.terrainSet, &match->definitions,
-                                    &set, error, sizeof error));
+    CHECK(definitionsLoadTerrainSet(testContent(PHANTOM_GAME_FOLDER), match->map.terrainSet,
+                                    &match->definitions, &set, error, sizeof error));
     stage->renderer = rendererCreate(stage->platform, &match->definitions, &view, &match->map, &set,
-                                     PHANTOM_GAME_FOLDER);
+                                     testContent(PHANTOM_GAME_FOLDER));
     CHECK(stage->renderer != NULL);
     stage->view = (InterfaceView){
         .definitions = &match->definitions,

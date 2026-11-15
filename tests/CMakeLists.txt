@@ -249,6 +249,18 @@ set_tests_properties(headlessBehaviours PROPERTIES
     PASS_REGULAR_EXPRESSION "mod regeneration 1.0.0.*tick 1800 hash"
     FAIL_REGULAR_EXPRESSION "behaviours: [0-9]+ errors|failed at tick")
 
+# A mod's assets draw the map it brings: its desert terrain set paints the
+# ground with its sand and the game's rock, and its sand rover is drawn
+# from the mod's own sprites. Without a graphics card the test is skipped.
+add_test(NAME headlessModAssets
+    COMMAND testGame --headless --mod "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/mods/desertLook"
+            --map dunes --ticks 30 --dump "${CMAKE_CURRENT_BINARY_DIR}/dunes.png"
+    WORKING_DIRECTORY "${testGameFolder}")
+set_tests_properties(headlessModAssets PROPERTIES
+    PASS_REGULAR_EXPRESSION "frame saved to"
+    FAIL_REGULAR_EXPRESSION "sprite sandRover is missing|could not be created|left out"
+    SKIP_REGULAR_EXPRESSION "creating the offscreen GPU device failed")
+
 # A headless run plays the mission that the test game wrote in C, which the
 # map outpost names, until the blue player has held out and won.
 add_test(NAME headlessNativeMission COMMAND testGame --headless --mission outpost --ticks 700
