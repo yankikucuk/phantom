@@ -200,6 +200,33 @@ bool editorPlaceDecal(EditorDocument* document, const char* kind, float x, float
 bool editorPlaceProp(EditorDocument* document, const char* kind, float x, float y, uint16_t facing,
                      float scale);
 
+/*
+ * Starts a road of the terrain set's decal kind at the place, as the
+ * author presses the mouse: a road of two points, both at the place, whose
+ * last point then follows editorExtendRoad. It returns false when the
+ * terrain set has no such decal, the place lies outside the map, the scale
+ * is not positive or the map has no room for another road.
+ */
+bool editorBeginRoad(EditorDocument* document, const char* kind, float x, float y, float scale);
+
+/*
+ * Moves the end of the road laid last to the place, kept within the map,
+ * as the author drags the mouse. Once the end lies the spacing or further
+ * from the point before it, it stays as a point of the road and a new end
+ * follows the mouse from there, so the road's curve runs through points
+ * about the spacing apart. It returns true when the end stayed.
+ */
+bool editorExtendRoad(EditorDocument* document, float x, float y, float spacing);
+
+/* Ends laying the last road, removing it when it has no length, as after a click without a drag. */
+void editorFinishRoad(EditorDocument* document);
+
+/*
+ * Removes the latest road whose curve passes within the reach of the
+ * place. It returns false when no road does.
+ */
+bool editorRemoveRoadNear(EditorDocument* document, float x, float y, float reach);
+
 /* Removes the decal laid last whose middle lies within the reach. It returns false when there is
  * none. */
 bool editorRemoveDecalNear(EditorDocument* document, float x, float y, float reach);

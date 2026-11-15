@@ -33,15 +33,21 @@
  *              (u16, steps of a whole turn of 65536) and scale (i32, Q16.16)
  *     PROP     the props, only when the map has some, laid out as DECA with
  *              the facing in place of the angle
+ *     ROAD     the roads, only when the map has some, from the second
+ *              version on: the names of their kinds like CLAS, then the
+ *              count (u32) and, for each road in drawing order, its kind
+ *              (u8), scale (i32, Q16.16), the number of its points (u32, at
+ *              least two) and each point's x and y (i32, Q16.16)
  *
  * Classes and resources are stored by name and matched to the definitions
  * when the map loads, so a map survives definitions that list them in
  * another order. A reader skips sections it does not know, so later
- * versions can add sections that older engines ignore.
+ * versions can add sections that older engines ignore. The second version
+ * added ROAD; files of the first version read as before.
  */
 
 enum {
-    FORMAT_VERSION = 1,
+    FORMAT_VERSION = 2,
     PATH_CAPACITY = 1100,
     TEXT_CAPACITY = 512,
     DEGREES_PER_TURN = 360,
@@ -234,6 +240,31 @@ static void writeLooks(ByteWriter* writer, const char tag[4],
     byteWriterRelease(&section);
 }
 
+/* Writes the section of roads: the names of their kinds, then each road with its points. */
+static void writeRoads(ByteWriter* writer, const GameMap* map) {
+    ByteWriter section = {0};
+    byteWriteNumber(&section, map->roadKindCount, 4);
+    for (uint32_t kind = 0; kind < map->roadKindCount; kind++) {
+        byteWriteText(&section, map->roadKinds[kind]);
+    }
+    byteWriteNumber(&section, map->roadCount, 4);
+    for (uint32_t number = 0; number < map->roadCount; number++) {
+        const MapRoad* road = &map->roads[number];
+        byteWriteNumber(&section, road->kind, 1);
+        byteWriteNumber(&section, (uint32_t)road->scale, 4);
+        byteWriteNumber(&section, road->pointCount, 4);
+        for (uint32_t point = 0; point < road->pointCount; point++) {
+            const MapPoint* place = &map->roadPoints[road->firstPoint + point];
+            byteWriteNumber(&section, (uint32_t)place->x, 4);
+            byteWriteNumber(&section, (uint32_t)place->y, 4);
+        }
+    }
+    beginSection(writer, "ROAD", section.size);
+    byteWrite(writer, section.bytes, section.size);
+    writer->failed |= section.failed;
+    byteWriterRelease(&section);
+}
+
 static size_t weightBytes(const GameMap* map) {
     size_t samples = (size_t)map->width * map->weightsPerCell * map->height * map->weightsPerCell;
     return samples * 4 * map->weightLayers;
@@ -277,6 +308,9 @@ static void encodeTerrain(const GameMap* map, const GameDefinitions* definitions
     }
     if (map->propCount > 0) {
         writeLooks(writer, "PROP", map->propKinds, map->propKindCount, map->props, map->propCount);
+    }
+    if (map->roadCount > 0) {
+        writeRoads(writer, map);
     }
 }
 
@@ -464,6 +498,52 @@ static bool readLooks(ByteReader* reader, char (*kinds)[DEFINITIONS_NAME_CAPACIT
     return true;
 }
 
+/* Reads the points of one road, appending them to the map's list of road points. */
+static bool readRoadPoints(ByteReader* reader, GameMap* map, MapRoad* road) {
+    uint64_t count = byteReadNumber(reader, 4);
+    if (reader->broken || count < 2 || count > MAP_MAX_ROAD_POINTS - map->roadPointCount) {
+        return false;
+    }
+    road->firstPoint = map->roadPointCount;
+    road->pointCount = (uint32_t)count;
+    for (uint32_t point = 0; point < count; point++) {
+        MapPoint* place = &map->roadPoints[map->roadPointCount++];
+        place->x = (Fixed)byteReadNumber(reader, 4);
+        place->y = (Fixed)byteReadNumber(reader, 4);
+    }
+    return !reader->broken;
+}
+
+/* Reads the section of roads, refusing kinds the section does not name. */
+static bool readRoads(ByteReader* reader, GameMap* map) {
+    uint64_t names = byteReadNumber(reader, 4);
+    if (reader->broken || names > MAP_MAX_LOOK_KINDS) {
+        return false;
+    }
+    for (uint32_t kind = 0; kind < names; kind++) {
+        byteReadText(reader, map->roadKinds[kind], DEFINITIONS_NAME_CAPACITY);
+    }
+    map->roadKindCount = (uint32_t)names;
+    uint64_t total = byteReadNumber(reader, 4);
+    if (reader->broken || total > MAP_MAX_ROADS) {
+        return false;
+    }
+    map->roadCount = 0;
+    map->roadPointCount = 0;
+    for (uint32_t number = 0; number < total; number++) {
+        MapRoad* road = &map->roads[number];
+        uint64_t kind = byteReadNumber(reader, 1);
+        road->scale = (Fixed)byteReadNumber(reader, 4);
+        if (reader->broken || kind >= names || road->scale <= 0 ||
+            !readRoadPoints(reader, map, road)) {
+            return false;
+        }
+        road->kind = (uint8_t)kind;
+        map->roadCount = number + 1;
+    }
+    return true;
+}
+
 /* Reads one section of terrain.bin into the map, and skips a section it does not know. */
 static bool readSection(ByteReader* reader, const GameDefinitions* definitions,
                         NameMatches* matches, uint32_t layers, GameMap* map) {
@@ -493,6 +573,8 @@ static bool readSection(ByteReader* reader, const GameDefinitions* definitions,
     } else if (memcmp(tag, "PROP", 4) == 0) {
         valid = readLooks(&section, map->propKinds, &map->propKindCount, map->props,
                           &map->propCount, MAP_MAX_PROPS);
+    } else if (memcmp(tag, "ROAD", 4) == 0) {
+        valid = readRoads(&section, map);
     } else {
         return true;
     }
@@ -509,9 +591,9 @@ static bool readTerrain(const uint8_t* bytes, size_t size, const GameDefinitions
     uint64_t height = byteReadNumber(&reader, 4);
     uint64_t weightsPerCell = byteReadNumber(&reader, 4);
     uint64_t layers = byteReadNumber(&reader, 4);
-    if (magic == NULL || memcmp(magic, MAGIC, sizeof MAGIC) != 0 || version != FORMAT_VERSION ||
-        width != map->width || height != map->height || weightsPerCell != map->weightsPerCell ||
-        layers > 64) {
+    if (magic == NULL || memcmp(magic, MAGIC, sizeof MAGIC) != 0 || version < 1 ||
+        version > FORMAT_VERSION || width != map->width || height != map->height ||
+        weightsPerCell != map->weightsPerCell || layers > 64) {
         return false;
     }
     NameMatches* matches = calloc(1, sizeof *matches);

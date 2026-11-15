@@ -3,7 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The parts of a map that units, areas and players change, kept whole for undo. */
+/* The parts of a map that units, areas, players, decals, props and roads change, kept whole for
+ * undo. */
 typedef struct EditorDescription {
     char title[MAP_NAME_CAPACITY];
     uint32_t playerCount;
@@ -20,6 +21,12 @@ typedef struct EditorDescription {
     char propKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
     uint32_t propCount;
     MapLook props[MAP_MAX_PROPS];
+    uint32_t roadKindCount;
+    char roadKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t roadCount;
+    MapRoad roads[MAP_MAX_ROADS];
+    uint32_t roadPointCount;
+    MapPoint roadPoints[MAP_MAX_ROAD_POINTS];
 } EditorDescription;
 
 /* The state of one tile before and after a stroke, packed as tilePack lays it out. */
@@ -349,6 +356,12 @@ static void readDescription(const GameMap* map, EditorDescription* description) 
     memcpy(description->propKinds, map->propKinds, sizeof description->propKinds);
     description->propCount = map->propCount;
     memcpy(description->props, map->props, sizeof description->props);
+    description->roadKindCount = map->roadKindCount;
+    memcpy(description->roadKinds, map->roadKinds, sizeof description->roadKinds);
+    description->roadCount = map->roadCount;
+    memcpy(description->roads, map->roads, sizeof description->roads);
+    description->roadPointCount = map->roadPointCount;
+    memcpy(description->roadPoints, map->roadPoints, sizeof description->roadPoints);
 }
 
 static void writeDescription(GameMap* map, const EditorDescription* description) {
@@ -367,6 +380,12 @@ static void writeDescription(GameMap* map, const EditorDescription* description)
     memcpy(map->propKinds, description->propKinds, sizeof map->propKinds);
     map->propCount = description->propCount;
     memcpy(map->props, description->props, sizeof map->props);
+    map->roadKindCount = description->roadKindCount;
+    memcpy(map->roadKinds, description->roadKinds, sizeof map->roadKinds);
+    map->roadCount = description->roadCount;
+    memcpy(map->roads, description->roads, sizeof map->roads);
+    map->roadPointCount = description->roadPointCount;
+    memcpy(map->roadPoints, description->roadPoints, sizeof map->roadPoints);
 }
 
 void editorHistoryBeginDescription(EditorDocument* document) {

@@ -119,9 +119,8 @@ typedef struct Editor {
     /* Flattening brings the ground to the height where the stroke began. */
     float flattenHeight;
     uint64_t lastDab;
-    /* Where the last piece of the road being dragged ends. */
-    float roadEndX;
-    float roadEndY;
+    /* A road is being dragged; its curve is finished when the stroke ends. */
+    bool layingRoad;
     float lastDabX;
     float lastDabY;
     bool drawingArea;
@@ -276,6 +275,7 @@ static bool showDocument(Editor* editor, EditorDocument* document, const char* p
     (void)editorTakeTerrainChange(&editor->document, &region);
     editorToolsTakeMap(&editor->tools, &editor->document);
     editor->stroking = false;
+    editor->layingRoad = false;
     editor->drawingArea = false;
     return true;
 }
@@ -571,26 +571,25 @@ static void layDecal(Editor* editor, float x, float y, uint16_t angle) {
 }
 
 /*
- * Lays the pieces of a road along the way of the dragged mouse: each time
- * the mouse is a piece's length from where the last piece ended, the next
- * piece is laid between them, turned along the way, so the pieces join.
+ * Lays a road along the way of the dragged mouse: the road's end follows
+ * the mouse, and every time it is a decal's length from the point before
+ * it, it stays as a point of the road, so the road's curve runs smoothly
+ * through points about a decal's length apart.
  */
 static void layRoad(Editor* editor, float x, float y) {
     const TerrainDecal* kind = &editor->document.set.decals[editor->tools.decal];
-    float spacing = (float)kind->length / (float)FIXED_ONE * editor->tools.decalScale * 0.9F;
-    float apartX = x - editor->roadEndX;
-    float apartY = y - editor->roadEndY;
-    float distance = hypotf(apartX, apartY);
-    while (distance >= spacing) {
-        float stepX = apartX / distance * spacing;
-        float stepY = apartY / distance * spacing;
-        uint16_t angle = angleOfDegrees(atan2f(stepY, stepX) * 180.0F / 3.14159265F + 360.0F);
-        layDecal(editor, editor->roadEndX + stepX / 2.0F, editor->roadEndY + stepY / 2.0F, angle);
-        editor->roadEndX += stepX;
-        editor->roadEndY += stepY;
-        apartX = x - editor->roadEndX;
-        apartY = y - editor->roadEndY;
-        distance = hypotf(apartX, apartY);
+    float spacing = (float)kind->length / (float)FIXED_ONE * editor->tools.decalScale;
+    (void)editorExtendRoad(&editor->document, x, y, spacing);
+}
+
+/* Starts a road where the mouse was pressed, as one stroke that undoes at once. */
+static void beginRoad(Editor* editor, float x, float y) {
+    const char* kind = editor->document.set.decals[editor->tools.decal].name;
+    editorBeginStroke(&editor->document);
+    editor->stroking = true;
+    editor->layingRoad = editorBeginRoad(&editor->document, kind, x, y, editor->tools.decalScale);
+    if (!editor->layingRoad) {
+        editorToolsSay(&editor->tools, "The road cannot be laid there");
     }
 }
 
@@ -599,9 +598,10 @@ static void useDecalTool(Editor* editor, bool overMap, float x, float y) {
     if (editor->document.set.decalCount == 0) {
         return;
     }
-    if (overMap && input->rightPressed &&
-        !editorRemoveDecalNear(&editor->document, x, y, REMOVE_REACH * editor->tools.decalScale)) {
-        editorToolsSay(&editor->tools, "There is no decal to remove there");
+    float reach = REMOVE_REACH * editor->tools.decalScale;
+    if (overMap && input->rightPressed && !editorRemoveRoadNear(&editor->document, x, y, reach) &&
+        !editorRemoveDecalNear(&editor->document, x, y, reach)) {
+        editorToolsSay(&editor->tools, "There is no decal or road to remove there");
     }
     if (!editor->tools.decalRoad) {
         if (overMap && input->leftPressed) {
@@ -610,12 +610,8 @@ static void useDecalTool(Editor* editor, bool overMap, float x, float y) {
         return;
     }
     if (overMap && input->leftPressed) {
-        /* The road is one stroke, so the whole of it undoes at once. */
-        editorBeginStroke(&editor->document);
-        editor->stroking = true;
-        editor->roadEndX = x;
-        editor->roadEndY = y;
-    } else if (overMap && editor->stroking && input->leftDown) {
+        beginRoad(editor, x, y);
+    } else if (overMap && editor->layingRoad && input->leftDown) {
         layRoad(editor, x, y);
     }
 }
@@ -758,6 +754,10 @@ static uint32_t useMap(Editor* editor, RenderGroundFrame* frames, uint32_t frame
         usePropTool(editor, x, y);
     }
     if (editor->stroking && (input->leftReleased || !input->leftDown)) {
+        if (editor->layingRoad) {
+            editorFinishRoad(&editor->document);
+            editor->layingRoad = false;
+        }
         editorEndStroke(&editor->document);
         editor->stroking = false;
     }

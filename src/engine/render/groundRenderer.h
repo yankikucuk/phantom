@@ -8,6 +8,7 @@
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/render/spriteBatch.h"
+#include "engine/terrain/roadCurve.h"
 #include "engine/terrain/terrainSet.h"
 #include "engine/terrain/terrainWeights.h"
 
@@ -88,6 +89,20 @@ typedef struct GroundPlacement {
 void groundRendererDrawDecal(const GroundRenderer* ground, SpriteBatch* batch, const Camera* camera,
                              const Fixed* cornerHeights, uint32_t number,
                              GroundPlacement placement);
+
+/*
+ * Lays a decal of the terrain set along the curve through the points
+ * (engine/terrain/roadCurve.h) into the sprite batch, as a road. Its
+ * texture runs along the curve, repeating every decal's length times the
+ * scale, and spans the decal's width times the scale across it, from the
+ * curve's left at the top of the texture to its right at the bottom. The
+ * band is cut into pieces of about half a cell along the curve and a cell
+ * across, so it follows the hills, and pieces outside the camera's view
+ * are left out.
+ */
+void groundRendererDrawRoad(const GroundRenderer* ground, SpriteBatch* batch, const Camera* camera,
+                            const Fixed* cornerHeights, uint32_t number, const CurvePoint* points,
+                            uint32_t pointCount, float scale);
 
 /*
  * Returns the height of the ground at a place, from corner heights of a

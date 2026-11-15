@@ -86,7 +86,9 @@ hold no logic, so balancing a game needs no new build.
   `scale` and, if it likes, a `normalMap` of the texture's size in the
   OpenGL convention (green toward the top of the image), which shades
   the bumps of its surface; Poly Haven's `nor_gl` and ambientCG's
-  `NormalGL` maps are of that kind.
+  `NormalGL` maps are of that kind. The decals of a set also give the
+  textures of the roads that `phantomEdit` lays along smooth curves; a
+  road's texture should repeat seamlessly along its length.
 - `models/`: Blender model scripts and render recipes, which
   `phantomArt render` and `phantomArt pack` turn into sprites.
 

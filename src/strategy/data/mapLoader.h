@@ -36,6 +36,9 @@ enum {
     MAP_MAX_DECALS = 1024,
     MAP_MAX_PROPS = 1024,
     MAP_MAX_LOOK_KINDS = 32,
+    /* A map lays at most this many roads, with at most this many points in all of them. */
+    MAP_MAX_ROADS = 128,
+    MAP_MAX_ROAD_POINTS = 2048,
 };
 
 /*
@@ -55,6 +58,30 @@ typedef struct MapLook {
     Fixed y;
     Fixed scale;
 } MapLook;
+
+/* A point on the ground of a map, in world units. */
+typedef struct MapPoint {
+    Fixed x;
+    Fixed y;
+} MapPoint;
+
+/*
+ * A road: a decal of the terrain set, such as a road or tracks, laid along
+ * a smooth curve through the points that the author dragged it through
+ * (engine/terrain/roadCurve.h). Its texture repeats along the curve every
+ * decal's length times the scale and spans the decal's width times the
+ * scale across it. The kind numbers the map's list of road kinds, which
+ * the renderer matches to the decals of the terrain set. The points of all
+ * roads lie one after another in the map's list of road points; a road's
+ * are the count from the first, at least two. Only the renderer reads
+ * roads; they change nothing in the game.
+ */
+typedef struct MapRoad {
+    uint8_t kind;
+    Fixed scale;
+    uint32_t firstPoint;
+    uint32_t pointCount;
+} MapRoad;
 
 /* A named rectangle of cells, which a mission finds by its name. */
 typedef struct MapArea {
@@ -130,6 +157,13 @@ typedef struct GameMap {
     char propKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
     uint32_t propCount;
     MapLook props[MAP_MAX_PROPS];
+    /* The roads, drawn in their order under the decals, and the points they run through. */
+    uint32_t roadKindCount;
+    char roadKinds[MAP_MAX_LOOK_KINDS][DEFINITIONS_NAME_CAPACITY];
+    uint32_t roadCount;
+    MapRoad roads[MAP_MAX_ROADS];
+    uint32_t roadPointCount;
+    MapPoint roadPoints[MAP_MAX_ROAD_POINTS];
     /*
      * The painted material weights, laid out as terrainWeights.h describes
      * with weightLayers layers of four materials, or NULL when the map has

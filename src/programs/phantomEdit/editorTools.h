@@ -30,8 +30,9 @@ typedef enum EditorTool {
     /* Raises, lowers, smooths or flattens the ground. */
     EDITOR_TOOL_HEIGHT,
     /*
-     * Lays a decal with a left click, or a road of its pieces while the
-     * mouse is dragged, and removes the latest near decal with a right click.
+     * Lays a decal with a left click, or a road along a smooth curve while
+     * the mouse is dragged, and removes the latest near road or decal with
+     * a right click.
      */
     EDITOR_TOOL_DECAL,
     /* Places a prop with a left click, and removes the nearest with a right click. */
@@ -78,7 +79,7 @@ typedef struct EditorTools {
     uint32_t decal;
     float decalDegrees;
     float decalScale;
-    /* Dragging lays a road of pieces of the decal along the way of the mouse. */
+    /* Dragging lays a road of the decal along a smooth curve through the way of the mouse. */
     bool decalRoad;
     /* The game's props, which the program loads; the panel only lists them. */
     const PropSet* props;

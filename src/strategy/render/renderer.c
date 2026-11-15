@@ -1587,11 +1587,38 @@ static void drawCraters(Renderer* renderer, const Camera* camera, const RenderSc
 }
 
 /*
- * Lays the map's decals on the ground in their order, skipping kinds the
- * terrain set lacks, and then the craters of play from the oldest on.
+ * Lays the map's roads on the ground in their order, each along the curve
+ * through its points, skipping kinds the terrain set lacks.
+ */
+static void drawRoads(Renderer* renderer, const Camera* camera, const GameMap* map) {
+    static CurvePoint points[MAP_MAX_ROAD_POINTS];
+    for (uint32_t number = 0; number < map->roadCount; number++) {
+        const MapRoad* road = &map->roads[number];
+        int32_t kind =
+            road->kind < map->roadKindCount
+                ? groundRendererFindDecal(renderer->groundRenderer, map->roadKinds[road->kind])
+                : -1;
+        if (kind < 0) {
+            continue;
+        }
+        for (uint32_t point = 0; point < road->pointCount; point++) {
+            const MapPoint* place = &map->roadPoints[road->firstPoint + point];
+            points[point] = (CurvePoint){fixedToFloat(place->x), fixedToFloat(place->y)};
+        }
+        groundRendererDrawRoad(renderer->groundRenderer, &renderer->batch, camera,
+                               map->cornerHeights, (uint32_t)kind, points, road->pointCount,
+                               fixedToFloat(road->scale));
+    }
+}
+
+/*
+ * Lays the map's roads and then its decals on the ground in their order,
+ * skipping kinds the terrain set lacks, and then the craters of play from
+ * the oldest on.
  */
 static void drawDecals(Renderer* renderer, const Camera* camera, const RenderScene* scene) {
     const GameMap* map = scene->map;
+    drawRoads(renderer, camera, map);
     for (uint32_t number = 0; number < map->decalCount; number++) {
         const MapLook* decal = &map->decals[number];
         int32_t kind = decalOfKind(renderer, map, decal->kind);

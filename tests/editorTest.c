@@ -287,6 +287,58 @@ static void testLooks(const TestGame* game) {
     editorClose(&document);
 }
 
+/*
+ * A road dragged as a stroke keeps a point every spacing along the way of
+ * the mouse, with its end where the mouse let go; it undoes as one step,
+ * goes into the package, and is removed by a click near its curve. A
+ * click without a drag leaves no road, and a kind that the terrain set
+ * lacks lays none.
+ */
+static void testRoads(const TestGame* game) {
+    EditorDocument document;
+    createDocument(game, &document);
+    GameMap* map = &document.map;
+    CHECK(!editorBeginRoad(&document, "lava", 5.0F, 5.0F, 1.0F));
+    CHECK(!editorBeginRoad(&document, "road", -1.0F, 5.0F, 1.0F));
+
+    editorBeginStroke(&document);
+    CHECK(editorBeginRoad(&document, "road", 5.0F, 10.0F, 1.0F));
+    int grown = 0;
+    for (int step = 1; step <= 20; step++) {
+        float x = 5.0F + (float)step * 0.5F;
+        grown += editorExtendRoad(&document, x, 10.0F + sinf(x / 3.0F) * 4.0F, 2.0F) ? 1 : 0;
+    }
+    editorFinishRoad(&document);
+    editorEndStroke(&document);
+    CHECK(map->roadCount == 1 && strcmp(map->roadKinds[map->roads[0].kind], "road") == 0);
+    CHECK(grown >= 3 && map->roads[0].pointCount == (uint32_t)grown + 2);
+    const MapPoint* end = &map->roadPoints[map->roads[0].pointCount - 1];
+    CHECK(end->x == 15 * FIXED_ONE);
+    CHECK(editorUndo(&document) && map->roadCount == 0 && map->roadPointCount == 0);
+    CHECK(editorRedo(&document) && map->roadCount == 1);
+
+    /* A click alone lays nothing. */
+    editorBeginStroke(&document);
+    CHECK(editorBeginRoad(&document, "tracks", 30.0F, 30.0F, 1.0F));
+    editorFinishRoad(&document);
+    editorEndStroke(&document);
+    CHECK(map->roadCount == 1);
+
+    char error[512];
+    CHECK(editorSave(&document, PACKAGE, NULL, error, sizeof error));
+    GameMap loaded;
+    CHECK(mapPackageLoad(PACKAGE, game->definitions, &loaded, error, sizeof error));
+    CHECK(loaded.roadCount == 1 && loaded.roadPointCount == map->roadPointCount);
+    mapRelease(&loaded);
+
+    /* A click far from the road removes nothing; one on the way it was dragged removes it. */
+    CHECK(!editorRemoveRoadNear(&document, 10.0F, 25.0F, 1.0F));
+    CHECK(editorRemoveRoadNear(&document, 10.0F, 10.0F + sinf(10.0F / 3.0F) * 4.0F, 0.6F));
+    CHECK(map->roadCount == 0 && map->roadPointCount == 0);
+    CHECK(editorUndo(&document) && map->roadCount == 1);
+    editorClose(&document);
+}
+
 /* A stroke whose brushes cross several tiles is one step, and undo gives back the same bytes. */
 static void testUndoRedo(const TestGame* game) {
     EditorDocument document;
@@ -465,6 +517,7 @@ int main(void) {
     testHistoryLimit(&game);
     testHeights(&game);
     testLooks(&game);
+    testRoads(&game);
     testSave(&game);
     free(game.definitions);
     puts("editorTest passed");

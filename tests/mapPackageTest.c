@@ -76,7 +76,8 @@ static uint8_t* readFile(const char* path, size_t* size) {
 
 /*
  * The crossing gains an area, odd facings and decimals, heights, painted
- * weights, decals and props, so the package must carry all of them.
+ * weights, decals, props and two roads, so the package must carry all of
+ * them.
  */
 static void decorate(GameMap* map) {
     map->areas[0] = (MapArea){"pass", 20, 10, 8, 12};
@@ -102,6 +103,33 @@ static void decorate(GameMap* map) {
     int32_t rock = mapKindOf(map->propKinds, &map->propKindCount, "rock");
     map->props[0] = (MapLook){(uint8_t)rock, 40000, 30 * FIXED_ONE, 2 * FIXED_ONE, FIXED_ONE / 2};
     map->propCount = 1;
+    int32_t tracks = mapKindOf(map->roadKinds, &map->roadKindCount, "tracks");
+    int32_t paved = mapKindOf(map->roadKinds, &map->roadKindCount, "road");
+    map->roads[0] = (MapRoad){(uint8_t)tracks, FIXED_ONE / 2, 0, 3};
+    map->roads[1] = (MapRoad){(uint8_t)paved, FIXED_ONE, 3, 2};
+    map->roadCount = 2;
+    MapPoint points[] = {{FIXED_ONE, 2 * FIXED_ONE},
+                         {10 * FIXED_ONE + 7, 4 * FIXED_ONE},
+                         {20 * FIXED_ONE, FIXED_ONE / 3},
+                         {0, 0},
+                         {48 * FIXED_ONE, 32 * FIXED_ONE}};
+    memcpy(map->roadPoints, points, sizeof points);
+    map->roadPointCount = 5;
+}
+
+/* The roads come back with their kinds' names, scales and points, in their order. */
+static void checkSameRoads(const GameMap* first, const GameMap* second) {
+    CHECK(second->roadKindCount == 2 && strcmp(second->roadKinds[0], "tracks") == 0 &&
+          strcmp(second->roadKinds[1], "road") == 0);
+    CHECK(first->roadCount == second->roadCount && first->roadPointCount == second->roadPointCount);
+    for (uint32_t number = 0; number < first->roadCount; number++) {
+        const MapRoad* one = &first->roads[number];
+        const MapRoad* other = &second->roads[number];
+        CHECK(one->kind == other->kind && one->scale == other->scale &&
+              one->firstPoint == other->firstPoint && one->pointCount == other->pointCount);
+    }
+    CHECK(memcmp(first->roadPoints, second->roadPoints, sizeof(MapPoint) * first->roadPointCount) ==
+          0);
 }
 
 /* Compares looks field by field, since the padding inside them holds no value. */
@@ -143,6 +171,7 @@ static void testRoundTrip(const GameDefinitions* definitions) {
     loadPackage(PACKAGE, definitions, &loaded);
     checkSameMap(&original, &loaded);
     checkSameLooks(&original, &loaded);
+    checkSameRoads(&original, &loaded);
     CHECK(strcmp(loaded.mission, "outpost") == 0);
     CHECK(loaded.weights != NULL && loaded.weightLayers == 1);
     CHECK(memcmp(loaded.weights, original.weights, (size_t)48 * 4 * 32 * 4 * 4) == 0);
@@ -198,9 +227,23 @@ static void testClassesByName(const GameDefinitions* definitions) {
     free(reordered);
 }
 
+/*
+ * A package written in the first version of terrain.bin, before roads (the
+ * skirmish map as it was converted then), still loads, without roads.
+ */
+static void testFirstVersion(const GameDefinitions* definitions) {
+    GameMap map;
+    char error[512];
+    CHECK(mapPackageLoad(PHANTOM_FIXTURE_FOLDER "/maps/firstVersion.phx", definitions, &map, error,
+                         sizeof error));
+    CHECK(map.roadCount == 0 && map.roadPointCount == 0 && map.width > 0);
+    mapRelease(&map);
+}
+
 int main(void) {
     GameDefinitions* definitions = loadDefinitions();
     CHECK(definitions->terrainClassCount == 3);
+    testFirstVersion(definitions);
     testRoundTrip(definitions);
     testClassesByName(definitions);
     free(definitions);

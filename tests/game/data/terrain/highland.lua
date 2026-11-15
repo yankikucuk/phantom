@@ -9,8 +9,9 @@
 -- materials, from 0 for smooth blends to 1 for very ragged ones.
 --
 -- The decals are images with transparency that maps lay on the ground,
--- stretched over the given width and length in cells; the map editor lays
--- roads as chains of them. tools/terrain/makeTestDecals.py draws them.
+-- stretched over the given width and length in cells; the map editor also
+-- lays them along smooth curves as roads, the texture repeating along the
+-- curve every length. tools/terrain/makeTestDecals.py draws them.
 terrainSet = {
     borderNoise = 0.9,
     materials = {

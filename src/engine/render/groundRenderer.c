@@ -13,6 +13,9 @@ enum {
     PATH_CAPACITY = 512,
 };
 
+/* A road is cut into pieces no longer than this along its curve, in world units. */
+static const float ROAD_PIECE = 0.5F;
+
 static const float TWO_PI = 6.28318530718F;
 /* Decals keep their own colours. */
 static const Color WHITE = {255, 255, 255, 255};
@@ -475,4 +478,97 @@ void groundRendererDrawDecal(const GroundRenderer* ground, SpriteBatch* batch, c
             spriteBatchAddQuad(batch, screen, region, WHITE, WHITE);
         }
     }
+}
+
+/* The points of a road's curve and the way to its left at each, as the pieces of a road need them.
+ */
+typedef struct RoadBand {
+    const CurvePoint* samples;
+    uint32_t count;
+    float width;
+} RoadBand;
+
+/* Returns the direction to the left of the curve at a sample, of length one. */
+static CurvePoint leftOf(const RoadBand* band, uint32_t sample) {
+    CurvePoint before = band->samples[sample > 0 ? sample - 1 : 0];
+    CurvePoint after = band->samples[sample + 1 < band->count ? sample + 1 : sample];
+    float alongX = after.x - before.x;
+    float alongY = after.y - before.y;
+    float length = hypotf(alongX, alongY);
+    if (length <= 0.0F) {
+        return (CurvePoint){0.0F, 1.0F};
+    }
+    return (CurvePoint){-alongY / length, alongX / length};
+}
+
+/* Returns where a point of the band lies on the screen: at a sample, a share across from the left.
+ */
+static ScreenPoint bandPoint(const GroundRenderer* ground, const Camera* camera,
+                             const Fixed* cornerHeights, const RoadBand* band, uint32_t sample,
+                             float across) {
+    CurvePoint left = leftOf(band, sample);
+    float side = (0.5F - across) * band->width;
+    float x = band->samples[sample].x + left.x * side;
+    float y = band->samples[sample].y + left.y * side;
+    float z = groundHeightAt(cornerHeights, ground->width, ground->height, x, y);
+    return cameraToScreen(camera, x, y, z);
+}
+
+/* Tells whether a quad on the screen lies wholly beyond one edge of the camera's view. */
+static bool outsideView(const Camera* camera, const ScreenPoint corners[4]) {
+    bool left = true;
+    bool right = true;
+    bool above = true;
+    bool below = true;
+    for (int corner = 0; corner < 4; corner++) {
+        left &= corners[corner].x < 0.0F;
+        right &= corners[corner].x > camera->viewWidth;
+        above &= corners[corner].y < 0.0F;
+        below &= corners[corner].y > camera->viewHeight;
+    }
+    return left || right || above || below;
+}
+
+void groundRendererDrawRoad(const GroundRenderer* ground, SpriteBatch* batch, const Camera* camera,
+                            const Fixed* cornerHeights, uint32_t number, const CurvePoint* points,
+                            uint32_t pointCount, float scale) {
+    const TerrainDecal* kind = &ground->decals[number];
+    float repeat = fixedToFloat(kind->length) * scale;
+    float width = fixedToFloat(kind->width) * scale;
+    /* The pieces of one repeat of the texture end exactly where the next repeat begins. */
+    uint32_t piecesPerRepeat = (uint32_t)fmaxf(1.0F, ceilf(repeat / ROAD_PIECE));
+    float spacing = repeat / (float)piecesPerRepeat;
+    float length = roadCurveLength(points, pointCount);
+    uint32_t capacity = (uint32_t)ceilf(length / spacing) + 2;
+    CurvePoint* samples = length > 0.0F ? malloc(sizeof(CurvePoint) * capacity) : NULL;
+    if (samples == NULL) {
+        return;
+    }
+    RoadBand band = {samples, roadCurveSample(points, pointCount, spacing, samples, capacity),
+                     width};
+    uint32_t piecesAcross = (uint32_t)fmaxf(1.0F, ceilf(width));
+    spriteBatchUseTextures(batch, ground->decalTextures[number], ground->plainMask);
+    for (uint32_t sample = 0; sample + 1 < band.count; sample++) {
+        float step = hypotf(samples[sample + 1].x - samples[sample].x,
+                            samples[sample + 1].y - samples[sample].y);
+        float firstAlong = (float)(sample % piecesPerRepeat) / (float)piecesPerRepeat;
+        float lastAlong = firstAlong + step / repeat;
+        for (uint32_t across = 0; across < piecesAcross; across++) {
+            float firstAcross = (float)across / (float)piecesAcross;
+            float lastAcross = (float)(across + 1) / (float)piecesAcross;
+            /* Clockwise from the corner that shows the region's top left, as for decals. */
+            ScreenPoint screen[4] = {
+                bandPoint(ground, camera, cornerHeights, &band, sample, firstAcross),
+                bandPoint(ground, camera, cornerHeights, &band, sample + 1, firstAcross),
+                bandPoint(ground, camera, cornerHeights, &band, sample + 1, lastAcross),
+                bandPoint(ground, camera, cornerHeights, &band, sample, lastAcross),
+            };
+            if (outsideView(camera, screen)) {
+                continue;
+            }
+            AtlasRegion region = {firstAlong, firstAcross, lastAlong, lastAcross};
+            spriteBatchAddQuad(batch, screen, region, WHITE, WHITE);
+        }
+    }
+    free(samples);
 }

@@ -10,7 +10,9 @@
  * the same ground was flat, and the far flank darker. A crater laid as a
  * decal must darken its middle, the soft edge of a road must blend into
  * the ground rather than glow, and a decal of a kind that the terrain set
- * lacks must be skipped. A rock placed as a prop must show its grey
+ * lacks must be skipped. A road laid around a bend must cover the ground
+ * along its whole curve without a gap and leave the inside of the bend
+ * alone. A rock placed as a prop must show its grey
  * stone where the grass was, and a prop the game lacks must be skipped. A
  * projectile in flight must show as a bright dot over the ground. Under the
  * fog of war, cells never seen must be black and cells seen before dimmed;
@@ -24,6 +26,7 @@
 #include "check.h"
 #include "engine/platform/graphics.h"
 #include "engine/render/camera.h"
+#include "engine/terrain/roadCurve.h"
 #include "programs/phantomEdit/editorScene.h"
 #include "strategy/data/definitionsLoader.h"
 #include "strategy/editor/editorDocument.h"
@@ -133,6 +136,53 @@ static void testFog(Platform* platform, Renderer* renderer, const Camera* camera
     graphicsFreeImage(&fogged);
 }
 
+/* Returns how far the colours of two pictures differ at a point, over the three channels. */
+static int colourDifference(const GraphicsImage* first, const GraphicsImage* second,
+                            ScreenPoint point) {
+    const uint8_t* one = pixelAt(first, point);
+    const uint8_t* other = pixelAt(second, point);
+    return abs(one[0] - other[0]) + abs(one[1] - other[1]) + abs(one[2] - other[2]);
+}
+
+/*
+ * A road laid through three points with a bend between them covers the
+ * ground all along its curve, without gaps, through the bend and between
+ * the points, and leaves the ground inside the bend alone.
+ */
+static void testRoad(Platform* platform, Renderer* renderer, const Camera* camera,
+                     EditorDocument* document, const GraphicsImage* ground) {
+    editorBeginStroke(document);
+    CHECK(editorBeginRoad(document, "road", 22.0F, 4.0F, 1.0F));
+    CHECK(editorExtendRoad(document, 28.0F, 10.0F, 2.0F));
+    (void)editorExtendRoad(document, 34.0F, 4.0F, 2.0F);
+    editorFinishRoad(document);
+    editorEndStroke(document);
+    CHECK(document->map.roadCount == 1 && document->map.roads[0].pointCount >= 3);
+    GraphicsImage road;
+    drawInto(platform, renderer, camera, document, false, &road);
+    CurvePoint points[3] = {{22.0F, 4.0F}, {28.0F, 10.0F}, {34.0F, 4.0F}};
+    CurvePoint samples[256];
+    uint32_t count = roadCurveSample(points, 3, 0.25F, samples, 256);
+    /*
+     * A gap would leave a pixel exactly as the ground was. Where the earth
+     * of the grass resembles the road's the change is small, so most of the
+     * curve, not all of it, must change clearly.
+     */
+    uint32_t changed = 0;
+    uint32_t clearly = 0;
+    for (uint32_t number = 2; number + 2 < count; number++) {
+        ScreenPoint place = cameraToScreen(camera, samples[number].x, samples[number].y, 0.0F);
+        int difference = colourDifference(&road, ground, place);
+        changed += difference > 0 ? 1 : 0;
+        clearly += difference > 30 ? 1 : 0;
+    }
+    CHECK(count > 60 && changed == count - 4 && clearly * 4 >= (count - 4) * 3);
+    ScreenPoint inside = cameraToScreen(camera, 28.0F, 5.0F, 0.0F);
+    CHECK(colourDifference(&road, ground, inside) == 0);
+    graphicsFreeImage(&road);
+    CHECK(editorUndo(document) && document->map.roadCount == 0);
+}
+
 int main(void) {
     GameDefinitions* definitions = malloc(sizeof *definitions);
     char error[512];
@@ -231,6 +281,7 @@ int main(void) {
     CHECK(brightnessAt(&decals, unknownPlace) == brightnessAt(&after, unknownPlace));
     graphicsFreeImage(&decals);
     map->decalCount = 0;
+    testRoad(platform, fresh, &camera, &document, &after);
 
     CHECK(editorPlaceProp(&document, "rock", 24.0F, 8.0F, 0, 1.0F));
     CHECK(editorPlaceProp(&document, "statue", 14.0F, 8.0F, 0, 1.0F));

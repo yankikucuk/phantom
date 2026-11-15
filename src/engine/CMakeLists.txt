@@ -38,11 +38,15 @@ target_link_libraries(phantomEngineData PUBLIC phantomScript PRIVATE phantomWarn
 # The heights are fixed point, because the simulation stands on them.
 add_library(phantomTerrain STATIC
     terrain/propSet.c
+    terrain/roadCurve.c
     terrain/terrainHeight.c
     terrain/terrainSet.c
     terrain/terrainShadows.c
     terrain/terrainWeights.c)
 target_link_libraries(phantomTerrain PUBLIC phantomEngineData PRIVATE phantomWarnings)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(phantomTerrain PUBLIC m)
+endif()
 
 # Saved game files, which store the sections that the other layers write.
 add_library(phantomSave STATIC

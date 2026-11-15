@@ -1,12 +1,20 @@
 #include "strategy/editor/editorInternal.h"
 
+#include "engine/terrain/roadCurve.h"
+
 #include <math.h>
 #include <string.h>
 
 /*
- * Decals and props belong to the map's description, so laying or removing
- * one is a step of the history, or part of the stroke that is open.
+ * Decals, props and roads belong to the map's description, so laying or
+ * removing one is a step of the history, or part of the stroke that is
+ * open.
  */
+
+enum {
+    /* A road is looked for along its curve at points this many world units apart. */
+    ROAD_SEARCH_POINTS = 4096,
+};
 
 /* The list of looks of one kind of thing, decals or props, inside the map. */
 typedef struct LookList {
@@ -112,4 +120,129 @@ bool editorRemoveDecalNear(EditorDocument* document, float x, float y, float rea
 
 bool editorRemovePropNear(EditorDocument* document, float x, float y, float reach) {
     return removeLookNear(document, propsOf(&document->map), x, y, reach);
+}
+
+/* Returns the place clamped to the map, so a road dragged beyond its edge runs along it. */
+static MapPoint pointInside(const GameMap* map, float x, float y) {
+    float clampedX = x < 0.0F ? 0.0F : (x > (float)map->width ? (float)map->width : x);
+    float clampedY = y < 0.0F ? 0.0F : (y > (float)map->height ? (float)map->height : y);
+    return (MapPoint){toFixed(clampedX), toFixed(clampedY)};
+}
+
+bool editorBeginRoad(EditorDocument* document, const char* kind, float x, float y, float scale) {
+    GameMap* map = &document->map;
+    bool inside = x >= 0.0F && y >= 0.0F && x <= (float)map->width && y <= (float)map->height;
+    LookList kinds = {map->roadKinds, &map->roadKindCount, NULL, NULL, 0};
+    if (terrainSetFindDecal(&document->set, kind) < 0 || !inside || scale <= 0.0F ||
+        map->roadCount == MAP_MAX_ROADS || map->roadPointCount + 2 > MAP_MAX_ROAD_POINTS ||
+        !kindFits(kinds, kind)) {
+        return false;
+    }
+    editorHistoryBeginDescription(document);
+    int32_t number = mapKindOf(map->roadKinds, &map->roadKindCount, kind);
+    MapPoint start = pointInside(map, x, y);
+    map->roads[map->roadCount++] = (MapRoad){
+        .kind = (uint8_t)number,
+        .scale = toFixed(scale),
+        .firstPoint = map->roadPointCount,
+        .pointCount = 2,
+    };
+    map->roadPoints[map->roadPointCount++] = start;
+    map->roadPoints[map->roadPointCount++] = start;
+    editorHistoryEndDescription(document);
+    document->modified = true;
+    return true;
+}
+
+bool editorExtendRoad(EditorDocument* document, float x, float y, float spacing) {
+    GameMap* map = &document->map;
+    if (map->roadCount == 0) {
+        return false;
+    }
+    MapRoad* road = &map->roads[map->roadCount - 1];
+    editorHistoryBeginDescription(document);
+    /* The road laid last owns the last points of the list, so its end can grow there. */
+    MapPoint* end = &map->roadPoints[road->firstPoint + road->pointCount - 1];
+    *end = pointInside(map, x, y);
+    const MapPoint* before = end - 1;
+    float apart =
+        hypotf(toFloat(end->x) - toFloat(before->x), toFloat(end->y) - toFloat(before->y));
+    bool grown = apart >= spacing && map->roadPointCount < MAP_MAX_ROAD_POINTS;
+    if (grown) {
+        map->roadPoints[map->roadPointCount++] = *end;
+        road->pointCount++;
+    }
+    editorHistoryEndDescription(document);
+    document->modified = true;
+    return grown;
+}
+
+/* Returns the points of a road in world units, at most the capacity of them. */
+static uint32_t roadPoints(const GameMap* map, const MapRoad* road, CurvePoint* points,
+                           uint32_t capacity) {
+    uint32_t count = road->pointCount < capacity ? road->pointCount : capacity;
+    for (uint32_t point = 0; point < count; point++) {
+        const MapPoint* place = &map->roadPoints[road->firstPoint + point];
+        points[point] = (CurvePoint){toFloat(place->x), toFloat(place->y)};
+    }
+    return count;
+}
+
+/* Takes a road and its points out of the map, moving the later roads' points down. */
+static void dropRoad(GameMap* map, uint32_t number) {
+    MapRoad removed = map->roads[number];
+    uint32_t after = removed.firstPoint + removed.pointCount;
+    memmove(&map->roadPoints[removed.firstPoint], &map->roadPoints[after],
+            sizeof(MapPoint) * (map->roadPointCount - after));
+    map->roadPointCount -= removed.pointCount;
+    memmove(&map->roads[number], &map->roads[number + 1],
+            sizeof(MapRoad) * (map->roadCount - number - 1));
+    map->roadCount--;
+    for (uint32_t later = number; later < map->roadCount; later++) {
+        map->roads[later].firstPoint -= removed.pointCount;
+    }
+}
+
+void editorFinishRoad(EditorDocument* document) {
+    GameMap* map = &document->map;
+    if (map->roadCount == 0) {
+        return;
+    }
+    static CurvePoint points[MAP_MAX_ROAD_POINTS];
+    const MapRoad* road = &map->roads[map->roadCount - 1];
+    uint32_t count = roadPoints(map, road, points, MAP_MAX_ROAD_POINTS);
+    /* A click without a drag leaves a road without length, which draws nothing. */
+    if (roadCurveLength(points, count) <= 0.0F) {
+        editorHistoryBeginDescription(document);
+        dropRoad(map, map->roadCount - 1);
+        editorHistoryEndDescription(document);
+    }
+}
+
+/* Tells whether the road's curve passes within the reach of the place. */
+static bool roadPassesNear(const GameMap* map, const MapRoad* road, float x, float y, float reach) {
+    static CurvePoint points[MAP_MAX_ROAD_POINTS];
+    static CurvePoint samples[ROAD_SEARCH_POINTS];
+    uint32_t count = roadPoints(map, road, points, MAP_MAX_ROAD_POINTS);
+    uint32_t sampled = roadCurveSample(points, count, 0.25F, samples, ROAD_SEARCH_POINTS);
+    for (uint32_t number = 0; number < sampled; number++) {
+        if (hypotf(samples[number].x - x, samples[number].y - y) <= reach) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool editorRemoveRoadNear(EditorDocument* document, float x, float y, float reach) {
+    GameMap* map = &document->map;
+    for (int32_t number = (int32_t)map->roadCount - 1; number >= 0; number--) {
+        if (roadPassesNear(map, &map->roads[number], x, y, reach)) {
+            editorHistoryBeginDescription(document);
+            dropRoad(map, (uint32_t)number);
+            editorHistoryEndDescription(document);
+            document->modified = true;
+            return true;
+        }
+    }
+    return false;
 }
