@@ -57,10 +57,12 @@ int32_t opponentFindResource(const Opponent* opponent, const char* name) {
 }
 
 const char* opponentRandomBetween(Opponent* opponent, int64_t low, int64_t high, int64_t* result) {
-    if (low > high || high - low >= (int64_t)UINT32_MAX) {
+    /* The span is taken unsigned, because high - low overflows for the widest ranges. */
+    uint64_t span = (uint64_t)high - (uint64_t)low;
+    if (low > high || span >= UINT32_MAX) {
         return "the range must hold from 1 to 4294967295 numbers";
     }
-    *result = low + (int64_t)randomBelow(&opponent->random, (uint32_t)(high - low + 1));
+    *result = low + (int64_t)randomBelow(&opponent->random, (uint32_t)span + 1);
     return NULL;
 }
 

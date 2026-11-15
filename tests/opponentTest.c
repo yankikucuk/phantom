@@ -182,16 +182,21 @@ static void testFailures(Match* match) {
 static const char* const KEEPER =
     "function opponent.onStart()\n"
     "  opponent.state = { name = 'keeper', count = 0, nested = { [3] = true, list = { 1, 2 } } }\n"
+    "  assert(not pcall(opponent.random, -9223372036854775807 - 1, 9223372036854775807))\n"
     "end\n"
     "function opponent.onThink()\n"
     "  opponent.state.count = opponent.state.count + opponent.random(1, 6)\n"
     "end\n";
 
-/* A restored opponent holds the same state and draws the same random numbers. */
+/*
+ * A restored opponent holds the same state and draws the same random
+ * numbers; a range so wide that its span overflows is refused.
+ */
 static void testSaveAndRestore(Match* match) {
     Opponent* original = createRed(match, KEEPER);
     Command commands[OPPONENT_MAX_COMMANDS];
     CHECK(opponentStart(original, commands, OPPONENT_MAX_COMMANDS) == 0);
+    CHECK(opponentErrorCount(original) == 0);
     thinkOnce(match, original, commands);
     ByteWriter saved = {0};
     char error[256];

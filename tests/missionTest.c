@@ -427,14 +427,22 @@ static void testCreateBuildings(void) {
     closeStage(stage);
 }
 
-static const char* const RANDOM_SCRIPT = "function mission.onStart()\n"
-                                         "    local rolls = {}\n"
-                                         "    for i = 1, 20 do rolls[i] = mission.random(1, 6) "
-                                         "assert(rolls[i] >= 1 and rolls[i] <= 6) end\n"
-                                         "    mission.state.rolls = rolls\n"
-                                         "end\n";
+static const char* const RANDOM_SCRIPT =
+    "function mission.onStart()\n"
+    "    local rolls = {}\n"
+    "    for i = 1, 20 do rolls[i] = mission.random(1, 6) "
+    "assert(rolls[i] >= 1 and rolls[i] <= 6) end\n"
+    "    local lowest = -9223372036854775807 - 1\n"
+    "    assert(not pcall(mission.random, lowest, 9223372036854775807))\n"
+    "    local roll = mission.random(lowest, lowest + 5)\n"
+    "    assert(roll >= lowest and roll <= lowest + 5)\n"
+    "    mission.state.rolls = rolls\n"
+    "end\n";
 
-/* The same seed gives the same random numbers. */
+/*
+ * The same seed gives the same random numbers, and a range wider than the
+ * generator's is refused, even one so wide that its span overflows.
+ */
 static void testRandomNumbers(void) {
     Stage* first = openStage(RANDOM_SCRIPT);
     Stage* second = openStage(RANDOM_SCRIPT);
