@@ -52,6 +52,17 @@ typedef struct GraphicsTexture GraphicsTexture;
  */
 GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* image);
 
+/* Tells whether the graphics card samples BC7 blocks, as every desktop card of our targets does. */
+bool graphicsSupportsBc7(Platform* platform);
+
+/*
+ * Creates a texture from BC7 blocks of a size in multiples of four, 16
+ * bytes for every four by four pixels row by row from the top. It returns
+ * NULL when the card does not take BC7 or the upload fails.
+ */
+GraphicsTexture* graphicsCreateBc7Texture(Platform* platform, uint32_t width, uint32_t height,
+                                          const uint8_t* blocks);
+
 /* Uploads a new picture of the texture's size into it. It returns false when the size differs. */
 bool graphicsUpdateTexture(Platform* platform, GraphicsTexture* texture,
                            const GraphicsImage* image);

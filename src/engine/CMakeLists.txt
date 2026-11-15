@@ -95,8 +95,10 @@ endif()
 # The packaging of sounds turns a game's FLAC and WAV masters into the Opus
 # files of a released game, as audio.md decides.
 add_library(phantomPack STATIC
-    pack/soundPacking.c)
-target_link_libraries(phantomPack PUBLIC phantomSound phantomCore opusenc PRIVATE phantomWarnings)
+    pack/soundPacking.c
+    pack/texturePacking.c)
+target_link_libraries(phantomPack PUBLIC phantomSound phantomCore phantomRender opusenc
+    PRIVATE bc7enc phantomWarnings)
 
 # The video layer decodes cinematic videos, WebM files with AV1 pictures and
 # Opus sound, through nestegg, dav1d and libopus, reads their subtitles and
@@ -115,6 +117,7 @@ target_link_libraries(phantomVideo PUBLIC phantomPlatform phantomSound dav1d nes
 # floating point, because they lie outside the simulation.
 add_library(phantomRender STATIC
     render/atlas.c
+    render/blockTexture.c
     render/camera.c
     render/fonts.c
     render/groundRenderer.c
@@ -124,7 +127,7 @@ add_library(phantomRender STATIC
     render/spriteSheet.c
     render/utf8.c)
 target_link_libraries(phantomRender PUBLIC phantomPlatform phantomEngineData phantomTerrain
-    PRIVATE stbTruetype phantomWarnings)
+    PRIVATE stbTruetype miniz phantomWarnings)
 if(UNIX AND NOT APPLE)
     target_link_libraries(phantomRender PUBLIC m)
 endif()

@@ -663,10 +663,16 @@ script, recipe and render scripts have not changed since their last
 render; `--force` renders them all again. Its log and the built `.blend`
 file of each model are kept in `build/art/frames/<model>`. `pack` trims the
 frames, packs them into pages with three levels for the pixel scales four,
-two and one, and writes the frame index. The colour and mask pages and the
-index are committed; the normal and emissive pages are packed too, but
-they stay out of the repository until the engine draws them. Rendering all
-three test models takes about a minute.
+two and one, and writes the frame index. The colour, mask, normal and
+emissive pages and the index are committed; the engine lights the sprites
+with the normal and emissive pages. Rendering all three test models takes
+about a minute.
+
+For a release, `phantomPack sprites --game <folder>` compresses every page
+into BC7 blocks, a `.bc7z` file beside the PNG page, which the game loads
+where the graphics card takes BC7, at a quarter of the memory; the PNG
+pages stay for the cards that do not. It compresses only pages that
+changed, and the same command serves a mod's folder.
 
 To add a sprite, write a model script with the helpers of
 `tools/blender/modelKit.py` and a recipe in the models folder, name the

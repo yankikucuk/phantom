@@ -359,3 +359,24 @@ margin; only the rows of chunks that meet it are drawn, one draw per row.
 A region of zero width still draws the whole terrain. This closes the
 leftover "drawing only the visible pieces of the terrain mesh on large
 maps" of the third milestone.
+
+### D4. BC7 compressed atlases
+
+The pages of sprite sheets can be BC7 blocks, which graphics cards sample
+at one byte per pixel instead of four. Encoding is a release step, not a
+part of the game: `phantomPack sprites` (core packing,
+`engine/pack/texturePacking.c`) encodes every page of `sprites/<view>`
+with bc7enc, a single C file under MIT licence vendored in
+`vendor/bc7enc` (its C++ successor bc7enc_rdo was passed over to keep the
+build in one language), and writes a `.bc7z` file beside it: a small
+header and the blocks compressed with deflate, about half the size of the
+PNG page (`engine/render/blockTexture.h`). Encoding the test game's
+twenty-four pages takes five seconds.
+
+At load, a sprite sheet takes a page's `.bc7z` file when the graphics
+card samples BC7, as `SDL_GPUTextureSupportsFormat` tells, and the size
+fits its index, and its PNG page otherwise, so a release keeps both. The
+lighting layers and the colour layers alike can be compressed. A test
+copies the test game, compresses it, removes the colour and mask PNG
+pages, draws the crossing from the BC7 pages alone and compares the
+picture with the one drawn from PNG pages.

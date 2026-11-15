@@ -41,6 +41,7 @@ phantomTest(routePlannerTest phantomSimulation)
 phantomTest(groupMoveTest phantomSimulation)
 phantomTest(terrainHeightTest phantomSimulation)
 phantomTest(terrainShadowTest phantomTerrain)
+phantomTest(blockTextureTest phantomPack)
 phantomTest(largeMapTest phantomSimulation)
 phantomTest(commandsTest phantomSimulation)
 phantomTest(combatTest phantomSimulation)
@@ -235,6 +236,51 @@ foreach(viewName IN ITEMS Front Isometric)
         PASS_REGULAR_EXPRESSION "frame saved to"
         SKIP_REGULAR_EXPRESSION "${noGraphics}")
 endforeach()
+
+# The sprite sheets of a copy of the test game are compressed into BC7, and a
+# headless run of the copy draws the crossing from them; the picture must
+# match the one drawn from the PNG pages but for the small errors of the
+# compression. Without a graphics card that takes BC7 the run draws from the
+# PNG pages, and without one at all it is skipped.
+set(compressedGame "${CMAKE_CURRENT_BINARY_DIR}/compressedGame")
+add_executable(imageCompare imageCompare.c)
+target_link_libraries(imageCompare PRIVATE phantomPlatform phantomWarnings)
+add_test(NAME compressedSpritesCopy
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${testGameFolder}/data" "${compressedGame}")
+add_test(NAME compressedSpritesPack
+    COMMAND phantomPackTool sprites --game "${compressedGame}")
+set_tests_properties(compressedSpritesCopy PROPERTIES FIXTURES_SETUP compressedCopy)
+set_tests_properties(compressedSpritesPack PROPERTIES
+    FIXTURES_REQUIRED compressedCopy FIXTURES_SETUP compressedSprites
+    PASS_REGULAR_EXPRESSION "sprites: 24 pages compressed")
+# The colour and mask pages are then taken out of the copy, so its sprites
+# can come only from their BC7 files.
+set(pngPages "")
+foreach(view IN ITEMS front isometric)
+    foreach(layer IN ITEMS color mask)
+        foreach(scale IN ITEMS 1 2 4)
+            list(APPEND pngPages "${compressedGame}/sprites/${view}/${layer}Page1Scale${scale}.png")
+        endforeach()
+    endforeach()
+endforeach()
+add_test(NAME compressedSpritesOnly COMMAND ${CMAKE_COMMAND} -E rm -f ${pngPages})
+set_tests_properties(compressedSpritesOnly PROPERTIES
+    FIXTURES_REQUIRED compressedSprites FIXTURES_SETUP compressedOnly)
+add_test(NAME headlessDumpCompressed
+    COMMAND testGame --headless --game "${compressedGame}" --ticks 90 --view front
+            --dump "${CMAKE_CURRENT_BINARY_DIR}/compressedFrame.png"
+    WORKING_DIRECTORY "${testGameFolder}")
+set_tests_properties(headlessDumpCompressed PROPERTIES
+    FIXTURES_REQUIRED "compressedSprites;compressedOnly" FIXTURES_SETUP compressedFrame
+    PASS_REGULAR_EXPRESSION "frame saved to"
+    FAIL_REGULAR_EXPRESSION "cannot be read"
+    SKIP_REGULAR_EXPRESSION "${noGraphics}")
+set_tests_properties(headlessDumpFront PROPERTIES FIXTURES_SETUP frontFrame)
+add_test(NAME compressedFrameMatches
+    COMMAND imageCompare "${CMAKE_CURRENT_BINARY_DIR}/frontFrame.png"
+            "${CMAKE_CURRENT_BINARY_DIR}/compressedFrame.png" 3)
+set_tests_properties(compressedFrameMatches PROPERTIES
+    FIXTURES_REQUIRED "compressedFrame;frontFrame" SKIP_RETURN_CODE 77)
 
 # A headless run plays the test video before the game, decoding every picture.
 add_test(NAME headlessVideo

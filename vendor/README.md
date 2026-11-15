@@ -287,6 +287,29 @@ The checksum of the archive matches the digest that GitHub publishes for the
 release asset. The copy holds `miniz.c`, `miniz.h`, `LICENSE` and
 `readme.md` of the release, unchanged.
 
+## bc7enc
+
+bc7enc encodes the pages of sprite sheets into BC7 blocks, which graphics
+cards sample directly at a quarter of the memory of plain pixels, as
+`docs/decisions/ninthMilestone.md` (D4) decides. Only `phantomPack` links
+it. It is plain C in one source file, built by `vendor/bc7enc/CMakeLists.txt`,
+which belongs to Phantom. The upstream repository was archived by its
+author in January 2026, so this copy is its last state; its successor,
+bc7enc_rdo, is C++ and would bring a second language into the build.
+
+| Item | Value |
+|---|---|
+| Version | commit `f66c2e489b07138f2673a2fb3d27c1aa1d565c48` of <https://github.com/richgel999/bc7enc> |
+| SHA-256 of `bc7enc.c` | `817bfa5d30a2c4702e8c387ebb5a69398034c95905f580a6b8cd4261da901058` |
+| SHA-256 of `bc7enc.h` upstream | `6a129cd608eebf9f2796dd1ad4659f8c4fbe2a2ace371b728fc4ece92f449c90` |
+| Licence | MIT licence or public domain (Unlicense), at the user's choice; Phantom takes the MIT licence, see `bc7enc/LICENSE` |
+
+The copy holds `bc7enc.c`, `bc7enc.h` and `LICENSE`. One change was made
+to `bc7enc.h`: its three functions that fill the parameters were declared
+`inline` without `static`, which C99 and later leave without a definition
+to link when the compiler does not inline them, as in a debug build; they
+are `static inline` here.
+
 ## ENet 1.3.18
 
 ENet carries the commands of multiplayer games over UDP, reliably and in

@@ -1,6 +1,9 @@
 #include "engine/render/spriteSheet.h"
 
+#include "engine/render/blockTexture.h"
+
 #include <stdio.h>
+#include <string.h>
 
 enum {
     PATH_CAPACITY = 512,
@@ -26,6 +29,31 @@ static bool pageExists(const char* folder, const char* layer, uint32_t page, uin
     return fileExists(path);
 }
 
+/*
+ * Loads the page's BC7 blocks from the .bc7z file beside its PNG file,
+ * when the graphics card takes BC7 and phantomPack wrote one of the page's
+ * size; otherwise it returns NULL and the PNG file is loaded instead.
+ */
+static GraphicsTexture* loadCompressedPage(Platform* platform, const char* pngPath, uint32_t width,
+                                           uint32_t height) {
+    char path[PATH_CAPACITY + 64];
+    size_t length = strlen(pngPath);
+    if (length < 4 || length + 2 >= sizeof path || !graphicsSupportsBc7(platform)) {
+        return NULL;
+    }
+    snprintf(path, sizeof path, "%.*s.bc7z", (int)(length - 4), pngPath);
+    BlockTexture blocks;
+    if (!blockTextureRead(path, &blocks)) {
+        return NULL;
+    }
+    GraphicsTexture* texture = NULL;
+    if (blocks.width == width && blocks.height == height) {
+        texture = graphicsCreateBc7Texture(platform, width, height, blocks.blocks);
+    }
+    blockTextureRelease(&blocks);
+    return texture;
+}
+
 /* Loads one page of one layer at one scale and uploads it. */
 static GraphicsTexture* loadPage(Platform* platform, const char* folder, const char* layer,
                                  uint32_t page, uint32_t scale, uint32_t width, uint32_t height) {
@@ -33,6 +61,10 @@ static GraphicsTexture* loadPage(Platform* platform, const char* folder, const c
     char path[PATH_CAPACITY + 64];
     spritePageFileName(layer, page, scale, name, sizeof name);
     snprintf(path, sizeof path, "%s/%s", folder, name);
+    GraphicsTexture* compressed = loadCompressedPage(platform, path, width, height);
+    if (compressed != NULL) {
+        return compressed;
+    }
     GraphicsImage image;
     if (!graphicsLoadImage(path, &image)) {
         return NULL;

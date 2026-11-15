@@ -269,13 +269,14 @@ static bool uploadToBuffer(Platform* platform, SDL_GPUBuffer* buffer, const void
 }
 
 /*
- * Copies one image per layer into the first level of a texture, and fills
- * the smaller levels from it when the texture has them.
+ * Copies the bytes of one image per layer, each of the layer size, into
+ * the first level of a texture of the size in pixels, and fills the smaller
+ * levels from it when the texture has them. The bytes are packed tightly,
+ * pixels or compressed blocks as the texture's format has them.
  */
-static bool uploadToTexture(Platform* platform, SDL_GPUTexture* texture, Uint32 width,
-                            Uint32 height, Uint32 layerCount, const uint8_t* const* layers,
-                            bool fillMipmaps) {
-    Uint32 layerSize = width * height * BYTES_PER_PIXEL;
+static bool uploadLayers(Platform* platform, SDL_GPUTexture* texture, Uint32 width, Uint32 height,
+                         Uint32 layerCount, const uint8_t* const* layers, Uint32 layerSize,
+                         bool fillMipmaps) {
     SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
                                             .size = layerSize * layerCount};
     SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(platform->device, &info);
@@ -309,6 +310,14 @@ static bool uploadToTexture(Platform* platform, SDL_GPUTexture* texture, Uint32 
         platformPrintError("uploading a texture");
     }
     return ready;
+}
+
+/* Copies one image of plain pixels per layer into a texture, as uploadLayers does. */
+static bool uploadToTexture(Platform* platform, SDL_GPUTexture* texture, Uint32 width,
+                            Uint32 height, Uint32 layerCount, const uint8_t* const* layers,
+                            bool fillMipmaps) {
+    return uploadLayers(platform, texture, width, height, layerCount, layers,
+                        width * height * BYTES_PER_PIXEL, fillMipmaps);
 }
 
 /* Returns the number of levels down to one pixel, for a texture with mipmaps. */
@@ -356,6 +365,43 @@ GraphicsTexture* graphicsCreateTexture(Platform* platform, const GraphicsImage* 
     if (texture->texture == NULL ||
         !uploadToTexture(platform, texture->texture, info.width, info.height, 1, layers, false)) {
         platformPrintError("creating a texture");
+        graphicsDestroyTexture(platform, texture);
+        return NULL;
+    }
+    return texture;
+}
+
+bool graphicsSupportsBc7(Platform* platform) {
+    return SDL_GPUTextureSupportsFormat(platform->device, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM,
+                                        SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+}
+
+GraphicsTexture* graphicsCreateBc7Texture(Platform* platform, uint32_t width, uint32_t height,
+                                          const uint8_t* blocks) {
+    if (width % 4 != 0 || height % 4 != 0 || !graphicsSupportsBc7(platform)) {
+        return NULL;
+    }
+    GraphicsTexture* texture = calloc(1, sizeof *texture);
+    if (texture == NULL) {
+        return NULL;
+    }
+    SDL_GPUTextureCreateInfo info = {
+        .type = SDL_GPU_TEXTURETYPE_2D,
+        .format = SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM,
+        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .width = width,
+        .height = height,
+        .layer_count_or_depth = 1,
+        .num_levels = 1,
+    };
+    texture->texture = SDL_CreateGPUTexture(platform->device, &info);
+    texture->width = width;
+    texture->height = height;
+    /* A BC7 block of sixteen bytes holds four by four pixels, so a pixel takes one byte. */
+    const uint8_t* layers[1] = {blocks};
+    if (texture->texture == NULL || !uploadLayers(platform, texture->texture, width, height, 1,
+                                                  layers, width * height, false)) {
+        platformPrintError("creating a BC7 texture");
         graphicsDestroyTexture(platform, texture);
         return NULL;
     }
