@@ -1,0 +1,316 @@
+#include "engine/render/groundRenderer.h"
+
+#include "engine/terrain/terrainHeight.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    PATH_CAPACITY = 512,
+};
+
+static const float TWO_PI = 6.28318530718F;
+/* Decals keep their own colours. */
+static const Color WHITE = {255, 255, 255, 255};
+
+struct GroundRenderer {
+    Platform* platform;
+    uint32_t width;
+    uint32_t height;
+    GraphicsTerrain* terrain;
+    /* One colour per cell, red, green and blue, in rows from the northern edge. */
+    uint8_t* cellColours;
+    /* The decals of the terrain set and their textures, in the set's order. */
+    uint32_t decalCount;
+    TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
+    GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
+    /* A mask that marks nothing, so decals keep their own colours. */
+    GraphicsTexture* plainMask;
+};
+
+static float fixedToFloat(Fixed value) {
+    return (float)value / (float)FIXED_ONE;
+}
+
+float groundHeightAt(const Fixed* cornerHeights, uint32_t width, uint32_t height, float x,
+                     float y) {
+    Fixed ground =
+        terrainHeightAt(cornerHeights, width, height, (Fixed)lroundf(x * (float)FIXED_ONE),
+                        (Fixed)lroundf(y * (float)FIXED_ONE));
+    return fixedToFloat(ground);
+}
+
+/*
+ * Multiplies the colour of every pixel by its alpha. PNG files store
+ * colours apart from their alpha, but the sprite batch blends colours that
+ * are already multiplied, as the packed sprite pages are; without this the
+ * soft edges of a decal would glow.
+ */
+static void premultiplyAlpha(GraphicsImage* image) {
+    size_t pixelCount = (size_t)image->width * (size_t)image->height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel++) {
+        uint8_t* bytes = image->pixels + pixel * 4;
+        for (int channel = 0; channel < 3; channel++) {
+            bytes[channel] = (uint8_t)((bytes[channel] * bytes[3] + 127) / 255);
+        }
+    }
+}
+
+/* Loads the texture of every decal of the terrain set, and the mask that decals use. */
+static bool loadDecals(GroundRenderer* ground, const TerrainSet* set, const char* gameFolder) {
+    uint8_t blank[4] = {0, 0, 0, 0};
+    GraphicsImage plain = {blank, 1, 1};
+    ground->plainMask = graphicsCreateTexture(ground->platform, &plain);
+    if (ground->plainMask == NULL) {
+        return false;
+    }
+    for (uint32_t decal = 0; decal < set->decalCount; decal++) {
+        char path[PATH_CAPACITY];
+        snprintf(path, sizeof path, "%s/%s", gameFolder, set->decals[decal].texture);
+        GraphicsImage image;
+        if (!graphicsLoadImage(path, &image)) {
+            fprintf(stderr, "phantom: the decal %s cannot be read\n", path);
+            return false;
+        }
+        premultiplyAlpha(&image);
+        ground->decalTextures[decal] = graphicsCreateTexture(ground->platform, &image);
+        graphicsFreeImage(&image);
+        if (ground->decalTextures[decal] == NULL) {
+            return false;
+        }
+        ground->decals[decal] = set->decals[decal];
+        ground->decalCount = decal + 1;
+    }
+    return true;
+}
+
+/* Loads the image of every material. All of them must have the same size. */
+static bool loadMaterialImages(const TerrainSet* set, const char* gameFolder,
+                               GraphicsImage* images) {
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        char path[PATH_CAPACITY];
+        snprintf(path, sizeof path, "%s/%s", gameFolder, set->materials[material].texture);
+        if (!graphicsLoadImage(path, &images[material])) {
+            fprintf(stderr, "phantom: the material %s cannot be read\n", path);
+            return false;
+        }
+        if (images[material].width != images[0].width ||
+            images[material].height != images[0].height) {
+            fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Converts the corner heights of a region of cells to the floats of the mesh. */
+static float* convertHeights(const Fixed* cornerHeights, uint32_t mapWidth,
+                             GraphicsCellRegion region) {
+    size_t columns = (size_t)region.width + 1;
+    size_t rows = (size_t)region.height + 1;
+    float* heights = malloc(sizeof(float) * columns * rows);
+    for (size_t row = 0; heights != NULL && row < rows; row++) {
+        const Fixed* source =
+            cornerHeights + (region.bottom + row) * ((size_t)mapWidth + 1) + region.left;
+        for (size_t column = 0; column < columns; column++) {
+            heights[row * columns + column] = fixedToFloat(source[column]);
+        }
+    }
+    return heights;
+}
+
+/* Returns the average colour of an image, from every seventh pixel. */
+static void averageColour(const GraphicsImage* image, float colour[3]) {
+    float totals[3] = {0.0F, 0.0F, 0.0F};
+    size_t count = 0;
+    size_t pixelCount = (size_t)image->width * (size_t)image->height;
+    for (size_t pixel = 0; pixel < pixelCount; pixel += 7) {
+        for (int channel = 0; channel < 3; channel++) {
+            totals[channel] += (float)image->pixels[pixel * 4 + (size_t)channel];
+        }
+        count++;
+    }
+    for (int channel = 0; channel < 3; channel++) {
+        colour[channel] = count > 0 ? totals[channel] / (float)count : 0.0F;
+    }
+}
+
+/* Gives every cell the colours of the materials, mixed by the weights at its middle. */
+static bool mixCellColours(GroundRenderer* ground, const TerrainSet* set,
+                           const GraphicsImage* images, const TerrainWeights* weights) {
+    float colours[TERRAIN_SET_MAX_MATERIALS][3];
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        averageColour(&images[material], colours[material]);
+    }
+    ground->cellColours = malloc((size_t)ground->width * ground->height * 3);
+    if (ground->cellColours == NULL) {
+        return false;
+    }
+    size_t layerBytes = (size_t)weights->width * weights->height * 4;
+    uint32_t middle = weights->weightsPerCell / 2;
+    for (uint32_t y = 0; y < ground->height; y++) {
+        for (uint32_t x = 0; x < ground->width; x++) {
+            size_t sampleRow = (size_t)y * weights->weightsPerCell + middle;
+            size_t sampleColumn = (size_t)x * weights->weightsPerCell + middle;
+            size_t sample = sampleRow * weights->width + sampleColumn;
+            float mixed[3] = {0.0F, 0.0F, 0.0F};
+            float total = 0.0F;
+            for (uint32_t material = 0; material < set->materialCount; material++) {
+                /* Each layer of the weights holds four materials, one per channel. */
+                size_t layer = material / 4;
+                size_t byte = layer * layerBytes + sample * 4 + material % 4;
+                float weight = (float)weights->bytes[byte];
+                total += weight;
+                for (int channel = 0; channel < 3; channel++) {
+                    mixed[channel] += colours[material][channel] * weight;
+                }
+            }
+            /* Row 0 is the southern edge, which a picture shows at its bottom. */
+            size_t row = (size_t)(ground->height - 1 - y);
+            uint8_t* colour = &ground->cellColours[(row * ground->width + x) * 3];
+            for (int channel = 0; channel < 3; channel++) {
+                colour[channel] = (uint8_t)(total > 0.0F ? mixed[channel] / total : 0.0F);
+            }
+        }
+    }
+    return true;
+}
+
+/* Uploads the terrain. The images, weights and heights are only needed until then. */
+static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
+                          const Fixed* cornerHeights, const TerrainSet* set,
+                          const char* gameFolder) {
+    GraphicsImage images[TERRAIN_SET_MAX_MATERIALS] = {0};
+    TerrainWeights weights = {0};
+    GraphicsCellRegion whole = {0, 0, cells->width, cells->height};
+    float* heights = convertHeights(cornerHeights, cells->width, whole);
+    bool ready = heights != NULL && loadMaterialImages(set, gameFolder, images) &&
+                 terrainWeightsOfCells(cells, set, &weights) &&
+                 mixCellColours(ground, set, images, &weights);
+    if (ready) {
+        GraphicsTerrainInfo info = {
+            .width = cells->width,
+            .height = cells->height,
+            .cornerHeights = heights,
+            .materialCount = set->materialCount,
+            .materialImages = images,
+            .weightsPerCell = weights.weightsPerCell,
+            .weights = weights.bytes,
+            .noiseStrength = fixedToFloat(set->borderNoise),
+        };
+        for (uint32_t material = 0; material < set->materialCount; material++) {
+            info.materialScales[material] = fixedToFloat(set->materials[material].scale);
+        }
+        ground->terrain = graphicsCreateTerrain(ground->platform, &info);
+        ready = ground->terrain != NULL;
+    }
+    for (uint32_t material = 0; material < set->materialCount; material++) {
+        graphicsFreeImage(&images[material]);
+    }
+    terrainWeightsRelease(&weights);
+    free(heights);
+    return ready;
+}
+
+GroundRenderer* groundRendererCreate(Platform* platform, const TerrainCells* cells,
+                                     const Fixed* cornerHeights, const TerrainSet* set,
+                                     const char* gameFolder) {
+    GroundRenderer* ground = calloc(1, sizeof *ground);
+    if (ground == NULL) {
+        return NULL;
+    }
+    ground->platform = platform;
+    ground->width = cells->width;
+    ground->height = cells->height;
+    if (!uploadTerrain(ground, cells, cornerHeights, set, gameFolder) ||
+        !loadDecals(ground, set, gameFolder)) {
+        groundRendererDestroy(ground);
+        return NULL;
+    }
+    return ground;
+}
+
+void groundRendererDestroy(GroundRenderer* ground) {
+    if (ground == NULL) {
+        return;
+    }
+    graphicsDestroyTerrain(ground->platform, ground->terrain);
+    for (uint32_t decal = 0; decal < ground->decalCount; decal++) {
+        graphicsDestroyTexture(ground->platform, ground->decalTextures[decal]);
+    }
+    graphicsDestroyTexture(ground->platform, ground->plainMask);
+    free(ground->cellColours);
+    free(ground);
+}
+
+bool groundRendererRefresh(GroundRenderer* ground, const TerrainCells* cells,
+                           const Fixed* cornerHeights, GraphicsCellRegion region) {
+    float* heights = convertHeights(cornerHeights, cells->width, region);
+    bool refreshed =
+        heights != NULL &&
+        graphicsUpdateTerrainHeights(ground->platform, ground->terrain, heights, region) &&
+        cells->paintedWeights != NULL &&
+        graphicsUpdateTerrainWeights(ground->platform, ground->terrain, cells->paintedWeights,
+                                     region);
+    free(heights);
+    return refreshed;
+}
+
+GraphicsTerrain* groundRendererTerrain(const GroundRenderer* ground) {
+    return ground->terrain;
+}
+
+const uint8_t* groundRendererCellColours(const GroundRenderer* ground) {
+    return ground->cellColours;
+}
+
+int32_t groundRendererFindDecal(const GroundRenderer* ground, const char* name) {
+    for (uint32_t decal = 0; decal < ground->decalCount; decal++) {
+        if (strcmp(ground->decals[decal].name, name) == 0) {
+            return (int32_t)decal;
+        }
+    }
+    return -1;
+}
+
+const TerrainDecal* groundRendererDecal(const GroundRenderer* ground, uint32_t number) {
+    return &ground->decals[number];
+}
+
+void groundRendererDrawDecal(const GroundRenderer* ground, SpriteBatch* batch, const Camera* camera,
+                             const Fixed* cornerHeights, uint32_t number,
+                             GroundPlacement placement) {
+    const TerrainDecal* kind = &ground->decals[number];
+    spriteBatchUseTextures(batch, ground->decalTextures[number], ground->plainMask);
+    float length = fixedToFloat(kind->length) * placement.scale;
+    float width = fixedToFloat(kind->width) * placement.scale;
+    float angle = (float)placement.angle * TWO_PI / 65536.0F;
+    float alongX = cosf(angle);
+    float alongY = sinf(angle);
+    uint32_t piecesAlong = (uint32_t)fmaxf(1.0F, ceilf(length));
+    uint32_t piecesAcross = (uint32_t)fmaxf(1.0F, ceilf(width));
+    for (uint32_t across = 0; across < piecesAcross; across++) {
+        for (uint32_t along = 0; along < piecesAlong; along++) {
+            float first[2] = {(float)along / (float)piecesAlong,
+                              (float)across / (float)piecesAcross};
+            float last[2] = {(float)(along + 1) / (float)piecesAlong,
+                             (float)(across + 1) / (float)piecesAcross};
+            /* A texture coordinate (u, v) lies u along the length and v across, from the left. */
+            float corners[4][2] = {
+                {first[0], first[1]}, {last[0], first[1]}, {last[0], last[1]}, {first[0], last[1]}};
+            ScreenPoint screen[4];
+            for (int corner = 0; corner < 4; corner++) {
+                float forward = (corners[corner][0] - 0.5F) * length;
+                float side = (0.5F - corners[corner][1]) * width;
+                float x = placement.x + alongX * forward - alongY * side;
+                float y = placement.y + alongY * forward + alongX * side;
+                float z = groundHeightAt(cornerHeights, ground->width, ground->height, x, y);
+                screen[corner] = cameraToScreen(camera, x, y, z);
+            }
+            AtlasRegion region = {first[0], first[1], last[0], last[1]};
+            spriteBatchAddQuad(batch, screen, region, WHITE, WHITE);
+        }
+    }
+}

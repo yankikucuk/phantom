@@ -126,7 +126,8 @@ struct Renderer {
     Atlas atlas;
     GraphicsTexture* atlasColors;
     GraphicsTexture* atlasMasks;
-    GraphicsTerrain* terrain;
+    /* The engine's ground: the terrain, its decals and the colour of every cell. */
+    GroundRenderer* groundRenderer;
     SpriteBatch batch;
     DrawnEntity* drawn;
     uint32_t drawnCount;
@@ -153,10 +154,6 @@ struct Renderer {
     Fonts* fonts;
     GraphicsTexture* fontAtlas;
     GraphicsTexture* fontMask;
-    /* The decals of the terrain set and their textures, in the set's order. */
-    uint32_t decalCount;
-    TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
-    GraphicsTexture* decalTextures[TERRAIN_SET_MAX_DECALS];
     /*
      * The decal that every entity type's projectile leaves where it lands,
      * or -1 for none, and the projectile's splash radius, which sizes it.
@@ -172,11 +169,10 @@ struct Renderer {
     uint32_t craterCount;
     uint32_t craterNext;
     /*
-     * The minimap: the colour of every cell's ground, made once from the
-     * materials, and the picture on the graphics card, made from it with
-     * the fields and the fog of war again whenever the snapshot is newer.
+     * The minimap: the picture on the graphics card, made from the ground
+     * renderer's colour of every cell with the fields and the fog of war,
+     * again whenever the snapshot is newer.
      */
-    uint8_t* minimapGround;
     GraphicsImage minimapImage;
     GraphicsTexture* minimapTexture;
     uint32_t minimapTick;
@@ -194,43 +190,6 @@ static float angleToRadians(Angle angle) {
     return (float)angle * TWO_PI / 65536.0F;
 }
 
-/*
- * Multiplies the colour of every pixel by its alpha. PNG files store
- * colours apart from their alpha, but the sprite batch blends colours that
- * are already multiplied, as the packed sprite pages are; without this the
- * soft edges of a decal would glow.
- */
-static void premultiplyAlpha(GraphicsImage* image) {
-    size_t pixelCount = (size_t)image->width * (size_t)image->height;
-    for (size_t pixel = 0; pixel < pixelCount; pixel++) {
-        uint8_t* bytes = image->pixels + pixel * 4;
-        for (int channel = 0; channel < 3; channel++) {
-            bytes[channel] = (uint8_t)((bytes[channel] * bytes[3] + 127) / 255);
-        }
-    }
-}
-
-/* Loads the texture of every decal of the terrain set. */
-static bool loadDecals(Renderer* renderer, const TerrainSet* set, const char* gameFolder) {
-    for (uint32_t decal = 0; decal < set->decalCount; decal++) {
-        char path[PATH_CAPACITY];
-        snprintf(path, sizeof path, "%s/%s", gameFolder, set->decals[decal].texture);
-        GraphicsImage image;
-        if (!graphicsLoadImage(path, &image)) {
-            return false;
-        }
-        premultiplyAlpha(&image);
-        renderer->decalTextures[decal] = graphicsCreateTexture(renderer->platform, &image);
-        graphicsFreeImage(&image);
-        if (renderer->decalTextures[decal] == NULL) {
-            return false;
-        }
-        renderer->decals[decal] = set->decals[decal];
-        renderer->decalCount = decal + 1;
-    }
-    return true;
-}
-
 /* Loads the game's props; their sprites are matched once the sheet is loaded. */
 static bool loadProps(Renderer* renderer, const char* gameFolder) {
     char error[PATH_CAPACITY];
@@ -241,134 +200,26 @@ static bool loadProps(Renderer* renderer, const char* gameFolder) {
     return true;
 }
 
-/* Loads the image of every material. All of them must have the same size. */
-static bool loadMaterialImages(const TerrainSet* set, const char* gameFolder,
-                               GraphicsImage* images) {
-    for (uint32_t material = 0; material < set->materialCount; material++) {
-        char path[PATH_CAPACITY];
-        snprintf(path, sizeof path, "%s/%s", gameFolder, set->materials[material].texture);
-        if (!graphicsLoadImage(path, &images[material])) {
-            return false;
-        }
-        if (images[material].width != images[0].width ||
-            images[material].height != images[0].height) {
-            fprintf(stderr, "phantom: %s must be as large as the first material's image\n", path);
-            return false;
-        }
-    }
-    return true;
-}
-
-static float* convertHeights(const GameMap* map) {
-    size_t cornerCount = ((size_t)map->width + 1) * ((size_t)map->height + 1);
-    float* heights = malloc(sizeof(float) * cornerCount);
-    for (size_t corner = 0; heights != NULL && corner < cornerCount; corner++) {
-        heights[corner] = fixedToFloat(map->cornerHeights[corner]);
-    }
-    return heights;
-}
-
-/* Returns the average colour of an image, from every seventh pixel. */
-static void averageColour(const GraphicsImage* image, float colour[3]) {
-    float totals[3] = {0.0F, 0.0F, 0.0F};
-    size_t count = 0;
-    size_t pixelCount = (size_t)image->width * (size_t)image->height;
-    for (size_t pixel = 0; pixel < pixelCount; pixel += 7) {
-        for (int channel = 0; channel < 3; channel++) {
-            totals[channel] += (float)image->pixels[pixel * 4 + (size_t)channel];
-        }
-        count++;
-    }
-    for (int channel = 0; channel < 3; channel++) {
-        colour[channel] = count > 0 ? totals[channel] / (float)count : 0.0F;
-    }
-}
-
-/*
- * Makes the minimap's ground: each cell takes the colours of the
- * materials, mixed by the weights at its middle, and the picture of the
- * graphics card that the minimap is drawn from.
- */
-static bool prepareMinimap(Renderer* renderer, const GameMap* map, const TerrainSet* set,
-                           const GraphicsImage* images, const TerrainWeights* weights) {
-    float colours[TERRAIN_SET_MAX_MATERIALS][3];
-    for (uint32_t material = 0; material < set->materialCount; material++) {
-        averageColour(&images[material], colours[material]);
-    }
+/* Makes the picture of the minimap, one pixel per cell, and its texture on the graphics card. */
+static bool prepareMinimap(Renderer* renderer, const GameMap* map) {
     size_t cellCount = (size_t)map->width * map->height;
-    renderer->minimapGround = malloc(cellCount * 3);
     renderer->minimapImage =
         (GraphicsImage){malloc(cellCount * 4), (int)map->width, (int)map->height};
-    if (renderer->minimapGround == NULL || renderer->minimapImage.pixels == NULL) {
+    if (renderer->minimapImage.pixels == NULL) {
         return false;
-    }
-    size_t layerBytes = (size_t)weights->width * weights->height * 4;
-    uint32_t middle = weights->weightsPerCell / 2;
-    for (uint32_t y = 0; y < map->height; y++) {
-        for (uint32_t x = 0; x < map->width; x++) {
-            size_t sampleRow = (size_t)y * weights->weightsPerCell + middle;
-            size_t sampleColumn = (size_t)x * weights->weightsPerCell + middle;
-            size_t sample = sampleRow * weights->width + sampleColumn;
-            float mixed[3] = {0.0F, 0.0F, 0.0F};
-            float total = 0.0F;
-            for (uint32_t material = 0; material < set->materialCount; material++) {
-                /* Each layer of the weights holds four materials, one per channel. */
-                size_t layer = material / 4;
-                size_t byte = layer * layerBytes + sample * 4 + material % 4;
-                float weight = (float)weights->bytes[byte];
-                total += weight;
-                for (int channel = 0; channel < 3; channel++) {
-                    mixed[channel] += colours[material][channel] * weight;
-                }
-            }
-            /* The minimap shows row 0, the southern edge, at its bottom. */
-            uint8_t* ground =
-                &renderer->minimapGround[((size_t)(map->height - 1 - y) * map->width + x) * 3];
-            for (int channel = 0; channel < 3; channel++) {
-                ground[channel] = (uint8_t)(total > 0.0F ? mixed[channel] / total : 0.0F);
-            }
-        }
     }
     memset(renderer->minimapImage.pixels, 255, cellCount * 4);
     renderer->minimapTexture = graphicsCreateTexture(renderer->platform, &renderer->minimapImage);
     return renderer->minimapTexture != NULL;
 }
 
-/* Uploads the terrain. The images, weights and heights are only needed until then. */
-static bool uploadTerrain(Renderer* renderer, const GameMap* map, const TerrainSet* set,
-                          const char* gameFolder) {
-    GraphicsImage images[TERRAIN_SET_MAX_MATERIALS] = {0};
-    TerrainWeights weights = {0};
+/* Uploads the ground of the map through the engine's ground renderer. */
+static bool uploadGround(Renderer* renderer, const GameMap* map, const TerrainSet* set,
+                         const char* gameFolder) {
     TerrainCells cells = mapTerrainCells(map);
-    float* heights = convertHeights(map);
-    bool ready = heights != NULL && loadMaterialImages(set, gameFolder, images) &&
-                 terrainWeightsOfCells(&cells, set, &weights);
-    if (ready) {
-        ready = prepareMinimap(renderer, map, set, images, &weights);
-    }
-    if (ready) {
-        GraphicsTerrainInfo info = {
-            .width = map->width,
-            .height = map->height,
-            .cornerHeights = heights,
-            .materialCount = set->materialCount,
-            .materialImages = images,
-            .weightsPerCell = weights.weightsPerCell,
-            .weights = weights.bytes,
-            .noiseStrength = fixedToFloat(set->borderNoise),
-        };
-        for (uint32_t material = 0; material < set->materialCount; material++) {
-            info.materialScales[material] = fixedToFloat(set->materials[material].scale);
-        }
-        renderer->terrain = graphicsCreateTerrain(renderer->platform, &info);
-        ready = renderer->terrain != NULL;
-    }
-    for (uint32_t material = 0; material < set->materialCount; material++) {
-        graphicsFreeImage(&images[material]);
-    }
-    terrainWeightsRelease(&weights);
-    free(heights);
-    return ready;
+    renderer->groundRenderer =
+        groundRendererCreate(renderer->platform, &cells, map->cornerHeights, set, gameFolder);
+    return renderer->groundRenderer != NULL;
 }
 
 /* Generates the placeholder atlas and uploads it. The images in main memory are freed then. */
@@ -476,11 +327,7 @@ static void matchCraters(Renderer* renderer, const GameDefinitions* definitions)
         if (name[0] == '\0') {
             continue;
         }
-        for (uint32_t decal = 0; decal < renderer->decalCount; decal++) {
-            if (strcmp(renderer->decals[decal].name, name) == 0) {
-                renderer->craterOfType[type] = (int32_t)decal;
-            }
-        }
+        renderer->craterOfType[type] = groundRendererFindDecal(renderer->groundRenderer, name);
         if (renderer->craterOfType[type] < 0) {
             fprintf(stderr, "phantom: the terrain set has no decal %s, so no crater is laid\n",
                     name);
@@ -503,10 +350,10 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
     bool ready = renderer->drawn != NULL && renderer->ghosts != NULL &&
                  renderer->viewOfSlot != NULL &&
                  spriteBatchCreate(&renderer->batch, QUAD_CAPACITY) && listFields(renderer, map) &&
-                 uploadAtlas(renderer) && uploadTerrain(renderer, map, terrainSet, gameFolder) &&
+                 uploadAtlas(renderer) && uploadGround(renderer, map, terrainSet, gameFolder) &&
+                 prepareMinimap(renderer, map) &&
                  spriteSheetLoad(&renderer->sheet, platform, gameFolder, view) &&
-                 loadFonts(renderer, definitions, gameFolder) &&
-                 loadDecals(renderer, terrainSet, gameFolder) && loadProps(renderer, gameFolder);
+                 loadFonts(renderer, definitions, gameFolder) && loadProps(renderer, gameFolder);
     if (ready) {
         matchSprites(renderer, definitions);
         matchCraters(renderer, definitions);
@@ -521,18 +368,14 @@ Renderer* rendererCreate(Platform* platform, const GameDefinitions* definitions,
 
 void rendererDestroy(Renderer* renderer) {
     spriteSheetRelease(&renderer->sheet, renderer->platform);
-    graphicsDestroyTerrain(renderer->platform, renderer->terrain);
+    groundRendererDestroy(renderer->groundRenderer);
     graphicsDestroyTexture(renderer->platform, renderer->atlasColors);
     graphicsDestroyTexture(renderer->platform, renderer->atlasMasks);
     graphicsDestroyTexture(renderer->platform, renderer->fontAtlas);
     graphicsDestroyTexture(renderer->platform, renderer->fontMask);
-    for (uint32_t decal = 0; decal < renderer->decalCount; decal++) {
-        graphicsDestroyTexture(renderer->platform, renderer->decalTextures[decal]);
-    }
     fontsDestroy(renderer->fonts);
     spriteBatchDestroy(&renderer->batch);
     free(renderer->drawn);
-    free(renderer->minimapGround);
     free(renderer->minimapImage.pixels);
     graphicsDestroyTexture(renderer->platform, renderer->minimapTexture);
     free(renderer->ghosts);
@@ -543,36 +386,16 @@ void rendererDestroy(Renderer* renderer) {
     free(renderer);
 }
 
-/* Uploads the corner heights of a region of cells, converted to the floats of the mesh. */
-static bool refreshHeights(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
-    size_t columns = (size_t)cells.width + 1;
-    size_t rows = (size_t)cells.height + 1;
-    float* heights = malloc(sizeof(float) * columns * rows);
-    if (heights == NULL) {
-        return false;
-    }
-    for (size_t row = 0; row < rows; row++) {
-        const Fixed* source =
-            map->cornerHeights + (cells.bottom + row) * ((size_t)map->width + 1) + cells.left;
-        for (size_t column = 0; column < columns; column++) {
-            heights[row * columns + column] = fixedToFloat(source[column]);
-        }
-    }
-    bool refreshed =
-        graphicsUpdateTerrainHeights(renderer->platform, renderer->terrain, heights, cells);
-    free(heights);
-    return refreshed;
-}
-
 bool rendererRefreshTerrain(Renderer* renderer, const GameMap* map, GraphicsCellRegion cells) {
-    if (!refreshHeights(renderer, map, cells)) {
+    TerrainCells terrainCells = mapTerrainCells(map);
+    if (!groundRendererRefresh(renderer->groundRenderer, &terrainCells, map->cornerHeights,
+                               cells)) {
         return false;
     }
     free(renderer->fieldCells);
     free(renderer->fieldTypes);
     free(renderer->fieldStarts);
-    return listFields(renderer, map) && map->weights != NULL &&
-           graphicsUpdateTerrainWeights(renderer->platform, renderer->terrain, map->weights, cells);
+    return listFields(renderer, map);
 }
 
 const Fonts* rendererFonts(const Renderer* renderer) {
@@ -605,10 +428,7 @@ static const EntityView* findPrevious(const WorldSnapshot* previous, uint32_t* c
 
 float renderGroundHeight(const void* map, float x, float y) {
     const GameMap* ground = map;
-    Fixed height =
-        terrainHeightAt(ground->cornerHeights, ground->width, ground->height,
-                        (Fixed)lroundf(x * (float)FIXED_ONE), (Fixed)lroundf(y * (float)FIXED_ONE));
-    return fixedToFloat(height);
+    return groundHeightAt(ground->cornerHeights, ground->width, ground->height, x, y);
 }
 
 /* Returns where a point on the ground of the frame's map appears on the screen. */
@@ -1427,53 +1247,23 @@ static void drawClasses(Renderer* renderer, const Camera* camera, const RenderSc
 /* Returns the decal of the terrain set that a kind of the map names, or -1 when the set lacks it.
  */
 static int32_t decalOfKind(const Renderer* renderer, const GameMap* map, uint8_t kind) {
-    for (uint32_t decal = 0; kind < map->decalKindCount && decal < renderer->decalCount; decal++) {
-        if (strcmp(renderer->decals[decal].name, map->decalKinds[kind]) == 0) {
-            return (int32_t)decal;
-        }
+    if (kind >= map->decalKindCount) {
+        return -1;
     }
-    return -1;
+    return groundRendererFindDecal(renderer->groundRenderer, map->decalKinds[kind]);
 }
 
-/*
- * Lays one decal on the ground. It is cut into pieces of about a cell, so
- * it follows hills, and each piece shows its part of the texture, which
- * runs along the decal's length from left to right and across its width
- * from top to bottom.
- */
-static void drawDecal(Renderer* renderer, const Camera* camera, const TerrainDecal* kind,
+/* Lays a decal of the terrain set where the map or a crater places it. */
+static void drawDecal(Renderer* renderer, const Camera* camera, const GameMap* map, uint32_t kind,
                       const MapLook* decal) {
-    float scale = fixedToFloat(decal->scale);
-    float length = fixedToFloat(kind->length) * scale;
-    float width = fixedToFloat(kind->width) * scale;
-    float angle = angleToRadians(decal->angle);
-    float alongX = cosf(angle);
-    float alongY = sinf(angle);
-    float x = fixedToFloat(decal->x);
-    float y = fixedToFloat(decal->y);
-    uint32_t piecesAlong = (uint32_t)fmaxf(1.0F, ceilf(length));
-    uint32_t piecesAcross = (uint32_t)fmaxf(1.0F, ceilf(width));
-    for (uint32_t across = 0; across < piecesAcross; across++) {
-        for (uint32_t along = 0; along < piecesAlong; along++) {
-            float first[2] = {(float)along / (float)piecesAlong,
-                              (float)across / (float)piecesAcross};
-            float last[2] = {(float)(along + 1) / (float)piecesAlong,
-                             (float)(across + 1) / (float)piecesAcross};
-            /* A texture coordinate (u, v) lies u along the length and v across, from the left side.
-             */
-            float corners[4][2] = {
-                {first[0], first[1]}, {last[0], first[1]}, {last[0], last[1]}, {first[0], last[1]}};
-            ScreenPoint screen[4];
-            for (int corner = 0; corner < 4; corner++) {
-                float forward = (corners[corner][0] - 0.5F) * length;
-                float side = (0.5F - corners[corner][1]) * width;
-                screen[corner] = groundPoint(renderer, camera, x + alongX * forward - alongY * side,
-                                             y + alongY * forward + alongX * side);
-            }
-            AtlasRegion region = {first[0], first[1], last[0], last[1]};
-            spriteBatchAddQuad(&renderer->batch, screen, region, WHITE, WHITE);
-        }
-    }
+    GroundPlacement placement = {
+        .x = fixedToFloat(decal->x),
+        .y = fixedToFloat(decal->y),
+        .angle = decal->angle,
+        .scale = fixedToFloat(decal->scale),
+    };
+    groundRendererDrawDecal(renderer->groundRenderer, &renderer->batch, camera, map->cornerHeights,
+                            kind, placement);
 }
 
 /*
@@ -1488,15 +1278,12 @@ static void drawDecals(Renderer* renderer, const Camera* camera, const RenderSce
         if (kind < 0) {
             continue;
         }
-        spriteBatchUseTextures(&renderer->batch, renderer->decalTextures[kind], renderer->fontMask);
-        drawDecal(renderer, camera, &renderer->decals[kind], decal);
+        drawDecal(renderer, camera, map, (uint32_t)kind, decal);
     }
     uint32_t oldest = renderer->craterCount < RENDERER_MAX_CRATERS ? 0 : renderer->craterNext;
     for (uint32_t number = 0; number < renderer->craterCount; number++) {
         const MapLook* crater = &renderer->craters[(oldest + number) % RENDERER_MAX_CRATERS];
-        spriteBatchUseTextures(&renderer->batch, renderer->decalTextures[crater->kind],
-                               renderer->fontMask);
-        drawDecal(renderer, camera, &renderer->decals[crater->kind], crater);
+        drawDecal(renderer, camera, map, crater->kind, crater);
     }
 }
 
@@ -1523,8 +1310,10 @@ void rendererTakeEvents(Renderer* renderer, const WorldSnapshot* snapshot,
         uint32_t kind = (uint32_t)renderer->craterOfType[event->entityType];
         Fixed splash = renderer->craterSplash[event->entityType];
         /* A crater is as wide as the splash, or as its decal for a projectile without one. */
-        Fixed scale =
-            splash > 0 ? fixedDivide(2 * splash, renderer->decals[kind].width) : FIXED_ONE;
+        Fixed scale = splash > 0
+                          ? fixedDivide(2 * splash,
+                                        groundRendererDecal(renderer->groundRenderer, kind)->width)
+                          : FIXED_ONE;
         renderer->craters[renderer->craterNext] = (MapLook){
             .kind = (uint8_t)kind,
             .angle = craterAngle(event, snapshot->tick),
@@ -1881,7 +1670,8 @@ static void composeMinimap(Renderer* renderer, const RenderScene* scene) {
     for (uint32_t y = 0; y < map->height; y++) {
         for (uint32_t x = 0; x < map->width; x++) {
             size_t row = map->height - 1 - y;
-            const uint8_t* ground = &renderer->minimapGround[(row * map->width + x) * 3];
+            const uint8_t* ground =
+                &groundRendererCellColours(renderer->groundRenderer)[(row * map->width + x) * 3];
             uint8_t* pixel = &pixels[(row * map->width + x) * 4];
             pixel[0] = ground[0];
             pixel[1] = ground[1];
@@ -2079,7 +1869,7 @@ void renderFrame(Renderer* renderer, const Camera* camera, const RenderScene* sc
         .viewHeight = (float)windowHeight,
         .mapWidth = camera->viewWidth,
         .mapHeight = camera->viewHeight,
-        .terrain = renderer->terrain,
+        .terrain = groundRendererTerrain(renderer->groundRenderer),
         .vertices = renderer->batch.vertices,
         .quadCount = renderer->batch.quadCount,
         .draws = renderer->batch.draws,

@@ -4,6 +4,7 @@
 #include "engine/platform/platform.h"
 #include "engine/render/camera.h"
 #include "engine/render/fonts.h"
+#include "engine/render/groundRenderer.h"
 #include "engine/render/panel.h"
 #include "engine/render/spriteBatch.h"
 #include "engine/terrain/terrainSet.h"

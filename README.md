@@ -671,7 +671,7 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/engine/script` | The Lua host and its sandbox, and the values that scripts keep in saved games; the only code that uses the Lua interface |
 | `src/engine/data` | Reading Lua tables into C values, the player's settings, the capacities of names, and the definitions of the view and the fonts |
 | `src/engine/terrain` | Terrain sets, material weights, the fixed-point heights of the ground, and props |
-| `src/engine/render` | The camera for both views, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
+| `src/engine/render` | The camera for both views, the ground renderer of the terrain and its decals, the sprite batch, sprite sheets and their frame index, the placeholder atlas, the items of panels, the fonts with their glyph atlas and UTF-8 decoding |
 | `src/engine/ui` | The widgets of tool panels, the panel builder that fits and wraps text, and the panel of a cinematic video |
 | `src/engine/sound` | Decoding sounds, streaming music and the mixer |
 | `src/engine/video` | Decoding videos with nestegg, dav1d and libopus, playing them in time with their sound, and their SRT subtitles |
@@ -686,7 +686,7 @@ A game's own content lives in `games/<name>` as data and scripts.
 | `src/strategy/match` | A running game, which ties the definitions, the map, the world, the replays and the saved games together |
 | `src/strategy/replay` | Writing and reading replay files |
 | `src/strategy/multiplayer` | A match run in lockstep through the network, the encoding of its commands, and the session of client and relay on one machine |
-| `src/strategy/render` | The scene renderer, which draws the terrain, the simulation's snapshots, the fog of war, the minimap and the panels |
+| `src/strategy/render` | The scene renderer, which draws the simulation's snapshots on the engine's ground, the craters, the fog of war, the minimap and the panels |
 | `src/strategy/interface` | The local player's selection, camera scrolling, orders, the sidebar, the mission's objectives and messages, the lobby panel and the preview of building placement |
 | `src/strategy/audio` | The sound of a game's events |
 | `src/strategy/editor` | The map editor's library: the open map, its brushes for materials, classes, heights and resources, placing units, decals, props and areas, and the history of undo and redo, without windows so its tests drive it directly |

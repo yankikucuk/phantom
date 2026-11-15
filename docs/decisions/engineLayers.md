@@ -62,9 +62,13 @@ when the check fails. No include is excused.
   sprite batch, atlases, sprite sheets and their frame index, fonts, and
   the items of panels, of which it knows boxes, texts and videos; a
   toolkit numbers its own kinds of items from `PANEL_FIRST_TOOLKIT_KIND`,
-  as the strategy toolkit does for its icons and minimap. The scene
-  renderer, which draws the terrain, the entities, the fog of war and the
-  panels, is the toolkit's.
+  as the strategy toolkit does for its icons and minimap. The engine's
+  ground renderer, `engine/render/groundRenderer.c`, uploads the terrain
+  with its blended materials and keeps it fresh after editing, lays the
+  terrain set's decals on the hills, and gives every cell a colour for
+  minimaps; it was moved out of the scene renderer after the rest of the
+  layering. The scene renderer, which draws what stands on the ground,
+  the fog of war, the marks and the panels, is the toolkit's.
 - **Scripts.** The Lua host and its sandbox are the engine's; the mission
   and opponent interfaces are the toolkit's.
 - **Interface.** Widgets, the panel builder and the video panel are the
@@ -81,8 +85,7 @@ when the check fails. No include is excused.
 
 ## Postponed
 
-- Moving the drawing of the terrain, its decals and the panel's boxes,
-  texts and videos out of the scene renderer into an engine ground
-  renderer, so another toolkit or a 3D renderer can reuse it.
+- Moving the drawing of the panel's boxes, texts and videos out of the
+  scene renderer into the engine.
 - Systems and components written in Lua.
 - A dedicated server program built from the network layer alone.

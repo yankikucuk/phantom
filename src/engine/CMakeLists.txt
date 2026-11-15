@@ -109,11 +109,12 @@ add_library(phantomRender STATIC
     render/atlas.c
     render/camera.c
     render/fonts.c
+    render/groundRenderer.c
     render/spriteBatch.c
     render/spriteIndex.c
     render/spriteSheet.c
     render/utf8.c)
-target_link_libraries(phantomRender PUBLIC phantomPlatform phantomEngineData
+target_link_libraries(phantomRender PUBLIC phantomPlatform phantomEngineData phantomTerrain
     PRIVATE stbTruetype phantomWarnings)
 if(UNIX AND NOT APPLE)
     target_link_libraries(phantomRender PUBLIC m)
