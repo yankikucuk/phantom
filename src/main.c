@@ -503,6 +503,11 @@ typedef struct Screen {
     bool showsFog;
     uint8_t* visibilityCells;
     VisibilityView visibility;
+    /* Where a multiplayer game is saved when the host asks, and the file for a joiner's game. */
+    char multiplayerSavePath[PATH_CAPACITY];
+    char multiplayerScratchPath[PATH_CAPACITY];
+    uint32_t savesShown;
+    bool waitingShown;
 } Screen;
 
 /* The sound queued for the sound card is heard this long after the mixer has taken it. */
@@ -714,10 +719,12 @@ static bool stepMultiplayer(Match* match, Screen* screen, const Settings* settin
     if (screen->stalled) {
         return false;
     }
-    MatchOpponent replacement = {.difficulty = OPPONENT_NORMAL};
-    snprintf(replacement.script, sizeof replacement.script, "%s", COMPUTER_SCRIPT);
-    MultiplayerStep step =
-        multiplayerStep(&screen->session->client, match, settings->match.gameFolder, &replacement);
+    MultiplayerStepSettings steps = {.gameFolder = settings->match.gameFolder,
+                                     .replacement = {.difficulty = OPPONENT_NORMAL},
+                                     .savePath = screen->multiplayerSavePath,
+                                     .scratchPath = screen->multiplayerScratchPath};
+    snprintf(steps.replacement.script, sizeof steps.replacement.script, "%s", COMPUTER_SCRIPT);
+    MultiplayerStep step = multiplayerStep(&screen->session->client, match, &steps);
     if (step == MULTIPLAYER_FAILED) {
         screen->stalled = true;
         interfaceShowNotice(&screen->interface, "The game cannot go on on this machine");
@@ -856,7 +863,14 @@ static Match* handleSaveKeys(Match* match, Screen* screen, const Settings* setti
     Interface* interface = &screen->interface;
     Match* loaded = NULL;
     if (screen->session != NULL && (interface->quickSaveAsked || interface->quickLoadAsked)) {
-        interfaceShowNotice(interface, "Multiplayer games cannot be saved yet");
+        if (interface->quickLoadAsked) {
+            interfaceShowNotice(interface, "A multiplayer game is resumed with --host and --load");
+        } else if (multiplayerHosting(screen->session) &&
+                   netServerRequestSave(screen->session->server)) {
+            interfaceShowNotice(interface, "Every machine saves the game");
+        } else {
+            interfaceShowNotice(interface, "Only the host can save a multiplayer game");
+        }
         interface->quickSaveAsked = false;
         interface->quickLoadAsked = false;
         return NULL;
@@ -900,6 +914,17 @@ static void reportNetwork(Match* match, Screen* screen) {
                  match->map.players[leaver->slot].name);
         interfaceShowNotice(&screen->interface, notice);
     }
+    if (client->savesWritten > screen->savesShown) {
+        screen->savesShown = client->savesWritten;
+        interfaceShowNotice(&screen->interface, "Game saved");
+    }
+    if (client->waiting && !screen->waitingShown) {
+        char notice[INTERFACE_NOTICE_CAPACITY];
+        snprintf(notice, sizeof notice, "Waiting %u seconds for %s", client->waitingSeconds,
+                 match->map.players[client->waitingSlot].name);
+        interfaceShowNotice(&screen->interface, notice);
+    }
+    screen->waitingShown = client->waiting;
     if (client->state == NET_CLIENT_LOST && !screen->lostShown) {
         screen->lostShown = true;
         interfaceShowNotice(&screen->interface, "The connection to the host was lost");
@@ -1068,14 +1093,27 @@ static Match* startMultiplayer(Screen* screen, const Settings* settings,
         return NULL;
     }
     multiplayerSetFogOfWar(session, !match->fogDisabled);
+    if (match->loadPath != NULL &&
+        !multiplayerResume(session, match->loadPath, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        multiplayerClose(session);
+        return NULL;
+    }
     LobbySettings lobby = {match->gameFolder, match->mapName, COMPUTER_SCRIPT, match->seed};
     if (!lobbyScreenRun(screen->platform, session, &lobby)) {
         multiplayerClose(session);
         return NULL;
     }
+    char statePath[PATH_CAPACITY];
+    multiplayerFilePath(session, "start", statePath, sizeof statePath);
+    multiplayerFilePath(session, "save", screen->multiplayerSavePath,
+                        sizeof screen->multiplayerSavePath);
+    multiplayerFilePath(session, "state", screen->multiplayerScratchPath,
+                        sizeof screen->multiplayerScratchPath);
     MatchSettings started;
-    multiplayerMatchSettings(&session->client, match->gameFolder, &started);
-    Match* game = startMatch(&started);
+    Match* game = multiplayerMatchSettings(&session->client, match->gameFolder, statePath, &started)
+                      ? startMatch(&started)
+                      : NULL;
     if (game == NULL) {
         multiplayerClose(session);
         return NULL;
@@ -1162,6 +1200,7 @@ static int runHeadlessMultiplayer(const Settings* settings) {
         .tickLimit = settings->tickLimit != 0 ? settings->tickLimit : DEFAULT_HEADLESS_TICKS,
         .autopilot = settings->autopilot,
         .fogOfWar = !settings->match.fogDisabled,
+        .loadPath = settings->match.loadPath,
         .replacement = {.difficulty = OPPONENT_NORMAL},
     };
     snprintf(multiplayer.replacement.script, sizeof multiplayer.replacement.script, "%s",

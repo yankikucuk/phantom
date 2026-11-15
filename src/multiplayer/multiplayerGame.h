@@ -4,6 +4,7 @@
 #include "net/netClient.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -15,6 +16,11 @@
  * machine or network holds everyone at the same tick. After the last tick
  * of every turn the match's state hash goes to the relay, which compares
  * it with everyone else's.
+ *
+ * Before the first tick of a turn the relay named, every machine saves the
+ * game, or one machine sends it to a player who joins the running game. A
+ * saved multiplayer game holds a section of its own, MULT, with the lobby
+ * and the local player's slot, so a host can resume it.
  */
 
 typedef enum MultiplayerStep {
@@ -22,22 +28,50 @@ typedef enum MultiplayerStep {
     MULTIPLAYER_RAN,
     /* The tick's turn has not arrived; the caller tries again later. */
     MULTIPLAYER_WAITING,
-    /* The turn's commands or a replacing opponent could not be taken; the game cannot go on. */
+    /* The turn's commands, a saved game or an opponent could not be handled; the game cannot go on.
+     */
     MULTIPLAYER_FAILED,
 } MultiplayerStep;
 
+/* What a machine needs besides its match and its connection to play along. */
+typedef struct MultiplayerStepSettings {
+    const char* gameFolder;
+    /* The computer opponent that takes over a slot whose player did not come back. */
+    MatchOpponent replacement;
+    /* Where the game is saved when the relay asks every machine to save. */
+    const char* savePath;
+    /* A file this machine may use to send the game to a player who joins. */
+    const char* scratchPath;
+} MultiplayerStepSettings;
+
 /*
  * Writes the settings of the match that the relay started: its map, seed
- * and the computer opponents of the lobby. The map's name stays in the
- * client, which must outlive the settings.
+ * and the computer opponents of the lobby, or, for a resumed game or one
+ * joined while it runs, the saved game the relay sent, which is written to
+ * the state path and loaded from it. The map's name stays in the client,
+ * which must outlive the settings. It returns false when the saved game
+ * cannot be written.
  */
-void multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
-                              MatchSettings* settings);
+bool multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
+                              const char* statePath, MatchSettings* settings);
 
 /*
  * Runs the next tick when its turn has come. A slot whose player left is
- * taken over by a computer opponent with the replacement's script and
- * difficulty from the turn the relay named.
+ * taken over by the replacement from the turn the relay named, and handed
+ * back to its player from the turn the relay names when they return.
  */
-MultiplayerStep multiplayerStep(NetClient* client, Match* match, const char* gameFolder,
-                                const MatchOpponent* replacement);
+MultiplayerStep multiplayerStep(NetClient* client, Match* match,
+                                const MultiplayerStepSettings* settings);
+
+/* Saves the match with the multiplayer section of the client's lobby and slot. */
+bool multiplayerSave(const NetClient* client, Match* match, const char* path, char* error,
+                     size_t errorCapacity);
+
+/*
+ * Reads a saved multiplayer game for a host to resume: its lobby, the turn
+ * it was saved before, and its whole bytes, which the caller frees. It
+ * returns false and writes the reason when the file cannot be read or is
+ * no saved multiplayer game.
+ */
+bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint32_t* turn, uint8_t** bytes,
+                          uint32_t* size, char* error, size_t errorCapacity);

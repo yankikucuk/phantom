@@ -39,6 +39,9 @@ typedef struct Machine {
     Match* match;
     Opponent* autopilot;
     bool playing;
+    char statePath[256];
+    char savePath[256];
+    char scratchPath[256];
 } Machine;
 
 /* The hashes the relay compares; the test makes them up, as only their equality counts. */
@@ -64,7 +67,8 @@ static char* readText(const char* path) {
 /* Starts the machine's match from the relay's start and its autopilot for the local slot. */
 static void beginGame(Machine* machine) {
     MatchSettings settings;
-    multiplayerMatchSettings(&machine->client, PHANTOM_GAME_FOLDER, &settings);
+    CHECK(multiplayerMatchSettings(&machine->client, PHANTOM_GAME_FOLDER, machine->statePath,
+                                   &settings));
     machine->match = calloc(1, sizeof(Match));
     CHECK(machine->match != NULL && matchStart(machine->match, &settings));
     char* source = readText(PHANTOM_GAME_FOLDER "/opponents/standard.lua");
@@ -106,8 +110,9 @@ static void playUntil(uint32_t lastTick) {
                 continue;
             }
             done = false;
-            MultiplayerStep step = multiplayerStep(&machine->client, machine->match,
-                                                   PHANTOM_GAME_FOLDER, &REPLACEMENT);
+            MultiplayerStepSettings steps = {PHANTOM_GAME_FOLDER, REPLACEMENT, machine->savePath,
+                                             machine->scratchPath};
+            MultiplayerStep step = multiplayerStep(&machine->client, machine->match, &steps);
             CHECK(step != MULTIPLAYER_FAILED);
             if (step == MULTIPLAYER_RAN) {
                 think(machine);
@@ -152,8 +157,17 @@ static void startGame(uint16_t port) {
     server =
         netServerCreate(port, "crossing", MAP_HASH, PLAYERS, DEFINITIONS_HASH, error, sizeof error);
     CHECK(server != NULL);
+    /* The leaver is replaced at once here; waiting for a player is tested on its own. */
+    netServerSetPatience(server, 0);
     const char* names[PLAYERS] = {"Host", "Guest"};
     for (uint32_t number = 0; number < PLAYERS; number++) {
+        Machine* machine = &machines[number];
+        snprintf(machine->statePath, sizeof machine->statePath, "%s/gameStart%u.phs",
+                 PHANTOM_TEST_OUTPUT, number);
+        snprintf(machine->savePath, sizeof machine->savePath, "%s/gameSave%u.phs",
+                 PHANTOM_TEST_OUTPUT, number);
+        snprintf(machine->scratchPath, sizeof machine->scratchPath, "%s/gameState%u.phs",
+                 PHANTOM_TEST_OUTPUT, number);
         CHECK(netClientCreate(&machines[number].client, "127.0.0.1", port, names[number],
                               DEFINITIONS_HASH));
         netTransportSimulate(machines[number].client.transport, 0.1F, 15, 1000 + number);

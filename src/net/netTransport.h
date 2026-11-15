@@ -35,6 +35,9 @@ typedef struct NetEvent {
     size_t size;
 } NetEvent;
 
+/* Returns a clock in milliseconds, for timeouts; it wraps after some seven weeks. */
+uint32_t netTransportTime(void);
+
 /* Starts ENet once for the process; every successful call needs a call to netTransportShutdown. */
 bool netTransportStartup(void);
 void netTransportShutdown(void);

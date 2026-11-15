@@ -110,7 +110,8 @@ static void giveOrders(NetClient* client, const Command* commands, uint32_t coun
 
 /* Plays until the tick limit, giving up when no tick runs for too long. */
 static bool play(MultiplayerSession* session, Match* match, Opponent* autopilot,
-                 const HeadlessMultiplayerSettings* settings) {
+                 const HeadlessMultiplayerSettings* settings,
+                 const MultiplayerStepSettings* steps) {
     Command commands[OPPONENT_MAX_COMMANDS];
     giveOrders(&session->client, commands,
                opponentStart(autopilot, commands, OPPONENT_MAX_COMMANDS));
@@ -121,8 +122,7 @@ static bool play(MultiplayerSession* session, Match* match, Opponent* autopilot,
             fprintf(stderr, "phantom: the connection to the host was lost\n");
             return false;
         }
-        MultiplayerStep step =
-            multiplayerStep(&session->client, match, settings->gameFolder, &settings->replacement);
+        MultiplayerStep step = multiplayerStep(&session->client, match, steps);
         if (step == MULTIPLAYER_FAILED) {
             fprintf(stderr, "phantom: the game could not go on: %s\n", match->error);
             return false;
@@ -162,20 +162,35 @@ bool headlessMultiplayerRun(const HeadlessMultiplayerSettings* settings) {
         return false;
     }
     multiplayerSetFogOfWar(&session, settings->fogOfWar);
+    if (settings->loadPath != NULL &&
+        !multiplayerResume(&session, settings->loadPath, error, sizeof error)) {
+        fprintf(stderr, "phantom: %s\n", error);
+        multiplayerClose(&session);
+        return false;
+    }
+    char statePath[PATH_CAPACITY];
+    char savePath[PATH_CAPACITY];
+    char scratchPath[PATH_CAPACITY];
+    multiplayerFilePath(&session, "start", statePath, sizeof statePath);
+    multiplayerFilePath(&session, "save", savePath, sizeof savePath);
+    multiplayerFilePath(&session, "state", scratchPath, sizeof scratchPath);
+    MultiplayerStepSettings steps = {settings->gameFolder, settings->replacement, savePath,
+                                     scratchPath};
     bool played = false;
     Match* match = NULL;
     Opponent* autopilot = NULL;
     if (waitForStart(&session, settings)) {
         MatchSettings matchSettings;
-        multiplayerMatchSettings(&session.client, settings->gameFolder, &matchSettings);
-        match = malloc(sizeof *match);
+        bool prepared = multiplayerMatchSettings(&session.client, settings->gameFolder, statePath,
+                                                 &matchSettings);
+        match = prepared ? malloc(sizeof *match) : NULL;
         if (match != NULL && !matchStart(match, &matchSettings)) {
             fprintf(stderr, "phantom: %s\n", match->error);
             free(match);
             match = NULL;
         }
         autopilot = match != NULL ? createAutopilot(match, settings, session.client.slot) : NULL;
-        played = autopilot != NULL && play(&session, match, autopilot, settings);
+        played = autopilot != NULL && play(&session, match, autopilot, settings, &steps);
     }
     if (played) {
         printf("tick %" PRIu32 " hash 0x%016" PRIx64 "\n", match->world.tick,

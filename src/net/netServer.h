@@ -12,8 +12,11 @@
  * arriving player an open slot, keeps the slots that the host gives to
  * computer opponents, and starts the game once every human is ready. In
  * the game it hands out whole turns through its NetRelay, compares the
- * state hashes, and turns a slot whose player left over to a computer
- * opponent. It owns no game state.
+ * state hashes, waits a while for a player whose connection was lost
+ * before a computer opponent takes the slot, lets a player join the
+ * running game into such a slot, and asks every machine to save when the
+ * host wants to. It owns no game state; a joiner gets the game from one of
+ * the playing machines.
  */
 
 typedef struct NetServer NetServer;
@@ -60,6 +63,29 @@ bool netServerStarted(const NetServer* server);
 
 /* Chooses whether the game is played with the fog of war, while it has not started. */
 void netServerSetFogOfWar(NetServer* server, bool fogOfWar);
+
+/*
+ * Makes the lobby that of a resumed game: the saved lobby, whose human
+ * slots wait for the players of the names they were saved with, the turn
+ * the game was saved before, and the saved game, which goes to every
+ * player when the game starts. It returns false once the game has started
+ * or when the saved game is empty, too large, or memory runs out.
+ */
+bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint32_t turn,
+                         const uint8_t* state, uint32_t size);
+
+/*
+ * Asks every machine to save the game before the first tick of the next
+ * turn to be handed out. It returns false before the game has started.
+ */
+bool netServerRequestSave(NetServer* server);
+
+/*
+ * Changes how long, in milliseconds, the game waits for a player whose
+ * connection was lost before a computer opponent takes the slot; thirty
+ * seconds at first.
+ */
+void netServerSetPatience(NetServer* server, uint32_t milliseconds);
 
 /* Returns how many players are connected and hold a slot. */
 uint32_t netServerPlayerCount(const NetServer* server);

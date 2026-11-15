@@ -2,6 +2,8 @@
 
 #include "data/definitionsLoader.h"
 #include "data/mapLoader.h"
+#include "multiplayer/multiplayerGame.h"
+#include "platform/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,6 +134,37 @@ void multiplayerSetFogOfWar(MultiplayerSession* session, bool fogOfWar) {
     if (session->server != NULL) {
         netServerSetFogOfWar(session->server, fogOfWar);
     }
+}
+
+bool multiplayerResume(MultiplayerSession* session, const char* path, char* error,
+                       size_t errorCapacity) {
+    NetLobby lobby;
+    uint32_t turn = 0;
+    uint8_t* bytes = NULL;
+    uint32_t size = 0;
+    if (session->server == NULL ||
+        !multiplayerReadSaved(path, &lobby, &turn, &bytes, &size, error, errorCapacity)) {
+        return false;
+    }
+    const NetLobby* hosted = netServerLobby(session->server);
+    bool resumed = strcmp(lobby.mapName, hosted->mapName) == 0 &&
+                   lobby.mapHash == hosted->mapHash &&
+                   netServerSetResumed(session->server, &lobby, turn, bytes, size);
+    free(bytes);
+    if (!resumed) {
+        snprintf(error, errorCapacity, "%s was saved on another map or version of it", path);
+    }
+    return resumed;
+}
+
+void multiplayerFilePath(const MultiplayerSession* session, const char* purpose, char* path,
+                         size_t capacity) {
+    char folder[MULTIPLAYER_FOLDER_CAPACITY] = "";
+    if (session->definitions == NULL ||
+        !platformUserFolder(session->definitions->title, folder, sizeof folder)) {
+        folder[0] = '\0';
+    }
+    snprintf(path, capacity, "%smultiplayer %s %s.phs", folder, purpose, session->client.name);
 }
 
 bool multiplayerHosting(const MultiplayerSession* session) {

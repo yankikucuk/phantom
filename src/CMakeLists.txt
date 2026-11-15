@@ -209,6 +209,7 @@ add_library(phantomNet STATIC
     net/netProtocol.c
     net/netRelay.c
     net/netServer.c
+    net/netServerGame.c
     net/netTransport.c)
 target_link_libraries(phantomNet PUBLIC phantomSimulation PRIVATE enet phantomWarnings)
 # The relay refuses players of another build, so the build's commit is
@@ -227,7 +228,8 @@ target_compile_definitions(phantomNet PRIVATE
 add_library(phantomMultiplayer STATIC
     multiplayer/multiplayerGame.c
     multiplayer/multiplayerSession.c)
-target_link_libraries(phantomMultiplayer PUBLIC phantomNet phantomMatch PRIVATE phantomWarnings)
+target_link_libraries(phantomMultiplayer PUBLIC phantomNet phantomMatch PRIVATE phantomPlatform
+    phantomWarnings)
 
 # The map editor's library: brushes, placing and the history of a map open
 # in the editor, without windows or drawing, so the tests drive it directly.

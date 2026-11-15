@@ -1,32 +1,14 @@
-#include "net/netServer.h"
-
-#include "net/netRelay.h"
-#include "net/netTransport.h"
+#include "net/netServerInternal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum {
-    /* The relay accepts a few more connections than slots, to refuse the extra ones politely. */
-    SPARE_CONNECTIONS = 4,
-    NO_SLOT = 0xFF,
-};
-
-struct NetServer {
-    NetTransport* transport;
-    NetLobby lobby;
-    bool started;
-    NetRelay relay;
-    uint32_t peerCount;
-    /* The slot of every connection, or NO_SLOT for one that has none. */
-    uint8_t slotOfPeer[NET_MAX_SLOTS + SPARE_CONNECTIONS];
-    uint32_t desyncCount;
-    uint64_t definitionsHash;
-    /* The message being written or read, kept here because a turn is large. */
-    NetMessage* message;
-    NetTurn* turn;
-};
+/*
+ * The relay before the game and the work that every message shares: it
+ * takes connections, greets players into slots, keeps the lobby, and
+ * starts the game, a new one or a resumed one. netServerGame.c runs it.
+ */
 
 NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash, uint32_t slotCount,
                            uint64_t definitionsHash, char* error, size_t errorCapacity) {
@@ -36,8 +18,7 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash,
         free(server);
         return NULL;
     }
-    server->peerCount = NET_MAX_SLOTS + SPARE_CONNECTIONS;
-    server->transport = netTransportListen(port, server->peerCount);
+    server->transport = netTransportListen(port, SERVER_PEER_CAPACITY);
     server->message = calloc(1, sizeof *server->message);
     server->turn = calloc(1, sizeof *server->turn);
     if (server->transport == NULL || server->message == NULL || server->turn == NULL) {
@@ -45,12 +26,13 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash,
         netServerDestroy(server);
         return NULL;
     }
-    memset(server->slotOfPeer, NO_SLOT, sizeof server->slotOfPeer);
+    memset(server->slotOfPeer, SERVER_NO_SLOT, sizeof server->slotOfPeer);
     snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
     server->lobby.mapHash = mapHash;
     server->lobby.slotCount = slotCount;
     server->lobby.fogOfWar = true;
     server->definitionsHash = definitionsHash;
+    server->patience = SERVER_DEFAULT_PATIENCE;
     return server;
 }
 
@@ -61,12 +43,14 @@ void netServerDestroy(NetServer* server) {
     netTransportClose(server->transport);
     netTransportShutdown();
     netRelayDestroy(&server->relay);
+    byteWriterRelease(&server->backlog);
+    free(server->resumeState);
     free(server->message);
     free(server->turn);
     free(server);
 }
 
-static void sendMessage(NetServer* server, uint32_t peer, const NetMessage* message) {
+void serverSend(NetServer* server, uint32_t peer, const NetMessage* message) {
     ByteWriter writer = {0};
     if (netEncode(message, &writer)) {
         netTransportSend(server->transport, peer, writer.bytes, writer.size);
@@ -74,12 +58,11 @@ static void sendMessage(NetServer* server, uint32_t peer, const NetMessage* mess
     byteWriterRelease(&writer);
 }
 
-/* Sends a message to every connection that holds a slot. */
-static void sendToPlayers(NetServer* server, const NetMessage* message) {
+void serverSendToPlayers(NetServer* server, const NetMessage* message) {
     ByteWriter writer = {0};
     if (netEncode(message, &writer)) {
-        for (uint32_t peer = 0; peer < server->peerCount; peer++) {
-            if (server->slotOfPeer[peer] != NO_SLOT) {
+        for (uint32_t peer = 0; peer < SERVER_PEER_CAPACITY; peer++) {
+            if (server->slotOfPeer[peer] != SERVER_NO_SLOT) {
                 netTransportSend(server->transport, peer, writer.bytes, writer.size);
             }
         }
@@ -87,16 +70,34 @@ static void sendToPlayers(NetServer* server, const NetMessage* message) {
     byteWriterRelease(&writer);
 }
 
-static void sendLobby(NetServer* server) {
+void serverSendLobby(NetServer* server) {
     *server->message = (NetMessage){.kind = NET_LOBBY, .lobby = server->lobby};
-    sendToPlayers(server, server->message);
+    serverSendToPlayers(server, server->message);
 }
 
-static void refuse(NetServer* server, uint32_t peer, const char* reason) {
+void serverRefuse(NetServer* server, uint32_t peer, const char* reason) {
     *server->message = (NetMessage){.kind = NET_REFUSE};
     snprintf(server->message->text, sizeof server->message->text, "%s", reason);
-    sendMessage(server, peer, server->message);
+    serverSend(server, peer, server->message);
     netTransportDrop(server->transport, peer);
+}
+
+/*
+ * Picks a lobby slot for an arriving player: in a resumed game the slot
+ * kept for the player's name, or else the first open slot.
+ */
+static int32_t lobbySlotFor(const NetServer* server, const char* name) {
+    int32_t first = -1;
+    for (uint32_t slot = 0; slot < server->lobby.slotCount; slot++) {
+        if (server->lobby.slots[slot].kind != NET_SLOT_OPEN) {
+            continue;
+        }
+        if (strcmp(server->slots[slot].reservedName, name) == 0) {
+            return (int32_t)slot;
+        }
+        first = first < 0 ? (int32_t)slot : first;
+    }
+    return first;
 }
 
 static void welcome(NetServer* server, uint32_t peer, const NetMessage* hello) {
@@ -106,49 +107,32 @@ static void welcome(NetServer* server, uint32_t peer, const NetMessage* hello) {
         snprintf(reason, sizeof reason, "the host runs Phantom %s, and this machine %s",
                  netEngineVersion(),
                  hello->version == NET_PROTOCOL_VERSION ? hello->engineVersion : "an older one");
-        refuse(server, peer, reason);
+        serverRefuse(server, peer, reason);
         return;
     }
     if (hello->number != server->definitionsHash) {
-        refuse(server, peer, "the game's definitions differ from the host's");
+        serverRefuse(server, peer, "the game's definitions differ from the host's");
         return;
     }
-    if (server->started || server->slotOfPeer[peer] != NO_SLOT) {
-        refuse(server, peer, "the game has started");
+    if (server->slotOfPeer[peer] != SERVER_NO_SLOT) {
         return;
     }
-    for (uint32_t slot = 0; slot < server->lobby.slotCount; slot++) {
-        NetSlot* place = &server->lobby.slots[slot];
-        if (place->kind == NET_SLOT_OPEN) {
-            *place = (NetSlot){.kind = NET_SLOT_HUMAN};
-            snprintf(place->name, sizeof place->name, "%s", hello->text);
-            server->slotOfPeer[peer] = (uint8_t)slot;
-            *server->message = (NetMessage){.kind = NET_WELCOME, .slot = (uint8_t)slot};
-            sendMessage(server, peer, server->message);
-            sendLobby(server);
-            return;
-        }
+    if (server->started) {
+        serverWelcomeToGame(server, peer, hello);
+        return;
     }
-    refuse(server, peer, "every slot of the game is taken");
-}
-
-/* Hands out every turn that is complete. */
-static void handOutTurns(NetServer* server) {
-    while (netRelayTakeTurn(&server->relay, server->turn)) {
-        server->message->kind = NET_TURN;
-        server->message->commands = *server->turn;
-        sendToPlayers(server, server->message);
+    int32_t slot = lobbySlotFor(server, hello->text);
+    if (slot < 0) {
+        serverRefuse(server, peer, "every slot of the game is taken");
+        return;
     }
-}
-
-static void takeHash(NetServer* server, uint8_t slot, const NetMessage* message) {
-    NetHashVerdict verdict =
-        netRelayAcceptHash(&server->relay, slot, message->turn, message->number);
-    if (verdict == NET_HASH_DISAGREE) {
-        server->desyncCount++;
-        *server->message = (NetMessage){.kind = NET_DESYNC, .turn = message->turn};
-        sendToPlayers(server, server->message);
-    }
+    NetSlot* place = &server->lobby.slots[slot];
+    *place = (NetSlot){.kind = NET_SLOT_HUMAN};
+    snprintf(place->name, sizeof place->name, "%s", hello->text);
+    server->slotOfPeer[peer] = (uint8_t)slot;
+    *server->message = (NetMessage){.kind = NET_WELCOME, .slot = (uint8_t)slot};
+    serverSend(server, peer, server->message);
+    serverSendLobby(server);
 }
 
 static void answer(NetServer* server, uint32_t peer, const uint8_t* bytes, size_t size) {
@@ -156,47 +140,38 @@ static void answer(NetServer* server, uint32_t peer, const uint8_t* bytes, size_
     if (!netDecode(bytes, size, message)) {
         return;
     }
-    uint8_t slot = server->slotOfPeer[peer];
     if (message->kind == NET_HELLO) {
         NetMessage hello = *message;
         welcome(server, peer, &hello);
         return;
     }
-    if (slot == NO_SLOT) {
+    uint8_t slot = server->slotOfPeer[peer];
+    bool joining = server->joinStage != JOIN_NONE && peer == server->joinPeer;
+    if (slot == SERVER_NO_SLOT && !joining) {
         return;
     }
-    if (message->kind == NET_READY && !server->started) {
+    if (server->started) {
+        serverAnswerInGame(server, peer, slot, message);
+    } else if (message->kind == NET_READY && slot != SERVER_NO_SLOT) {
         /* Only a player with the host's map may be ready; the lobby tells them they are not. */
         server->lobby.slots[slot].ready =
             message->ready && message->number == server->lobby.mapHash;
-        sendLobby(server);
-    } else if (message->kind == NET_TURN_COMMANDS && server->started) {
-        *server->turn = message->commands;
-        if (netRelayAccept(&server->relay, slot, server->turn)) {
-            handOutTurns(server);
-        }
-    } else if (message->kind == NET_TURN_HASH && server->started) {
-        NetMessage hash = {.kind = NET_TURN_HASH, .turn = message->turn, .number = message->number};
-        takeHash(server, slot, &hash);
+        serverSendLobby(server);
     }
 }
 
-/* A player who leaves the lobby frees the slot; one who leaves the game is replaced. */
+/* A player who leaves the lobby frees the slot; netServerGame.c handles one who leaves the game. */
 static void leave(NetServer* server, uint32_t peer) {
+    if (server->started) {
+        serverLeaveGame(server, peer);
+        return;
+    }
     uint8_t slot = server->slotOfPeer[peer];
-    server->slotOfPeer[peer] = NO_SLOT;
-    if (slot == NO_SLOT) {
-        return;
-    }
-    if (!server->started) {
+    server->slotOfPeer[peer] = SERVER_NO_SLOT;
+    if (slot != SERVER_NO_SLOT) {
         server->lobby.slots[slot] = (NetSlot){.kind = NET_SLOT_OPEN};
-        sendLobby(server);
-        return;
+        serverSendLobby(server);
     }
-    uint32_t turn = netRelayRemoveSlot(&server->relay, slot);
-    *server->message = (NetMessage){.kind = NET_PLAYER_REPLACED, .slot = slot, .turn = turn};
-    sendToPlayers(server, server->message);
-    handOutTurns(server);
 }
 
 void netServerUpdate(NetServer* server) {
@@ -207,6 +182,9 @@ void netServerUpdate(NetServer* server) {
         } else if (event.kind == NET_EVENT_DISCONNECTED) {
             leave(server, event.peer);
         }
+    }
+    if (server->started) {
+        serverCheckPatience(server);
     }
     netTransportFlush(server->transport);
 }
@@ -224,12 +202,13 @@ bool netServerSetSlot(NetServer* server, uint8_t slot, NetSlotKind kind, const c
         snprintf(place->name, sizeof place->name, "Computer");
         place->ready = true;
     }
-    sendLobby(server);
+    serverSendLobby(server);
     return true;
 }
 
 bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, uint32_t slotCount) {
-    if (server->started || slotCount == 0 || slotCount > NET_MAX_SLOTS) {
+    if (server->started || server->resumeState != NULL || slotCount == 0 ||
+        slotCount > NET_MAX_SLOTS) {
         return false;
     }
     for (uint32_t slot = slotCount; slot < server->lobby.slotCount; slot++) {
@@ -246,7 +225,37 @@ bool netServerSetMap(NetServer* server, const char* mapName, uint64_t mapHash, u
     snprintf(server->lobby.mapName, sizeof server->lobby.mapName, "%s", mapName);
     server->lobby.mapHash = mapHash;
     server->lobby.slotCount = slotCount;
-    sendLobby(server);
+    serverSendLobby(server);
+    return true;
+}
+
+bool netServerSetResumed(NetServer* server, const NetLobby* saved, uint32_t turn,
+                         const uint8_t* state, uint32_t size) {
+    if (server->started || saved->slotCount == 0 || saved->slotCount > NET_MAX_SLOTS || size == 0 ||
+        size > NET_MAX_PAYLOAD) {
+        return false;
+    }
+    uint8_t* copy = malloc(size);
+    if (copy == NULL) {
+        return false;
+    }
+    memcpy(copy, state, size);
+    free(server->resumeState);
+    server->resumeState = copy;
+    server->resumeStateSize = size;
+    server->resumeTurn = turn;
+    server->lobby = *saved;
+    for (uint32_t slot = 0; slot < saved->slotCount; slot++) {
+        NetSlot* place = &server->lobby.slots[slot];
+        server->slots[slot] = (ServerSlot){0};
+        if (place->kind == NET_SLOT_HUMAN) {
+            /* A human slot waits for the player of the name it was saved with. */
+            snprintf(server->slots[slot].reservedName, sizeof server->slots[slot].reservedName,
+                     "%s", place->name);
+            *place = (NetSlot){.kind = NET_SLOT_OPEN};
+        }
+    }
+    serverSendLobby(server);
     return true;
 }
 
@@ -267,12 +276,18 @@ bool netServerStart(NetServer* server, uint64_t seed) {
             server->lobby.slots[slot].kind = NET_SLOT_CLOSED;
         }
     }
-    if (!netRelayCreate(&server->relay, &server->lobby, 0)) {
+    if (!netRelayCreate(&server->relay, &server->lobby, server->resumeTurn)) {
         return false;
     }
     server->started = true;
-    *server->message = (NetMessage){.kind = NET_START, .lobby = server->lobby, .number = seed};
-    sendToPlayers(server, server->message);
+    server->seed = seed;
+    *server->message = (NetMessage){.kind = NET_START,
+                                    .lobby = server->lobby,
+                                    .number = seed,
+                                    .turn = server->resumeTurn,
+                                    .payload = server->resumeState,
+                                    .payloadSize = server->resumeStateSize};
+    serverSendToPlayers(server, server->message);
     netTransportFlush(server->transport);
     return true;
 }
@@ -288,14 +303,14 @@ bool netServerStarted(const NetServer* server) {
 void netServerSetFogOfWar(NetServer* server, bool fogOfWar) {
     if (!server->started) {
         server->lobby.fogOfWar = fogOfWar;
-        sendLobby(server);
+        serverSendLobby(server);
     }
 }
 
 uint32_t netServerPlayerCount(const NetServer* server) {
     uint32_t count = 0;
-    for (uint32_t peer = 0; peer < server->peerCount; peer++) {
-        count += server->slotOfPeer[peer] != NO_SLOT;
+    for (uint32_t peer = 0; peer < SERVER_PEER_CAPACITY; peer++) {
+        count += server->slotOfPeer[peer] != SERVER_NO_SLOT;
     }
     return count;
 }

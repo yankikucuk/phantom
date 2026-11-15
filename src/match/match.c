@@ -174,6 +174,25 @@ bool matchAddOpponent(Match* match, const char* gameFolder, const MatchOpponent*
     return true;
 }
 
+bool matchRemoveOpponent(Match* match, uint8_t player) {
+    for (uint32_t number = 0; number < match->opponentCount; number++) {
+        if (match->opponentSettings[number].player != player) {
+            continue;
+        }
+        opponentDestroy(match->opponents[number]);
+        /* The others keep their order, which is the order they think in. */
+        for (uint32_t later = number + 1; later < match->opponentCount; later++) {
+            match->opponentSettings[later - 1] = match->opponentSettings[later];
+            match->opponents[later - 1] = match->opponents[later];
+            match->opponentHashes[later - 1] = match->opponentHashes[later];
+        }
+        match->opponentCount--;
+        match->opponents[match->opponentCount] = NULL;
+        return true;
+    }
+    return false;
+}
+
 static void destroyOpponents(Match* match) {
     for (uint32_t number = 0; number < match->opponentCount; number++) {
         opponentDestroy(match->opponents[number]);

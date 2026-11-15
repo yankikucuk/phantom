@@ -43,6 +43,10 @@ static NetTransport* lossyTransports[LOSSY_CAPACITY];
 
 static int startupCount;
 
+uint32_t netTransportTime(void) {
+    return enet_time_get();
+}
+
 bool netTransportStartup(void) {
     if (startupCount == 0 && enet_initialize() != 0) {
         return false;
@@ -243,6 +247,8 @@ bool netTransportPoll(NetTransport* transport, NetEvent* event) {
     while (enet_host_service(transport->host, &received, 0) > 0) {
         uint32_t peer = (uint32_t)(received.peer - transport->host->peers);
         if (received.type == ENET_EVENT_TYPE_CONNECT) {
+            /* A machine that stops answering counts as gone within seconds, not half a minute. */
+            enet_peer_timeout(received.peer, 0, CONNECT_TIMEOUT, CONNECT_TIMEOUT * 2);
             *event = (NetEvent){.kind = NET_EVENT_CONNECTED, .peer = peer};
             return true;
         }

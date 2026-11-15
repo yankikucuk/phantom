@@ -63,6 +63,24 @@ bool multiplayerMapMatches(const MultiplayerSession* session);
 /* On the hosting machine, chooses whether the game is played with the fog of war. */
 void multiplayerSetFogOfWar(MultiplayerSession* session, bool fogOfWar);
 
+/*
+ * On the hosting machine, makes the lobby that of the saved multiplayer
+ * game at the path, which every player receives when the game starts. It
+ * returns false and writes the reason when the file is no saved
+ * multiplayer game or is of another map than the hosted one.
+ */
+bool multiplayerResume(MultiplayerSession* session, const char* path, char* error,
+                       size_t errorCapacity);
+
+/*
+ * Writes the path of one of this machine's multiplayer files, such as the
+ * saved game the relay asks for, into the player's folder of the game,
+ * named after the purpose and the player; or into the current folder when
+ * the player's folder cannot be found.
+ */
+void multiplayerFilePath(const MultiplayerSession* session, const char* purpose, char* path,
+                         size_t capacity);
+
 /* Tells whether this machine hosts the relay. */
 bool multiplayerHosting(const MultiplayerSession* session);
 

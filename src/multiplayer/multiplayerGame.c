@@ -1,18 +1,64 @@
 #include "multiplayer/multiplayerGame.h"
 
+#include "save/saveFile.h"
 #include "simulation/world.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-void multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
-                              MatchSettings* settings) {
+static const char MULTIPLAYER_TAG[4] = {'M', 'U', 'L', 'T'};
+
+enum {
+    MULTIPLAYER_SECTION_VERSION = 1,
+    ERROR_CAPACITY = 512,
+};
+
+/* Reads a whole file, which the caller frees, or returns NULL. */
+static uint8_t* readFile(const char* path, uint32_t* size) {
+    FILE* file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    long length = -1;
+    if (fseek(file, 0, SEEK_END) == 0) {
+        length = ftell(file);
+    }
+    uint8_t* bytes = NULL;
+    if (length > 0 && length <= NET_MAX_PAYLOAD && fseek(file, 0, SEEK_SET) == 0) {
+        bytes = malloc((size_t)length);
+    }
+    if (bytes != NULL && fread(bytes, 1, (size_t)length, file) != (size_t)length) {
+        free(bytes);
+        bytes = NULL;
+    }
+    fclose(file);
+    *size = bytes != NULL ? (uint32_t)length : 0;
+    return bytes;
+}
+
+static bool writeFile(const char* path, const uint8_t* bytes, uint32_t size) {
+    FILE* file = fopen(path, "wb");
+    if (file == NULL) {
+        return false;
+    }
+    bool written = fwrite(bytes, 1, size, file) == size;
+    return fclose(file) == 0 && written;
+}
+
+bool multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
+                              const char* statePath, MatchSettings* settings) {
     *settings = (MatchSettings){
         .gameFolder = gameFolder,
         .mapName = client->lobby.mapName,
         .seed = client->seed,
         .fogDisabled = !client->lobby.fogOfWar,
     };
+    if (client->startState != NULL) {
+        /* A saved game brings its own map, seed, fog and opponents. */
+        settings->loadPath = statePath;
+        return writeFile(statePath, client->startState, client->startStateSize);
+    }
     for (uint32_t slot = 0; slot < client->lobby.slotCount; slot++) {
         const NetSlot* place = &client->lobby.slots[slot];
         if (place->kind != NET_SLOT_COMPUTER) {
@@ -23,6 +69,64 @@ void multiplayerMatchSettings(const NetClient* client, const char* gameFolder,
                                     .difficulty = (OpponentDifficulty)place->difficulty};
         snprintf(opponent->script, sizeof opponent->script, "%s", place->script);
     }
+    return true;
+}
+
+bool multiplayerSave(const NetClient* client, Match* match, const char* path, char* error,
+                     size_t errorCapacity) {
+    ByteWriter section = {0};
+    byteWriteNumber(&section, client->slot, 1);
+    NetMessage* lobby = calloc(1, sizeof *lobby);
+    if (lobby == NULL) {
+        snprintf(error, errorCapacity, "there is not enough memory to save");
+        return false;
+    }
+    lobby->kind = NET_LOBBY;
+    lobby->lobby = client->lobby;
+    netEncode(lobby, &section);
+    free(lobby);
+    SaveSection extra = {
+        .version = MULTIPLAYER_SECTION_VERSION, .bytes = section.bytes, .size = section.size};
+    memcpy(extra.tag, MULTIPLAYER_TAG, sizeof extra.tag);
+    MatchSaveExtras extras = {.sections = &extra, .sectionCount = 1};
+    bool saved = !section.failed && matchSave(match, path, &extras, error, errorCapacity);
+    byteWriterRelease(&section);
+    return saved;
+}
+
+bool multiplayerReadSaved(const char* path, NetLobby* lobby, uint32_t* turn, uint8_t** bytes,
+                          uint32_t* size, char* error, size_t errorCapacity) {
+    SaveFile file;
+    if (!saveFileRead(path, &file, error, errorCapacity)) {
+        return false;
+    }
+    const SaveSection* section = NULL;
+    for (uint32_t number = 0; number < file.sectionCount; number++) {
+        if (memcmp(file.sections[number].tag, MULTIPLAYER_TAG, sizeof MULTIPLAYER_TAG) == 0) {
+            section = &file.sections[number];
+        }
+    }
+    NetMessage* message = calloc(1, sizeof *message);
+    bool read = section != NULL && section->version == MULTIPLAYER_SECTION_VERSION &&
+                section->size > 1 && message != NULL &&
+                netDecode(section->bytes + 1, section->size - 1, message) &&
+                message->kind == NET_LOBBY;
+    if (read) {
+        *lobby = message->lobby;
+        *turn = netTurnOf(file.header.tick + 1);
+    }
+    free(message);
+    saveFileRelease(&file);
+    if (!read) {
+        snprintf(error, errorCapacity, "%s is no saved multiplayer game", path);
+        return false;
+    }
+    *bytes = readFile(path, size);
+    if (*bytes == NULL) {
+        snprintf(error, errorCapacity, "%s cannot be read", path);
+        return false;
+    }
+    return true;
 }
 
 /* Puts the commands of the turn that the tick starts into the match's queue. */
@@ -37,17 +141,17 @@ static bool queueTurn(NetClient* client, Match* match, uint32_t tick) {
 }
 
 /* Lets computer opponents take over the slots whose players left, from the turn the relay named. */
-static bool replaceLeavers(NetClient* client, Match* match, uint32_t tick, const char* gameFolder,
-                           const MatchOpponent* replacement) {
+static bool replaceLeavers(NetClient* client, Match* match, uint32_t tick,
+                           const MultiplayerStepSettings* settings) {
     while (client->replacementsDone < client->replacementCount) {
         const NetReplacement* leaver = &client->replacements[client->replacementsDone];
         if (tick != netFirstTickOf(leaver->turn)) {
             /* A replacement for a turn the match has passed would split the machines apart. */
             return tick < netFirstTickOf(leaver->turn);
         }
-        MatchOpponent settings = *replacement;
-        settings.player = leaver->slot;
-        if (!matchAddOpponent(match, gameFolder, &settings)) {
+        MatchOpponent opponent = settings->replacement;
+        opponent.player = leaver->slot;
+        if (!matchAddOpponent(match, settings->gameFolder, &opponent)) {
             return false;
         }
         client->replacementsDone++;
@@ -55,15 +159,103 @@ static bool replaceLeavers(NetClient* client, Match* match, uint32_t tick, const
     return true;
 }
 
-MultiplayerStep multiplayerStep(NetClient* client, Match* match, const char* gameFolder,
-                                const MatchOpponent* replacement) {
+/* Stops the computer opponents of the slots whose players came back, from the turn named. */
+static bool handBack(NetClient* client, Match* match, uint32_t tick) {
+    while (client->returnsDone < client->returnCount) {
+        const NetReplacement* back = &client->returns[client->returnsDone];
+        if (tick != netFirstTickOf(back->turn)) {
+            return tick < netFirstTickOf(back->turn);
+        }
+        /* A player who came back within the wait had no opponent to stop. */
+        matchRemoveOpponent(match, back->slot);
+        client->returnsDone++;
+    }
+    return true;
+}
+
+/*
+ * Takes this player's slot back as soon as the relay names the turn: the
+ * player's commands go out from then on, and the turns until the usual
+ * sending catches up go out at once, empty.
+ */
+static void takeOver(NetClient* client, uint32_t nextTick) {
+    for (uint32_t number = 0; number < client->returnCount && !client->tookOver; number++) {
+        const NetReplacement* back = &client->returns[number];
+        if (back->slot != client->slot) {
+            continue;
+        }
+        uint32_t first = 0;
+        uint32_t last = 0;
+        netLockstepTakeOver(&client->lockstep, back->turn, nextTick, &first, &last);
+        for (uint32_t turn = first; turn <= last && last >= first; turn++) {
+            netClientSendEmptyTurn(client, turn);
+        }
+        client->tookOver = true;
+    }
+}
+
+/* Sends the game as it stands to the relay, which asked for it for a joining player. */
+static bool sendState(NetClient* client, Match* match, const MultiplayerStepSettings* settings) {
+    char error[ERROR_CAPACITY];
+    if (!multiplayerSave(client, match, settings->scratchPath, error, sizeof error)) {
+        fprintf(stderr, "phantom: the game could not be sent to a joining player: %s\n", error);
+        return false;
+    }
+    uint32_t size = 0;
+    uint8_t* bytes = readFile(settings->scratchPath, &size);
+    if (bytes == NULL) {
+        return false;
+    }
+    netClientSendState(client, client->stateTurn, bytes, size);
+    free(bytes);
+    remove(settings->scratchPath);
+    return true;
+}
+
+/* Does what the relay asked for before the first tick of a turn: a save, or the game for a joiner.
+ */
+static bool answerRequests(NetClient* client, Match* match, uint32_t tick,
+                           const MultiplayerStepSettings* settings) {
+    if (client->stateRequested && tick == netFirstTickOf(client->stateTurn) &&
+        !sendState(client, match, settings)) {
+        return false;
+    }
+    if (client->saveRequested && tick == netFirstTickOf(client->saveTurn)) {
+        client->saveRequested = false;
+        char error[ERROR_CAPACITY];
+        if (!multiplayerSave(client, match, settings->savePath, error, sizeof error)) {
+            fprintf(stderr, "phantom: the multiplayer game could not be saved: %s\n", error);
+            return true;
+        }
+        client->savesWritten++;
+    }
+    return true;
+}
+
+MultiplayerStep multiplayerStep(NetClient* client, Match* match,
+                                const MultiplayerStepSettings* settings) {
     uint32_t tick = match->world.tick + 1;
+    if (client->joined && !client->tookOver) {
+        takeOver(client, tick);
+    }
     netClientSendCommands(client, tick);
+    /* A requested state goes out before the turn's tick even while the tick waits for its turn. */
+    if (!answerRequests(client, match, tick, settings)) {
+        return MULTIPLAYER_FAILED;
+    }
     if (!netLockstepMayRun(&client->lockstep, tick)) {
+        /*
+         * A joined player whose turns have run out has caught up: the relay
+         * sent the turns since the saved game right after it, so they were
+         * all here before the first step.
+         */
+        if (client->joined && !client->caughtUpSent) {
+            netClientSendCaughtUp(client, netTurnOf(tick));
+        }
         return MULTIPLAYER_WAITING;
     }
-    if (!queueTurn(client, match, tick) ||
-        !replaceLeavers(client, match, tick, gameFolder, replacement)) {
+    if (!queueTurn(client, match, tick) || !replaceLeavers(client, match, tick, settings) ||
+        !handBack(client, match, tick)) {
         return MULTIPLAYER_FAILED;
     }
     matchStep(match);

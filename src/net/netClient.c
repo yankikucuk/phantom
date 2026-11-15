@@ -42,7 +42,30 @@ void netClientDestroy(NetClient* client) {
     }
     netLockstepDestroy(&client->lockstep);
     free(client->message);
+    free(client->startState);
     memset(client, 0, sizeof *client);
+}
+
+/* Keeps the start of the game: its turn, and the saved game it goes on from, if any. */
+static void start(NetClient* client, const NetMessage* message) {
+    client->lobby = message->lobby;
+    client->seed = message->number;
+    client->startTurn = message->turn;
+    client->joined = message->ready;
+    free(client->startState);
+    client->startState = NULL;
+    client->startStateSize = 0;
+    if (message->payloadSize > 0) {
+        client->startState = malloc(message->payloadSize);
+        if (client->startState == NULL) {
+            client->state = NET_CLIENT_LOST;
+            return;
+        }
+        memcpy(client->startState, message->payload, message->payloadSize);
+        client->startStateSize = message->payloadSize;
+    }
+    netLockstepStartAt(&client->lockstep, message->turn, message->ready);
+    client->state = NET_CLIENT_PLAYING;
 }
 
 static void sendMessage(NetClient* client, const NetMessage* message) {
@@ -82,9 +105,26 @@ static void answer(NetClient* client, const uint8_t* bytes, size_t size) {
         client->lobby = message->lobby;
         break;
     case NET_START:
-        client->lobby = message->lobby;
-        client->seed = message->number;
-        client->state = NET_CLIENT_PLAYING;
+        start(client, message);
+        break;
+    case NET_SAVE_AT:
+        client->saveRequested = true;
+        client->saveTurn = message->turn;
+        break;
+    case NET_STATE_REQUEST:
+        client->stateRequested = true;
+        client->stateTurn = message->turn;
+        break;
+    case NET_PLAYER_RETURNED:
+        if (client->returnCount < NET_CLIENT_MAX_REPLACEMENTS) {
+            client->returns[client->returnCount++] = (NetReplacement){message->slot, message->turn};
+        }
+        client->waiting = false;
+        break;
+    case NET_PLAYER_WAITING:
+        client->waiting = message->number > 0;
+        client->waitingSlot = message->slot;
+        client->waitingSeconds = (uint32_t)message->number;
         break;
     case NET_TURN:
         netLockstepDeliver(&client->lockstep, &message->commands);
@@ -100,6 +140,7 @@ static void answer(NetClient* client, const uint8_t* bytes, size_t size) {
             client->replacements[client->replacementCount++] =
                 (NetReplacement){message->slot, message->turn};
         }
+        client->waiting = false;
         break;
     default:
         break;
@@ -138,6 +179,31 @@ void netClientSendCommands(NetClient* client, uint32_t tick) {
         message->kind = NET_TURN_COMMANDS;
         sendMessage(client, message);
     }
+}
+
+void netClientSendState(NetClient* client, uint32_t turn, const uint8_t* bytes, uint32_t size) {
+    memset(client->message, 0, sizeof *client->message);
+    client->message->kind = NET_STATE;
+    client->message->turn = turn;
+    client->message->payload = bytes;
+    client->message->payloadSize = size;
+    sendMessage(client, client->message);
+    client->stateRequested = false;
+}
+
+void netClientSendEmptyTurn(NetClient* client, uint32_t turn) {
+    memset(client->message, 0, sizeof *client->message);
+    client->message->kind = NET_TURN_COMMANDS;
+    client->message->commands.turn = turn;
+    sendMessage(client, client->message);
+}
+
+void netClientSendCaughtUp(NetClient* client, uint32_t turn) {
+    memset(client->message, 0, sizeof *client->message);
+    client->message->kind = NET_CAUGHT_UP;
+    client->message->turn = turn;
+    sendMessage(client, client->message);
+    client->caughtUpSent = true;
 }
 
 void netClientSendHash(NetClient* client, uint32_t turn, uint64_t hash) {

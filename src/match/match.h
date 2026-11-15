@@ -134,6 +134,13 @@ void matchStep(Match* match);
  */
 bool matchAddOpponent(Match* match, const char* gameFolder, const MatchOpponent* settings);
 
+/*
+ * Stops the computer opponent that plays the player, as when a player of a
+ * multiplayer game takes the slot back. Every machine must remove it before
+ * the same tick. It returns false when no opponent plays the player.
+ */
+bool matchRemoveOpponent(Match* match, uint8_t player);
+
 /* Tells whether the match's mission has decided its outcome, which ends the game. */
 bool matchMissionOver(const Match* match);
 

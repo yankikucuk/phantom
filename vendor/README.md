@@ -304,4 +304,6 @@ platforms instead of probing for them as the upstream build does.
 
 The copy holds the library's C files, its headers in `include/enet`,
 `LICENSE`, `README` and `ChangeLog` of the tag, unchanged; the upstream
-build files, documentation and project files are left out.
+build files, documentation and project files are left out. In the sanitizing builds ENet is compiled
+without UndefinedBehaviorSanitizer's shift check, because its fragment
+bits shift an int into its sign bit; see `enet/CMakeLists.txt`.

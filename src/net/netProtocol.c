@@ -124,6 +124,7 @@ bool netEncode(const NetMessage* message, ByteWriter* writer) {
         writeLobby(&message->lobby, writer);
         byteWriteNumber(writer, message->number, 8);
         byteWriteNumber(writer, message->turn, 4);
+        byteWriteNumber(writer, message->ready, 1);
         writePayload(message, writer);
         break;
     case NET_SAVE_AT:
@@ -195,6 +196,7 @@ static bool readBody(ByteReader* reader, NetMessage* message) {
         }
         message->number = byteReadNumber(reader, 8);
         message->turn = (uint32_t)byteReadNumber(reader, 4);
+        message->ready = byteReadNumber(reader, 1) != 0;
         return readPayload(reader, message);
     case NET_SAVE_AT:
     case NET_STATE_REQUEST:

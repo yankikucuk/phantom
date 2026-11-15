@@ -57,7 +57,8 @@ typedef enum NetMessageKind {
     /*
      * The relay starts the game: the lobby as it stood, the seed, and the
      * turn the game starts at, with the saved game it goes on from when it
-     * is resumed or joined while it runs.
+     * is resumed or joined while it runs; ready is true for a player who
+     * joins a running game.
      */
     NET_START,
     /* A client's commands for a turn, which may be none. */

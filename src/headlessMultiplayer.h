@@ -22,6 +22,8 @@ typedef struct HeadlessMultiplayerSettings {
     uint16_t hostPort;
     const char* joinAddress;
     const char* playerName;
+    /* A saved multiplayer game the host resumes, or NULL for a new game. */
+    const char* loadPath;
     uint64_t seed;
     uint32_t tickLimit;
     MatchOpponent autopilot;
