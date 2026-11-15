@@ -132,9 +132,20 @@ container with all of them, builds Phantom in it and runs every test:
 tools/linux/testInDocker.sh
 ```
 
-The container has no graphics card and no display, so the tests that
-draw report themselves skipped; every other test runs, and the state
-hashes of the headless runs match those on the Mac.
+The container has no graphics card and no display, so it draws with
+Mesa's lavapipe, a Vulkan driver that runs on the processor, through
+SDL's offscreen video driver: every test runs, the ones that draw and
+compare pictures too, and the run fails if any of them reports itself
+skipped. The state hashes of the headless runs match those on the Mac.
+With `--no-gpu` the container hides the Vulkan driver, as on a machine
+without a graphics card, and the tests that draw report themselves
+skipped instead. A run takes about a minute the first time and under
+twenty seconds after that; `docs/decisions/tenthMilestoneLinuxGpu.md`
+explains the choices.
+
+```sh
+tools/linux/testInDocker.sh --no-gpu
+```
 
 The tests cover every module of the core library, the deterministic
 mode of Lua and the sandbox of the script host, the loading of the test

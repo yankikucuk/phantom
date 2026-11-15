@@ -15,7 +15,7 @@ build itself never runs them.
 | `video/renderTestVideo.py` | The Blender script that films the test models for the test video |
 | `terrain/makeTestDecals.py` | Draws the test decals of the proving ground (road, crater, tracks) as PNG files with the standard library alone |
 | `docs/makeReference.py` | Writes `docs/reference/c.md` and `docs/reference/lua.md` from the public headers and the Lua interfaces; `--check` fails when they are stale, as the test `referenceCheck` runs it |
-| `linux/testInDocker.sh` | Builds Phantom and runs its tests on Linux in a Debian container (`linux/Dockerfile`), with the repository mounted read-only and the build kept in a Docker volume; extra arguments go to ctest |
+| `linux/testInDocker.sh` | Builds Phantom and runs its tests on Linux in a Debian container (`linux/Dockerfile`), with the repository mounted read-only and the build kept in a Docker volume; the tests that draw run on Mesa's lavapipe, or skip with `--no-gpu`; extra arguments go to ctest |
 | `audio/makeTestSounds.py` | Synthesizes the test sounds and music of the proving ground and writes them as FLAC masters with the `flac` program |
 
 ## Translating shaders
