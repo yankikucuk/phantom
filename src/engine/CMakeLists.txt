@@ -40,6 +40,7 @@ add_library(phantomTerrain STATIC
     terrain/propSet.c
     terrain/terrainHeight.c
     terrain/terrainSet.c
+    terrain/terrainShadows.c
     terrain/terrainWeights.c)
 target_link_libraries(phantomTerrain PUBLIC phantomEngineData PRIVATE phantomWarnings)
 

@@ -79,6 +79,12 @@ typedef struct GraphicsTerrainInfo {
     const uint8_t* weights;
     /* How far noise moves the borders between materials, from 0 to 1. */
     float noiseStrength;
+    /*
+     * The light of every corner, from 0 to 255, as the shadows of hills
+     * leave it (engine/terrain/terrainShadows.h), laid out as the corner
+     * heights; NULL lights every corner fully.
+     */
+    const uint8_t* cornerLight;
 } GraphicsTerrainInfo;
 
 /* The terrain of a map on the graphics card: its mesh, materials and weights. */
@@ -117,6 +123,13 @@ bool graphicsUpdateTerrainWeights(Platform* platform, GraphicsTerrain* terrain,
  * edge. It returns false when the region lies outside the map or the
  * upload fails.
  */
+/*
+ * Uploads the light of every corner again, laid out as for the terrain's
+ * creation, after its heights changed. It returns false when that fails.
+ */
+bool graphicsUpdateTerrainLight(Platform* platform, GraphicsTerrain* terrain,
+                                const uint8_t* cornerLight);
+
 bool graphicsUpdateTerrainHeights(Platform* platform, GraphicsTerrain* terrain,
                                   const float* heights, GraphicsCellRegion cells);
 

@@ -39,6 +39,8 @@ struct GraphicsTerrain {
     uint32_t indexCount;
     SDL_GPUTexture* materials;
     SDL_GPUTexture* weights;
+    /* The light of every corner, one texel each, which the shadows of hills leave. */
+    SDL_GPUTexture* light;
     /* The corners along each edge of the mesh. */
     Uint32 cornerColumns;
     Uint32 cornerRows;
@@ -160,7 +162,7 @@ static SDL_GPUGraphicsPipeline* createTerrainPipeline(Platform* platform) {
         .vertex_input_state = {&buffer, 1, &attribute, 1},
         .target_info = {.color_target_descriptions = &target, .num_color_targets = 1},
     };
-    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 2, 1);
+    return createPipeline(platform, &info, &TERRAIN_VERTEX_SHADER, &TERRAIN_FRAGMENT_SHADER, 3, 1);
 }
 
 static SDL_GPUSampler* createSampler(Platform* platform, SDL_GPUSamplerAddressMode addressMode) {
@@ -550,6 +552,36 @@ static bool createWeightTexture(Platform* platform, GraphicsTerrain* terrain,
            uploadToTexture(platform, terrain->weights, width, height, layerCount, layers, false);
 }
 
+bool graphicsUpdateTerrainLight(Platform* platform, GraphicsTerrain* terrain,
+                                const uint8_t* cornerLight) {
+    size_t count = (size_t)terrain->cornerColumns * terrain->cornerRows;
+    uint8_t* pixels = malloc(count * BYTES_PER_PIXEL);
+    if (pixels == NULL) {
+        return false;
+    }
+    for (size_t corner = 0; corner < count; corner++) {
+        uint8_t value = cornerLight != NULL ? cornerLight[corner] : 255;
+        pixels[corner * BYTES_PER_PIXEL] = value;
+        pixels[corner * BYTES_PER_PIXEL + 1] = value;
+        pixels[corner * BYTES_PER_PIXEL + 2] = value;
+        pixels[corner * BYTES_PER_PIXEL + 3] = 255;
+    }
+    const uint8_t* layers[1] = {pixels};
+    bool uploaded = uploadToTexture(platform, terrain->light, terrain->cornerColumns,
+                                    terrain->cornerRows, 1, layers, false);
+    free(pixels);
+    return uploaded;
+}
+
+/* Creates the texture of the corners' light and fills it. */
+static bool createLightTexture(Platform* platform, GraphicsTerrain* terrain,
+                               const GraphicsTerrainInfo* info) {
+    terrain->light =
+        createArrayTexture(platform, terrain->cornerColumns, terrain->cornerRows, 1, false);
+    return terrain->light != NULL &&
+           graphicsUpdateTerrainLight(platform, terrain, info->cornerLight);
+}
+
 GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrainInfo* info) {
     if (info->materialCount == 0 || info->materialCount > GRAPHICS_MAX_MATERIALS) {
         return NULL;
@@ -565,7 +597,8 @@ GraphicsTerrain* graphicsCreateTerrain(Platform* platform, const GraphicsTerrain
     terrain->look.noiseStrength = info->noiseStrength;
     if (!createTerrainMesh(platform, terrain, info) ||
         !createMaterialTexture(platform, terrain, info) ||
-        !createWeightTexture(platform, terrain, info)) {
+        !createWeightTexture(platform, terrain, info) ||
+        !createLightTexture(platform, terrain, info)) {
         platformPrintError("creating the terrain");
         graphicsDestroyTerrain(platform, terrain);
         return NULL;
@@ -685,6 +718,7 @@ void graphicsDestroyTerrain(Platform* platform, GraphicsTerrain* terrain) {
         SDL_ReleaseGPUBuffer(platform->device, terrain->indices);
         SDL_ReleaseGPUTexture(platform->device, terrain->materials);
         SDL_ReleaseGPUTexture(platform->device, terrain->weights);
+        SDL_ReleaseGPUTexture(platform->device, terrain->light);
         free(terrain);
     }
 }
@@ -770,11 +804,12 @@ static void drawTerrain(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass,
     SDL_BindGPUVertexBuffers(pass, 0, &vertices, 1);
     SDL_GPUBufferBinding indices = {.buffer = terrain->indices};
     SDL_BindGPUIndexBuffer(pass, &indices, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_GPUTextureSamplerBinding samplers[2] = {
+    SDL_GPUTextureSamplerBinding samplers[3] = {
         {terrain->materials, platform->materialSampler},
         {terrain->weights, platform->weightSampler},
+        {terrain->light, platform->weightSampler},
     };
-    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 2);
+    SDL_BindGPUFragmentSamplers(pass, 0, samplers, 3);
     SDL_PushGPUVertexUniformData(commands, 0, frame->worldToClip, sizeof frame->worldToClip);
     TerrainLook look = terrain->look;
     look.ambient[0] = frame->lighting.ambient[0];

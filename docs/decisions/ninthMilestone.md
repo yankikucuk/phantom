@@ -330,3 +330,18 @@ in its view, `view = { ..., ambient = { red = 0.6, green = 0.65, blue =
 0.9 } }`, kept in whole percent so the definitions hold no floating
 point. Every shot and every landing flashes a warm light for a quarter of
 a second, the newest eight that the player sees.
+
+### D2. Hills cast shadows on the terrain
+
+Core (`engine/terrain/terrainShadows.c`, `engine/render`, the terrain
+shader). The sun stands where the terrain shader's slope shading already
+had it, high in the north-west. Every corner of the cells looks toward it
+along the ground in steps of half a cell, and where higher ground rises
+above the line toward the sun the corner lies in shadow, softly across
+the last half unit of height; all in fixed point. The light of the
+corners goes to the graphics card as a texture of one texel per corner,
+which the terrain shader samples between the corners and multiplies with
+the slope shading and the ambient light. A flat map is lit everywhere, so
+it looks as before. When the editor changes heights, only the corners
+that the change can shade are lit again: those of the change and those
+east and south of it as far as a shadow reaches.

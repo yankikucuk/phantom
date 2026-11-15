@@ -25,8 +25,10 @@ cbuffer TerrainTransform : register(b0, space1)
 
 Texture2DArray<float4> materialTextures : register(t0, space2);
 Texture2DArray<float4> weightTextures : register(t1, space2);
+Texture2DArray<float4> lightTexture : register(t2, space2);
 SamplerState materialSampler : register(s0, space2);
 SamplerState weightSampler : register(s1, space2);
+SamplerState lightSampler : register(s2, space2);
 
 cbuffer TerrainLook : register(b0, space3)
 {
@@ -154,5 +156,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target0
     }
     /* Where the noise has pushed every weight to zero, the plain blend is used. */
     float3 blended = total > 0.0001 ? color / total : plainColor;
-    return float4(saturate(blended * slopeShade(input.world, input.height) * ambient.rgb), 1.0);
+    /* The light texture has a texel at every corner, so its middles lie on the corners. */
+    float2 lightCoordinate = (input.world + 0.5) / (mapSize + 1.0);
+    float shadow = lightTexture.Sample(lightSampler, float3(lightCoordinate, 0.0)).r;
+    float3 lit = blended * slopeShade(input.world, input.height) * shadow * ambient.rgb;
+    return float4(saturate(lit), 1.0);
 }

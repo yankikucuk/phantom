@@ -30,6 +30,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
     SKIPPED = 77,
@@ -428,6 +429,34 @@ static void checkLighting(Match* match) {
     graphicsFreeImage(&flashed);
 }
 
+/*
+ * A ridge raised across the map casts a shadow on the open ground east of
+ * it, away from the sun, which is darker there than without the ridge.
+ */
+static void checkTerrainShadows(Match* match) {
+    static const uint16_t day[3] = {100, 100, 100};
+    Camera camera;
+    GraphicsImage flat;
+    GraphicsImage ridged;
+    drawLit(match, day, NULL, &camera, &flat);
+    GameMap* map = &match->map;
+    size_t corners = ((size_t)map->width + 1) * ((size_t)map->height + 1);
+    Fixed* saved = malloc(corners * sizeof(Fixed));
+    CHECK(saved != NULL);
+    memcpy(saved, map->cornerHeights, corners * sizeof(Fixed));
+    for (uint32_t row = 0; row <= map->height; row++) {
+        map->cornerHeights[row * (map->width + 1) + 6] = 3 * FIXED_ONE;
+    }
+    drawLit(match, day, NULL, &camera, &ridged);
+    memcpy(map->cornerHeights, saved, corners * sizeof(Fixed));
+    free(saved);
+    ScreenPoint shaded = cameraToScreen(&camera, 7.2F, 20.0F, 0.0F);
+    CHECK(brightnessAround(&ridged, shaded, 3) * 10 < brightnessAround(&flat, shaded, 3) * 8);
+    CHECK(graphicsSaveImage(PHANTOM_TEST_OUTPUT "/terrainShadow.png", &ridged));
+    graphicsFreeImage(&flat);
+    graphicsFreeImage(&ridged);
+}
+
 int main(void) {
     Match* match = calloc(1, sizeof *match);
     CHECK(match != NULL);
@@ -450,6 +479,7 @@ int main(void) {
     checkSoftFog(match);
     checkCraters(match);
     checkLighting(match);
+    checkTerrainShadows(match);
     matchEnd(match);
     free(match);
     return EXIT_SUCCESS;

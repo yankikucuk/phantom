@@ -1,5 +1,7 @@
 #include "engine/render/groundRenderer.h"
 
+#include "engine/terrain/terrainShadows.h"
+
 #include "engine/terrain/terrainHeight.h"
 
 #include <math.h>
@@ -22,6 +24,8 @@ struct GroundRenderer {
     GraphicsTerrain* terrain;
     /* One colour per cell, red, green and blue, in rows from the northern edge. */
     uint8_t* cellColours;
+    /* The light of every corner under the shadows of hills, kept to relight a part of it. */
+    uint8_t* cornerLight;
     /* The decals of the terrain set and their textures, in the set's order. */
     uint32_t decalCount;
     TerrainDecal decals[TERRAIN_SET_MAX_DECALS];
@@ -179,6 +183,15 @@ static bool mixCellColours(GroundRenderer* ground, const TerrainSet* set,
     return true;
 }
 
+/* Returns the light of every corner under the shadows of hills, which the caller frees. */
+static uint8_t* castShadows(const Fixed* cornerHeights, uint32_t width, uint32_t height) {
+    uint8_t* light = malloc(((size_t)width + 1) * ((size_t)height + 1));
+    if (light != NULL) {
+        terrainCastShadows(cornerHeights, width, height, light);
+    }
+    return light;
+}
+
 /* Uploads the terrain. The images, weights and heights are only needed until then. */
 static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
                           const Fixed* cornerHeights, const TerrainSet* set,
@@ -187,7 +200,8 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
     TerrainWeights weights = {0};
     GraphicsCellRegion whole = {0, 0, cells->width, cells->height};
     float* heights = convertHeights(cornerHeights, cells->width, whole);
-    bool ready = heights != NULL && loadMaterialImages(set, content, images) &&
+    uint8_t* light = castShadows(cornerHeights, cells->width, cells->height);
+    bool ready = heights != NULL && light != NULL && loadMaterialImages(set, content, images) &&
                  terrainWeightsOfCells(cells, set, &weights) &&
                  mixCellColours(ground, set, images, &weights);
     if (ready) {
@@ -200,6 +214,7 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
             .weightsPerCell = weights.weightsPerCell,
             .weights = weights.bytes,
             .noiseStrength = fixedToFloat(set->borderNoise),
+            .cornerLight = light,
         };
         for (uint32_t material = 0; material < set->materialCount; material++) {
             info.materialScales[material] = fixedToFloat(set->materials[material].scale);
@@ -212,6 +227,8 @@ static bool uploadTerrain(GroundRenderer* ground, const TerrainCells* cells,
     }
     terrainWeightsRelease(&weights);
     free(heights);
+    /* The light is kept, so a change of the heights relights only the corners it shades. */
+    ground->cornerLight = light;
     return ready;
 }
 
@@ -243,15 +260,21 @@ void groundRendererDestroy(GroundRenderer* ground) {
     }
     graphicsDestroyTexture(ground->platform, ground->plainMask);
     free(ground->cellColours);
+    free(ground->cornerLight);
     free(ground);
 }
 
 bool groundRendererRefresh(GroundRenderer* ground, const TerrainCells* cells,
                            const Fixed* cornerHeights, GraphicsCellRegion region) {
     float* heights = convertHeights(cornerHeights, cells->width, region);
+    /* A hill's shadow reaches beyond the region it was raised in, as far as shadows reach. */
+    terrainRecastShadows(cornerHeights, cells->width, cells->height, region.left, region.bottom,
+                         region.width, region.height, ground->cornerLight);
+    const uint8_t* light = ground->cornerLight;
     bool refreshed =
         heights != NULL &&
         graphicsUpdateTerrainHeights(ground->platform, ground->terrain, heights, region) &&
+        graphicsUpdateTerrainLight(ground->platform, ground->terrain, light) &&
         cells->paintedWeights != NULL &&
         graphicsUpdateTerrainWeights(ground->platform, ground->terrain, cells->paintedWeights,
                                      region);
