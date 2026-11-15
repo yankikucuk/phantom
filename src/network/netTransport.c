@@ -84,6 +84,10 @@ NetTransport* netTransportListen(uint16_t port, uint32_t peerCount) {
     return wrap(enet_host_create(&address, peerCount, CHANNEL_COUNT, 0, 0), false);
 }
 
+uint16_t netTransportPort(const NetTransport* transport) {
+    return transport->host->address.port;
+}
+
 NetTransport* netTransportConnect(const char* host, uint16_t port) {
     ENetAddress address = {.port = port};
     if (enet_address_set_host(&address, host) != 0) {

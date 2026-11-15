@@ -25,7 +25,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 enum {
     PLAYERS = 2,
@@ -163,11 +162,12 @@ static void refuseStranger(uint16_t port) {
 }
 
 /* Connects both players, makes them ready and starts the game. */
-static void startGame(uint16_t port) {
+static void startGame(void) {
     char error[256];
     server =
-        netServerCreate(port, "crossing", MAP_HASH, PLAYERS, DEFINITIONS_HASH, error, sizeof error);
+        netServerCreate(0, "crossing", MAP_HASH, PLAYERS, DEFINITIONS_HASH, error, sizeof error);
     CHECK(server != NULL);
+    uint16_t port = netServerPort(server);
     /* The leaver is replaced at once here; waiting for a player is tested on its own. */
     netServerSetPatience(server, 0);
     const char* names[PLAYERS] = {"Host", "Guest"};
@@ -290,8 +290,7 @@ int main(void) {
     testUnknownDifficulty();
     testFileNameOfPlayer();
     CHECK(netTransportStartup());
-    uint16_t port = (uint16_t)(41000 + (uint32_t)time(NULL) % 2000);
-    startGame(port);
+    startGame();
 
     playUntil(AGREEING_TICKS);
     CHECK(machines[0].match->world.tick == AGREEING_TICKS &&

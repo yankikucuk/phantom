@@ -66,9 +66,13 @@ void netBeaconDestroy(NetBeacon* beacon);
 /*
  * Listens for beacons on the port, NET_DISCOVERY_PORT outside tests. It
  * returns NULL when the port cannot be opened, as when another listener on
- * the machine holds it.
+ * the machine holds it. Port 0 lets the system choose a free port, which
+ * netDiscoveryPort then tells.
  */
 NetDiscovery* netDiscoveryCreate(uint16_t port);
+
+/* Returns the port that the listener is bound to, or 0 when the system cannot tell. */
+uint16_t netDiscoveryPort(const NetDiscovery* discovery);
 
 /*
  * Reads every beacon that waits, never blocking, forgets the games not

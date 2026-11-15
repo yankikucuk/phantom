@@ -29,7 +29,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 enum {
     MACHINE_CAPACITY = 3,
@@ -193,9 +192,9 @@ static void checkSameWorld(uint32_t first, uint32_t second) {
 
 static void createServer(void) {
     char error[256];
-    server =
-        netServerCreate(port, "crossing", lobbyMapHash, 2, DEFINITIONS_HASH, error, sizeof error);
+    server = netServerCreate(0, "crossing", lobbyMapHash, 2, DEFINITIONS_HASH, error, sizeof error);
     CHECK(server != NULL);
+    port = netServerPort(server);
 }
 
 /* Lets the connected players into the lobby, makes them ready and starts the game. */
@@ -312,7 +311,6 @@ static void testResuming(void) {
         endMachine(&machines[number]);
     }
     netServerDestroy(server);
-    port++;
     createServer();
     NetLobby lobby;
     uint8_t takenOver = 0xFF;
@@ -371,7 +369,6 @@ static void testResumingTakenOverSlot(void) {
     CHECK(rename(machines[0].savePath, saved) == 0);
     endMachine(&machines[0]);
     netServerDestroy(server);
-    port++;
     createServer();
     NetLobby lobby;
     uint8_t takenOver = 0;
@@ -426,7 +423,6 @@ static void testNoJoiningAfterDisagreement(void) {
 
 int main(void) {
     CHECK(netTransportStartup());
-    port = (uint16_t)(43000 + (uint32_t)time(NULL) % 1000);
     lobbyMapHash = 0x77;
     createServer();
     connectMachine(0, "Host");

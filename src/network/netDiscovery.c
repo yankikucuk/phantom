@@ -141,6 +141,11 @@ void netBeaconDestroy(NetBeacon* beacon) {
     free(beacon);
 }
 
+uint16_t netDiscoveryPort(const NetDiscovery* discovery) {
+    ENetAddress address = {0};
+    return enet_socket_get_address(discovery->socket, &address) == 0 ? address.port : 0;
+}
+
 NetDiscovery* netDiscoveryCreate(uint16_t port) {
     NetDiscovery* discovery = calloc(1, sizeof *discovery);
     if (discovery == NULL) {

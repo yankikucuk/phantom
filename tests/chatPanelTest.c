@@ -13,7 +13,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static PanelList list;
 static WidgetContext widgets;
@@ -42,23 +41,16 @@ static void exchange(NetServer* server, NetClient* client, uint32_t lines, uint3
 }
 
 /*
- * Opens the relay on a free port of a range that no other test uses: the
- * network tests run in parallel under ctest -j, and netJoinTest picks its
- * ports from 43000 on by the clock as this test once did, so both took the
- * same port in the same second and one of them failed. A port that another
- * program holds is passed over for the next.
+ * Opens the relay on a port that the system chooses, so tests that run at
+ * once under ctest -j never take the same port.
  */
 static NetServer* createServer(uint16_t* port) {
-    uint16_t first = (uint16_t)(48000 + (uint32_t)time(NULL) % 1000);
-    for (uint16_t attempt = 0; attempt < 16; attempt++) {
-        char error[256];
-        *port = (uint16_t)(first + attempt);
-        NetServer* server = netServerCreate(*port, "crossing", 1, 2, 7, error, sizeof error);
-        if (server != NULL) {
-            return server;
-        }
+    char error[256];
+    NetServer* server = netServerCreate(0, "crossing", 1, 2, 7, error, sizeof error);
+    if (server != NULL) {
+        *port = netServerPort(server);
     }
-    return NULL;
+    return server;
 }
 
 int main(void) {

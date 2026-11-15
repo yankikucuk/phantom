@@ -11,7 +11,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static const NetBeaconInfo CROSSING = {
     .gameName = "Test Game",
@@ -37,8 +36,10 @@ static void testBytes(void) {
 }
 
 static void testLoopback(void) {
-    uint16_t port = (uint16_t)(45000 + (uint32_t)time(NULL) % 2000);
-    NetDiscovery* discovery = netDiscoveryCreate(port);
+    NetDiscovery* discovery = netDiscoveryCreate(0);
+    CHECK(discovery != NULL);
+    uint16_t port = netDiscoveryPort(discovery);
+    CHECK(port != 0);
     NetBeacon* beacon = netBeaconCreate("127.0.0.1", port);
     CHECK(discovery != NULL && beacon != NULL);
     const NetFoundGame* games = NULL;

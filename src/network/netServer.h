@@ -26,10 +26,15 @@ typedef struct NetServer NetServer;
  * slots, all open. Players are let in only with the host's engine version
  * and definitions, and may only be ready with the map of the hash. It
  * returns NULL and writes the reason when the port cannot be opened or
- * memory runs out.
+ * memory runs out. Port 0 lets the system choose a free port, which
+ * netServerPort then tells; the tests use it so that relays running at
+ * once never take the same port.
  */
 NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash, uint32_t slotCount,
                            uint64_t definitionsHash, char* error, size_t errorCapacity);
+
+/* Returns the port that the relay listens on. */
+uint16_t netServerPort(const NetServer* server);
 
 /* Closes every connection and frees the relay. */
 void netServerDestroy(NetServer* server);

@@ -37,6 +37,10 @@ NetServer* netServerCreate(uint16_t port, const char* mapName, uint64_t mapHash,
     return server;
 }
 
+uint16_t netServerPort(const NetServer* server) {
+    return netTransportPort(server->transport);
+}
+
 void netServerDestroy(NetServer* server) {
     if (server == NULL) {
         return;

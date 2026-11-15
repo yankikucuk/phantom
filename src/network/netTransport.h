@@ -38,8 +38,15 @@ uint32_t netTransportTime(void);
 bool netTransportStartup(void);
 void netTransportShutdown(void);
 
-/* Listens on the UDP port of every address for up to the number of peers, or returns NULL. */
+/*
+ * Listens on the UDP port of every address for up to the number of peers,
+ * or returns NULL. Port 0 lets the system choose a free port, which
+ * netTransportPort then tells.
+ */
 NetTransport* netTransportListen(uint16_t port, uint32_t peerCount);
+
+/* Returns the port that a listening transport is bound to. */
+uint16_t netTransportPort(const NetTransport* transport);
 
 /*
  * Starts connecting to a relay at the host name or address and port, or
